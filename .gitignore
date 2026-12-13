@@ -1,0 +1,6 @@
+target/
+.reference/
+.secrets/
+*.log
+default-creds.txt
+.env

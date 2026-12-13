@@ -97,7 +97,7 @@ automatically (wake on join, sleep when idle), with no per-player or per-join ma
 
 > Status today: steps 2 and 4 are proven on an isolated Crafty (G-C1); steps 3/5 are built
 > by milestones M1–M7. Until a release is published, clone this repo and build from source
-> (Rust toolchain on Linux) — see `docs/ENVIRONMENT.md` for the exact dev setup used.
+> (Rust toolchain on Linux) — see [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
 
 ## Status
 
@@ -110,13 +110,13 @@ notes in the docs below. Nothing here is deployed to production.
 
 Dig deeper:
 
-- `docs/CRAFTY-API.md` — complete verified Crafty API reference (required endpoints, auth model, spec discrepancies)
-- `docs/ARCHITECTURE.md` — design, verified Crafty API facts, risks
-- `docs/DECISIONS.md` — decision log (D-001 real Crafty first, D-008 clean rewrite, D-009 UI route)
-- `docs/MILESTONES.md` — milestone plan & gates (G-C1 passed: real minimized 26.2 lifecycle)
-- `docs/WIKI-RESEARCH.md` — what the offline wiki does/doesn't prove for the protocol work
-- `docs/ENVIRONMENT.md` — dev environment, versions, restart commands
-- `crafty-patch/` — trial Crafty patch adding the Front Door switch to the server Config page
-- `references/minecraft-wiki/` — how the offline Minecraft Wiki archive is searched/retrieved
+- [docs/CRAFTY-API.md](docs/CRAFTY-API.md) — complete verified Crafty API reference (required endpoints, auth model, spec discrepancies)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — design, verified Crafty API facts, risks
+- [docs/DECISIONS.md](docs/DECISIONS.md) — decision log (D-001 real Crafty first, D-008 clean rewrite, D-009 UI route)
+- [docs/MILESTONES.md](docs/MILESTONES.md) — milestone plan & gates (G-C1 passed: real minimized 26.2 lifecycle)
+- [docs/WIKI-RESEARCH.md](docs/WIKI-RESEARCH.md) — what the offline wiki does/doesn't prove for the protocol work
+- [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — dev environment, versions, restart commands
+- [crafty-patch/](crafty-patch/) — trial Crafty patch adding the Front Door switch to the server Config page
+- [references/minecraft-wiki/](references/minecraft-wiki/) — how the offline Minecraft Wiki archive is searched/retrieved
 
 No secrets belong in this repository. Crafty credentials live only on the development machine.

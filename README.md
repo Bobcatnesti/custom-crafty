@@ -122,8 +122,9 @@ Implementation is underway (M1–M5, 2026-12-13): the Rust Front Door skeleton, 
 26.2 lifecycle/hold/transfer, admission (offline live-tested; online-mode Mojang path
 unit-tested only, live-account test pending), dynamic admin API and journaled properties pass
 41 unit tests, cargo-audit (clean), and live end-to-end runs against real Minecraft 26.2 servers
-(two wake cycles + idle-stop regressions, admin enable/disable/crash drills, and a dynamically
-registered second backend — all green; a real launcher-client login is still pending). The environment is fully verified
+(two wake cycles + idle-stop regressions, admin enable/disable/crash drills, a dynamically
+registered second backend, and a real Prism 26.2 client login over the LAN — all green;
+online-mode live-account test still pending). The environment is fully verified
 first: real isolated Crafty 4.11.1, a minimized real Minecraft 26.2 test server (lifecycle
 proven through the Crafty API and UI), and the full Minecraft Wiki available offline for
 protocol research — see the milestone plan and compatibility notes in the docs below.

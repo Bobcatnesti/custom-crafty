@@ -1,0 +1,182 @@
+diff --git a/app/classes/web/routes/api/api_handlers.py b/app/classes/web/routes/api/api_handlers.py
+index 2af2508..a007a36 100644
+--- a/app/classes/web/routes/api/api_handlers.py
++++ b/app/classes/web/routes/api/api_handlers.py
+@@ -40,6 +40,9 @@ from app.classes.web.routes.api.servers.server.history import (
+     ApiServersServerHistoryHandler,
+ )
+ from app.classes.web.routes.api.servers.server.stdin import ApiServersServerStdinHandler
++from app.classes.web.routes.api.servers.server.front_door import (
++    ApiServersServerFrontDoorHandler,
++)
+ from app.classes.web.routes.api.servers.server.tasks.index import (
+     ApiServersServerTasksIndexHandler,
+ )
+@@ -501,6 +504,11 @@ def api_handlers(handler_args):
+             ApiServersServerActionHandler,
+             handler_args,
+         ),
++        (
++            r"/api/v2/servers/([a-z0-9-]+)/front-door/?",
++            ApiServersServerFrontDoorHandler,
++            handler_args,
++        ),
+         (
+             r"/api/v2/servers/([a-z0-9-]+)/logs/?",
+             ApiServersServerLogsHandler,
+diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
+new file mode 100644
+index 0000000..52c8be9
+--- /dev/null
++++ b/app/classes/web/routes/api/servers/server/front_door.py
+@@ -0,0 +1,72 @@
++import logging
++
++from app.classes.models.server_permissions import EnumPermissionsServer
++from app.classes.web.base_api_handler import BaseApiHandler
++
++logger = logging.getLogger(__name__)
++
++# Trial Front Door endpoint (isolated test instance).
++# State truth will live in the Rust Front Door service (not yet built, M1+);
++# until then this handler reports the service as unavailable rather than
++# pretending a toggle succeeded. Permission: CONFIG (this control lives on
++# the server Config page, which itself requires CONFIG).
++FRONT_DOOR_SCHEMA = {
++    "type": "object",
++    "properties": {"enabled": {"type": "boolean"}},
++    "required": ["enabled"],
++    "additionalProperties": False,
++}
++
++
++class ApiServersServerFrontDoorHandler(BaseApiHandler):
++    def _authorize(self, server_id):
++        auth_data = self.authenticate_user()
++        if not auth_data:
++            return None
++        entry = next(
++            (x for x in auth_data[0] if str(x.get("server_id")) == str(server_id)),
++            None,
++        )
++        if entry is None:
++            self.finish_json(403, {"status": "error", "error": "NOT_AUTHORIZED",
++                                   "error_data": "Insufficient permissions"})
++            return None
++        if entry.get("type") not in ("minecraft-java", "minecraft-bedrock"):
++            self.finish_json(400, {"status": "error", "error": "FRONTDOOR_UNSUPPORTED_TYPE",
++                                   "error_data": "Front Door is only supported for Minecraft Java and Bedrock servers"})
++            return None
++        mask = self.controller.server_perms.get_lowest_api_perm_mask(
++            self.controller.server_perms.get_user_permissions_mask(
++                auth_data[4]["user_id"], server_id
++            ),
++            auth_data[5],
++        )
++        if EnumPermissionsServer.CONFIG not in self.controller.server_perms.get_permissions(mask):
++            self.finish_json(403, {"status": "error", "error": "NOT_AUTHORIZED",
++                                   "error_data": "Insufficient permissions"})
++            return None
++        return auth_data
++
++    def get(self, server_id: str):
++        if self._authorize(server_id) is None:
++            return
++        self.finish_json(200, {"status": "ok", "data": {
++            "enabled": False, "available": False,
++            "detail": "Front Door service is not installed yet",
++        }})
++
++    def post(self, server_id: str):
++        auth_data = self._authorize(server_id)
++        if auth_data is None:
++            return
++        data = self.load_and_validate(FRONT_DOOR_SCHEMA)
++        if data is None:
++            return
++        self.controller.management.add_to_audit_log(
++            auth_data[4]["user_id"],
++            f"attempted to set Front Door enabled={data['enabled']} (service unavailable)",
++            server_id=server_id,
++            source_ip=self.get_remote_ip(),
++        )
++        self.finish_json(503, {"status": "error", "error": "FRONTDOOR_UNAVAILABLE",
++                               "error_data": "Front Door service is not installed yet"})
+diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
+index 13dd24d..c72870b 100644
+--- a/app/frontend/templates/panel/server_config.html
++++ b/app/frontend/templates/panel/server_config.html
+@@ -267,6 +267,15 @@
+                     {% end %}
+                   </div>
+               </form>
++              {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
++              <div class="form-group" id="front-door-control">
++                <div class="custom-control custom-switch">
++                  <input type="checkbox" class="custom-control-input" id="front_door_enabled">
++                  <label class="custom-control-label" for="front_door_enabled">&nbsp;&nbsp;Front Door</label>
++                </div>
++                <small class="text-muted" id="front_door_status">Loading Front Door state...</small>
++              </div>
++              {% end %}
+             </div>
+           </div>
+         </div>
+@@ -598,6 +607,57 @@
+       }
+     });
+   });
++
++  // Front Door switch (Config page). Immediate toggle via dedicated API;
++  // never part of the config Save form above.
++  $(document).ready(async function () {
++    const fdSwitch = document.getElementById("front_door_enabled");
++    if (!fdSwitch) {
++      return;
++    }
++    const fdStatus = document.getElementById("front_door_status");
++    const fdToken = getCookie("_xsrf");
++    async function fdApply(data) {
++      fdSwitch.checked = !!data.enabled;
++      fdStatus.textContent = data.available
++        ? (data.enabled ? "Front Door enabled" : "Front Door disabled")
++        : ("Unavailable - " + (data.detail || "Front Door service not installed yet"));
++    }
++    try {
++      const res = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
++        method: 'GET',
++        headers: { 'X-XSRFToken': fdToken }
++      });
++      const body = await res.json();
++      if (body.status === "ok") {
++        await fdApply(body.data);
++      } else {
++        fdStatus.textContent = "Unavailable - could not load Front Door state";
++      }
++    } catch (err) {
++      fdStatus.textContent = "Unavailable - could not load Front Door state";
++    }
++    fdSwitch.addEventListener("change", async function () {
++      const desired = fdSwitch.checked;
++      try {
++        const res = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
++          method: 'POST',
++          headers: { 'Content-Type': 'application/json', 'X-XSRFToken': fdToken },
++          body: JSON.stringify({ enabled: desired })
++        });
++        const body = await res.json();
++        if (body.status === "ok") {
++          await fdApply(body.data);
++        } else {
++          bootbox.alert({ title: body.error, message: body.error_data });
++          fdSwitch.checked = !desired;
++        }
++      } catch (err) {
++        bootbox.alert({ title: "FRONTDOOR_UNAVAILABLE", message: "Could not reach the Front Door endpoint" });
++        fdSwitch.checked = !desired;
++      }
++    });
++  });
+ </script>
+ 
+ {% end %}

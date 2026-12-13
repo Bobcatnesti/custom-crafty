@@ -43,6 +43,62 @@ flowchart TD
     ADMIN[Admin in Crafty UI] -->|Front Door switch<br/>on the server Config page| FD
 ```
 
+## Install & connect to Crafty — is it just "download and it works"?
+
+**No — and it's important to understand why before you install anything.** The Front Door is
+**not** a Crafty plugin you drop into Crafty (Crafty has no plugin system for this), and there is
+**no downloadable release yet** — the Rust service itself is the next milestone (M1). What you
+*will* do, once M1+ lands, is connect three pieces that already exist around each other:
+
+```mermaid
+flowchart LR
+    subgraph Crafty["Crafty Controller 4 (your existing install)"]
+        UI["Server Config page<br/>Front Door switch"]
+        API["Crafty API v2<br/>start/stop, server list"]
+    end
+    subgraph Host["Same machine / LAN as Crafty"]
+        FD2["Front Door binary<br/>(this project, Rust)"]
+        TOK[("Scoped API key<br/>dedicated frontdoor user")]
+    end
+    MC2["Minecraft backend(s)<br/>bind 127.0.0.1 only"]
+    UI -->|your patch,<br/>see crafty-patch/| API
+    FD2 -->|Bearer token| API
+    FD2 -->|wake / status probe / proxy| MC2
+    TOK -.->|read by| FD2
+```
+
+1. **Keep your Crafty install as-is** (the base platform — link at the top of this page).
+   The Front Door talks to it through its official v2 API; it never replaces Crafty.
+2. **Create the automation identity in Crafty** (one-time, ~2 minutes):
+   a role granting the backend server(s) the `COMMANDS` permission, a dedicated user
+   (e.g. `frontdoor`) in that role, and an API key for that user with `full_access: false`.
+   (Why not just use your admin account? A scoped key on a superuser silently sees *zero*
+   servers — verified live; see `docs/CRAFTY-API.md`.)
+3. **Install the Front Door binary next to Crafty** — same host or same LAN, Linux binary or
+   Docker image (both planned delivery forms). Give it: Crafty base URL (localhost/LAN only —
+   the Crafty API must **not** be exposed to the public internet for this), the key from a
+   protected `0600` file, one port mapping per backend (`public → 127.0.0.1:local`), and the
+   public hostname/IP players will use in transfer packets.
+4. **Apply the small Crafty patch** (`crafty-patch/` in this repo) and restart Crafty once.
+   That adds the **Front Door switch on each Minecraft (Java/Bedrock) server's Config page**.
+   It is a 3-file patch against Crafty 4.11.1 — rebuild/redeploy Crafty with it; there is no
+   plugin install button. (The patch was trial-verified on an isolated Crafty; until the Rust
+   service exists the switch honestly reports "unavailable".)
+5. **Flip the switch per server.** Enabling backs up that server's `server.properties`, sets it
+   to `server-ip=127.0.0.1` + its assigned local port + `accepts-transfers=true` (preserving its
+   own `online-mode`/`white-list`), registers the public→local mapping, and restarts the backend
+   through Crafty. Disabling reverses it. Nothing else about your servers changes.
+6. **Point players at the public ports** and forward *only those ports* (Front Door) at your
+   router/firewall. Backends and the Crafty API stay off the public internet.
+
+So the honest one-liner: **download the Front Door binary + apply the tiny Crafty patch +
+create the scoped key + flip the switch per server** — after that first setup it runs
+automatically (wake on join, sleep when idle), with no per-player or per-join manual steps.
+
+> Status today: steps 2 and 4 are proven on an isolated Crafty (G-C1); steps 3/5 are built
+> by milestones M1–M7. Until a release is published, clone this repo and build from source
+> (Rust toolchain on Linux) — see `docs/ENVIRONMENT.md` for the exact dev setup used.
+
 ## Status
 
 Design/research phase, environment verified (2026-12-13): real isolated Crafty 4.11.1 on the

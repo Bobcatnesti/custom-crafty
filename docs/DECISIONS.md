@@ -46,15 +46,15 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Consequence for D-005:** the "no Minecraft work until wiki supplied" hold is **lifted for research/consultation**; implementation milestones still require explicit progression per `docs/MILESTONES.md`. Wiki facts remain a research reference, never protocol proof (§6 hierarchy: jar metadata/data reports → minecraft-data → real client/server tests).
 - **Revisit if:** Windows tooling breaks on a future archive format, or Wyse-side offline reading becomes necessary.
 
-## D-008 — Adopt upstream mc-frontdoor by vendored fork-and-extend — PROPOSED (pending user approval)
+## D-008 — Upstream mc-frontdoor: research reference only; clean rewrite from scratch
 - **Date:** 2026-12-13 (subagent audit; key claims spot-validated by main agent — see ARCHITECTURE.md "Reference implementation")
-- **Status:** Proposed. Implementation (vendoring) waits for user approval + M1 go-ahead.
+- **Status:** **Accepted by user decision 2026-12-13 — option (a) clean rewrite**, overriding the main agent's initial fork-and-extend proposal.
 - **Problem:** Reuse Brett-D/mc-frontdoor (MIT) how?
 - **Options:** (a) Clean rewrite informed by upstream; (b) Vendor a pinned upstream snapshot (HEAD `d4fccd1` at audit), refactor aggressively to per-backend actors, fix the 3 adoption blockers (transfer loop, singleton/`panic=abort` blast radius, version fragility), defer Bedrock modules.
-- **Proposed:** (b)
-- **Reason:** The high-value parts (proto framing with bounded reads, NBT dialog encoding, config-state hold cadence, single-flight `watch` wake, status-cache logic, e2e fakes) are ~1.9k LOC already embodied in tested, unsafe-free code; re-deriving them costs more than refactoring them. Upstream is **not** tracked long-term after vendoring.
-- **Tradeoffs:** Inheriting upstream quirks/habits requires the fixes listed in ARCHITECTURE.md before any user-facing behavior depends on them; Bedrock code excluded initially (feature-deferred, cherry-pick later).
-- **Revisit if:** user prefers a clean-room build, or the actor refactor proves more invasive than a rewrite at M1/M3.
+- **Selected:** (a) Clean rewrite.
+- **Reason (user):** Priority is the best long-term architecture, maintainability, reliability, and development potential — not the fastest demo. Brett-D's implementation may be studied for protocol handling, edge cases, test harness, and implementation decisions, but its architecture/code must not become the foundation (no vendoring/forking its code into this project).
+- **Tradeoffs:** Slower first working demo; protocol behaviours upstream already embodies (hold cadence, dialog NBT, transfer timing quirks) must be re-derived and re-verified against the wiki + real clients. Mitigated by the audit salvage map in ARCHITECTURE.md (what to study, what to avoid).
+- **Revisit if:** user explicitly reopens vendoring; otherwise Brett-D stays a citation/research reference (credited in README).
 
 ## D-009 — Crafty UI: dedicated Front Door route + Terminal-page control (no new permission, no action string)
 - **Date:** 2026-12-13 (subagent-mapped; critical claims spot-validated by main agent on the Wyse clone)
@@ -65,3 +65,11 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Reason:** (a) unintercepted would fall through `send_command` to the server console (`tasks.py` default case — verified); (c) needs `SUBPAGE_PERMS` + template + tab edits in two control lists for no benefit. (b) follows the established `stdin.py` dedicated-handler pattern, allows idempotent `{"enabled": bool}` + state `GET`, and reuses an existing permission bit (`COMMANDS` default) — adding a 9th enum member would break hardcoded 8-char masks (verified). No plugin mechanism exists, so this is a documented isolated fork patch on pinned v4.11.1.
 - **Tradeoffs:** Carrying a small fork patch across upstream updates; button lives on the Terminal page (viewers need `TERMINAL` + `COMMANDS`); `/api/v2/` XSRF exemption inherited from platform behavior.
 - **Revisit if:** upstream adds a real plugin/extension API, or the audience for the control turns out to be CONFIG-only dashboard operators (then move the button to the config page, handler unchanged).
+- **Revision 2026-12-13 (user decision, G-C1):** placement moved from Terminal page to the **Config page** (`server_config.html`, after `</form>`), permission gate changed `COMMANDS` → **`CONFIG`** (matches the page's own `SUBPAGE_PERMS` gate), types widened to **Minecraft Java + Bedrock only** (no Hytale/other game types anywhere in this project). Trial patch implemented and browser-verified on the isolated instance (`crafty-patch/`); handler returns `FRONTDOOR_UNAVAILABLE` until the Rust service exists. Everything else in D-009 stands.
+
+## D-010 — G-C1 tested with a real minimized Minecraft 26.2 server (passed)
+- **Date:** 2026-12-13
+- **Selected:** Real vanilla **26.2** server (Java 25, jar SHA-1 `823e2250…` from piston-meta) created through Crafty's own API on the isolated instance, minimized via `server.properties`: `level-type=minecraft:flat`, `generate-structures=false`, `view-distance=2`, `simulation-distance=2`, `difficulty=peaceful`, `online-mode=false`, `white-list=false`, `accepts-transfers=true`, `max-players=5`, `spawn-protection=0`, seed 1. JVM via Crafty: `-Xms250M -Xmx750M`. Settings are isolated to this test server (`GC1-Minimal-26.2`, port 25566) and are not a production template.
+- **Measured:** launch→"Done" ≈21 s (spawn prep 1,088 ms); Java RSS ≈494 MiB, container ≈613 MiB while running; world 124.8 MB (vanilla still creates/saves all three dimensions on first boot — world generation cannot be fully disabled by configuration; flat+peaceful is the practical floor found). Full results in ARCHITECTURE.md/ENVIRONMENT.md.
+- **Credential model proven:** dedicated user `frontdoor` + role (COMMANDS on this server only) + scoped API key (`frontdoor-gc1`, `full_access=false`). Admin-owned keys cannot authorize servers (admin `roles: []` ⇒ scoped key sees zero servers — verified). Key names are globally unique in Crafty (verified). Temporary dev admin password rotation deferred by user decision (isolated instance only; credentials never in repo).
+- **Revisit if:** 26.2→target version changes JRE/property minima, or RAM pressure forces a smaller JVM (try `-Xmx512M` next; untested).

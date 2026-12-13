@@ -43,7 +43,7 @@ Single-backend only, HTTP/Azure/portal wake (no Crafty), name-based wake admissi
 | # | Risk | Severity | Mitigation now |
 |---|---|---|---|
 | R1 | Online-mode pre-wake Mojang authentication may be infeasible/fragile | High | Gated spike later (post-wiki); fail-closed fallback; never silent name-trust |
-| R2 | Minecraft 26.2 specifics unverified; wiki pending | High | D-005 hold; no claims until sourced |
+| R2 | Packets wiki article documents 26.3/777 only; 26.2 (776) packet IDs absent from snapshot | High | Derive 26.2 IDs from jar data reports + minecraft-data, cross-check wiki layout; never copy 777 IDs to 776 unverified (WIKI-RESEARCH.md) |
 | R3 | Wyse 3.3 GiB RAM: Crafty + real MC servers concurrently | Medium | Crafty idle is only ~88 MiB; run real MC servers **sequentially**; mocks for concurrency sweeps (D-006) |
 | R4 | Crafty self-signed TLS + API-key permission mask surprises | Medium | Real instance from day one (D-001); verify mask at G-C1 with a scoped key, incl. negative tests (wrong-permission key → 403) |
 | R5 | HTTP 200 on start endpoint is asynchronous (queue) | Medium | Readiness probe is authoritative; timeouts per backend |

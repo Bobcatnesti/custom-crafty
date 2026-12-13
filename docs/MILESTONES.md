@@ -19,8 +19,8 @@ Status responses while stopped/running, per-backend cache. **Wiki available (D-0
 ## M3 — Lifecycle, hold/transfer (gated on wiki, D-005)
 Per-backend actor, single-flight wake via **real Crafty**, waiting queues/limits, transfer-back + relay. Mock Crafty allowed only for failure/concurrency sweeps (D-006). **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**
 
-## M4 — Admission: whitelist & online-mode (gated on wiki, D-005)
-Properties cache discipline (never read whitelist when `white-list=false`), offline-UUID vectors, online-mode spike gate R1. **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**
+## M4 — Admission: whitelist & online-mode (wiki available, D-007)
+Properties cache discipline (never read whitelist when `white-list=false`), offline-UUID vectors (MD5v3 `OfflinePlayer:<name>` — wiki-validated), **JE ops exemption** (operators always connect under whitelist even if absent from `whitelist.json` ⇒ also accept `ops.json`), `white-list` default now **true** (26.3 snap2), online-mode spike gate R1 (sessionserver join/hasJoined + non-standard SHA-1 test vectors from wiki Encryption article), fail-closed cases, never-read-when-disabled tests. **NOT STARTED pending explicit go-ahead.** See `docs/WIKI-RESEARCH.md`.
 
 ## M5 — Dynamic registry, enable/disable, admin API
 Journaled properties backup/edit/restore (only `server-ip`/`server-port`/`accepts-transfers`), reconciler, crash recovery drills.

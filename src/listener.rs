@@ -1,43 +1,539 @@
-use crate::config::BackendConfig;
-use anyhow::{Context, Result};
-use tokio::net::TcpListener;
-use tokio::sync::watch;
+//! Per-backend public listener and Minecraft connection handling.
+//! Port identifies the backend (no hostname routing). Protocol support in
+//! this build: 26.2 / protocol 776 (packet IDs derived from the 26.2 server
+//! jar's data report — see proto::p776). Other versions are expanded in M8.
 
-/// Bind the public listener for one backend and serve it until shutdown.
-/// M1 placeholder behaviour: log each connection and close it immediately.
-/// Real Minecraft status/login handling arrives in M2/M3.
-pub async fn run_listener(backend: BackendConfig, shutdown: watch::Receiver<bool>) -> Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", backend.public_port))
+use crate::admission::Precheck;
+use crate::auth::{perform_online_auth, EncryptedReader, EncryptedWriter};
+use crate::backend::{ActiveGuard, BackendHandle, LifecycleState, Wake, WakeState};
+use crate::config::LimitsConfig;
+use crate::proto::{
+    format_uuid, frame, mc_string, nbt_string_component, read_packet, Cursor, Packet,
+};
+use anyhow::{Context, Result};
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{watch, Semaphore};
+
+pub async fn run_listener(
+    backend: Arc<BackendHandle>,
+    limits: LimitsConfig,
+    global: Arc<Semaphore>,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    let listener = TcpListener::bind(("0.0.0.0", backend.cfg.public_port))
         .await
         .with_context(|| {
             format!(
                 "binding backend {} public port {}",
-                backend.id, backend.public_port
+                backend.cfg.id, backend.cfg.public_port
             )
         })?;
-    run_listener_with(listener, backend, shutdown).await
-}
-
-async fn run_listener_with(
-    listener: TcpListener,
-    backend: BackendConfig,
-    mut shutdown: watch::Receiver<bool>,
-) -> Result<()> {
-    tracing::info!(backend = %backend.id, port = backend.public_port, "listening (M1 placeholder: connections are logged and closed)");
+    tracing::info!(backend = %backend.cfg.id, port = backend.cfg.public_port, "listening");
     loop {
         tokio::select! {
             _ = shutdown.changed() => {
-                tracing::info!(backend = %backend.id, "shutdown requested, listener stopping");
+                tracing::info!(backend = %backend.cfg.id, "shutdown requested, listener stopping");
                 return Ok(());
             }
             accepted = listener.accept() => {
                 match accepted {
                     Ok((stream, peer)) => {
-                        tracing::info!(backend = %backend.id, %peer, "connection (placeholder close, protocol handling is M2+)");
-                        drop(stream);
+                        let permit = match global.clone().try_acquire_owned() {
+                            Ok(p) => p,
+                            Err(_) => {
+                                tracing::warn!(backend = %backend.cfg.id, "global connection limit reached, dropping");
+                                continue;
+                            }
+                        };
+                        let b = backend.clone();
+                        let lim = limits.clone();
+                        let peer_ip = peer.ip();
+                        tokio::spawn(async move {
+                            let _permit = permit;
+                            if let Err(e) = handle_connection(stream, Some(peer_ip), b, lim).await {
+                                tracing::debug!(error = %e, "connection ended");
+                            }
+                        });
                     }
                     Err(e) => {
-                        tracing::warn!(backend = %backend.id, error = %e, "accept error, continuing");
+                        tracing::warn!(backend = %backend.cfg.id, error = %e, "accept error, backing off");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn read_pkt_timeout<R: AsyncRead + Unpin>(
+    r: &mut R,
+    max: usize,
+    secs: u64,
+) -> Result<Packet> {
+    tokio::time::timeout(Duration::from_secs(secs), read_packet(r, max))
+        .await
+        .with_context(|| format!("timed out reading packet ({secs}s)"))?
+}
+
+fn valid_name(name: &str) -> bool {
+    (3..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+async fn login_disconnect<W: AsyncWrite + Unpin>(writer: &mut W, message: &str) -> Result<()> {
+    let reason = serde_json::json!({ "text": message }).to_string();
+    writer
+        .write_all(&frame(
+            crate::proto::p776::LOGIN_DISCONNECT,
+            &mc_string(&reason),
+        ))
+        .await?;
+    writer.flush().await?;
+    Ok(())
+}
+
+struct Handshake {
+    protocol: i32,
+    _host: String,
+    intent: i32,
+    raw: Vec<u8>,
+}
+
+fn parse_handshake(pkt: &Packet) -> Result<Handshake> {
+    let mut c = Cursor::new(&pkt.data);
+    let protocol = c.varint()?;
+    let host = c.string(255)?;
+    let _port = c.u16()?;
+    let intent = c.varint()?;
+    Ok(Handshake {
+        protocol,
+        _host: host,
+        intent,
+        raw: pkt.raw.clone(),
+    })
+}
+
+struct LoginStart {
+    name: String,
+    uuid: [u8; 16],
+}
+
+fn parse_login_start(pkt: &Packet) -> Result<LoginStart> {
+    let mut c = Cursor::new(&pkt.data);
+    let name = c.string(16).context("parsing login start name")?;
+    // 1.20.2+ Login Start carries a UUID. Older formats differ (M8).
+    let uuid = c.uuid_bytes().context("parsing login start uuid")?;
+    Ok(LoginStart { name, uuid })
+}
+
+pub async fn handle_connection<S>(
+    mut stream: S,
+    peer_ip: Option<IpAddr>,
+    backend: Arc<BackendHandle>,
+    limits: LimitsConfig,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    // First byte: legacy 0xFE ping (pre-1.7) is dropped; otherwise it is the
+    // first byte of the handshake length VarInt and kept for relay purposes.
+    let mut first = [0u8; 1];
+    tokio::time::timeout(Duration::from_secs(10), stream.read_exact(&mut first))
+        .await
+        .context("timed out reading first byte")??;
+    // Note: no legacy 0xFE special-casing — a modern handshake whose length
+    // VarInt starts with 0xFE must not be dropped (legacy ping support is M8).
+    let hs = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::proto::read_packet_prefixed(&mut stream, Some(first[0]), 1024),
+    )
+    .await
+    .context("handshake timeout")??;
+    if hs.id != crate::proto::p776::HANDSHAKE_INTENTION {
+        anyhow::bail!("expected handshake packet 0, got {}", hs.id);
+    }
+    let hs_info = parse_handshake(&hs)?;
+    match hs_info.intent {
+        1 => status_flow(&mut stream, &backend).await,
+        2 => login_flow(stream, hs_info, peer_ip, &backend, &limits, false).await,
+        3 => login_flow(stream, hs_info, peer_ip, &backend, &limits, true).await,
+        other => {
+            tracing::debug!(intent = other, "unknown handshake intent, closing");
+            Ok(())
+        }
+    }
+}
+
+async fn status_flow<S>(stream: &mut S, backend: &Arc<BackendHandle>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let req = read_pkt_timeout(stream, 64, 10).await?;
+    if req.id != crate::proto::p776::STATUS_REQUEST {
+        return Ok(());
+    }
+    let (raw, _running) = backend.status_for_list().await;
+    stream
+        .write_all(&frame(
+            crate::proto::p776::STATUS_RESPONSE,
+            &mc_string(&raw),
+        ))
+        .await?;
+    stream.flush().await?;
+    // Optional ping/pong; clients may also just disconnect after the response.
+    if let Ok(Ok(ping)) =
+        tokio::time::timeout(Duration::from_secs(10), read_packet(stream, 64)).await
+    {
+        if ping.id == crate::proto::p776::STATUS_PING {
+            stream
+                .write_all(&frame(crate::proto::p776::STATUS_PONG, &ping.data))
+                .await?;
+            stream.flush().await?;
+        }
+    }
+    Ok(())
+}
+
+async fn relay<S>(stream: S, first_bytes: Vec<u8>, backend: &Arc<BackendHandle>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let _guard = backend.connection_started();
+    let mut upstream = tokio::time::timeout(
+        Duration::from_secs(5),
+        TcpStream::connect(("127.0.0.1", backend.cfg.local_port)),
+    )
+    .await
+    .context("backend connect timeout")??;
+    upstream.write_all(&first_bytes).await?;
+    let mut stream = stream;
+    let (up, down) = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await?;
+    tracing::debug!(backend = %backend.cfg.id, up, down, "relay ended");
+    Ok(())
+}
+
+async fn login_flow<S>(
+    mut stream: S,
+    hs: Handshake,
+    peer_ip: Option<IpAddr>,
+    backend: &Arc<BackendHandle>,
+    limits: &LimitsConfig,
+    is_transfer_intent: bool,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    // Read Login Start (raw kept for relay paths).
+    let ls_pkt = read_pkt_timeout(&mut stream, 512, 10).await?;
+    if ls_pkt.id != crate::proto::p776::LOGIN_HELLO {
+        return Ok(());
+    }
+    let mut first_bytes = hs.raw.clone();
+    first_bytes.extend_from_slice(&ls_pkt.raw);
+
+    if is_transfer_intent {
+        // Arrived via our own Transfer packet (or a manual transfer): the
+        // backend is authoritative — relay transparently, never re-auth here.
+        return relay(stream, first_bytes, backend).await;
+    }
+
+    let login = match parse_login_start(&ls_pkt) {
+        Ok(l) => l,
+        Err(e) => {
+            login_disconnect(&mut stream, "Invalid login packet.")
+                .await
+                .ok();
+            return Err(e);
+        }
+    };
+    if !valid_name(&login.name) {
+        let _ = login_disconnect(&mut stream, "That player name isn't valid.").await;
+        return Ok(());
+    }
+
+    // An idle-stop may be in flight: wait for the transition to settle so we
+    // never relay a player into a backend that is about to stop.
+    let stop_deadline = Instant::now() + Duration::from_secs(backend.cfg.wake_timeout_secs);
+    while matches!(backend.lifecycle(), LifecycleState::Stopping) && Instant::now() < stop_deadline
+    {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+
+    // Already running: proxy transparently (backend enforces its own auth;
+    // no wake is needed, so no spoofable wake gate is involved).
+    if backend.probe_once().await.is_some() {
+        return relay(stream, first_bytes, backend).await;
+    }
+
+    // Asleep (probe failed): any Ready wake in the slot is stale — drop it so
+    // ensure_waking spawns a fresh attempt instead of reusing it.
+    backend.invalidate_ready_wake();
+
+    // Asleep: admission gate before any wake.
+    let Some(waiting_guard) = backend.try_enter_waiting(limits.max_waiting_per_backend) else {
+        let _ = login_disconnect(
+            &mut stream,
+            "The server is starting and the waiting queue is full. Try again in a minute.",
+        )
+        .await;
+        return Ok(());
+    };
+
+    let mut identity_uuid = login.uuid;
+    let mut identity_name = login.name.clone();
+    let mut shared_secret: Option<[u8; 16]> = None;
+    match backend.admission.precheck(&backend.cfg, &login.name).await {
+        Err(internal) => {
+            // Internal details stay server-side; the player gets a generic message.
+            tracing::warn!(backend = %backend.cfg.id, player = %login.name, error = %internal, "admission check failed internally, failing closed");
+            let _ = login_disconnect(
+                &mut stream,
+                "Could not verify admission. Please try again later.",
+            )
+            .await;
+            return Ok(());
+        }
+        Ok(Precheck::Reject(msg)) => {
+            let _ = login_disconnect(&mut stream, &msg).await;
+            return Ok(());
+        }
+        Ok(Precheck::Skip) => {}
+        Ok(Precheck::ReadyOffline { uuid }) => {
+            identity_uuid = uuid;
+        }
+        Ok(Precheck::NeedsOnlineAuth) => {
+            let prevent_proxy = match backend.admission.settings(&backend.cfg.server_dir).await {
+                Ok(s) => s.prevent_proxy_connections,
+                Err(e) => {
+                    tracing::warn!(backend = %backend.cfg.id, error = %e, "settings re-read failed during online auth, failing closed");
+                    let _ = login_disconnect(&mut stream, "Authentication failed.").await;
+                    return Ok(());
+                }
+            };
+            match perform_online_auth(&mut stream, &login.name, peer_ip, prevent_proxy).await {
+                Err(e) => {
+                    tracing::info!(backend = %backend.cfg.id, player = %login.name, error = %e, "online auth failed");
+                    let _ = login_disconnect(&mut stream, "Authentication failed.").await;
+                    return Ok(());
+                }
+                Ok((profile, secret)) => {
+                    match backend.admission.whitelist(&backend.cfg.server_dir).await {
+                        Ok(wl) => {
+                            if !wl.contains(&profile.uuid) {
+                                let _ = login_disconnect(
+                                    &mut stream,
+                                    "You are not white-listed on this server!",
+                                )
+                                .await;
+                                return Ok(());
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(backend = %backend.cfg.id, error = %e, "whitelist unavailable, failing closed");
+                            let _ = login_disconnect(
+                                &mut stream,
+                                "Could not verify the whitelist. Try again later.",
+                            )
+                            .await;
+                            return Ok(());
+                        }
+                    }
+                    identity_uuid = profile.uuid;
+                    identity_name = profile.name;
+                    shared_secret = Some(secret);
+                }
+            }
+        }
+    }
+
+    let active_guard = backend.connection_started();
+
+    // Unsupported protocol while asleep: wake in the background, then tell the
+    // player to reconnect (reconnect fallback). We cannot hold their client.
+    if hs.protocol != backend.cfg.protocol_version {
+        let _wake = backend.ensure_waking();
+        let _ = login_disconnect(
+            &mut stream,
+            &format!(
+                "The server is starting up. This server runs {} (protocol {}); switch to that version \
+                 for automatic transfer, or reconnect in about a minute.",
+                backend.cfg.server_version_name, backend.cfg.protocol_version
+            ),
+        )
+        .await;
+        return Ok(());
+    }
+
+    let wake = backend.ensure_waking();
+    // Subscribe immediately (before any await) so a fast-finishing wake can
+    // never be missed, then carry the receiver through the ack wait.
+    let wake_rx = wake.subscribe_once();
+    let held = HeldPlayer {
+        profile_uuid: identity_uuid,
+        player_name: identity_name,
+        wake,
+        wake_rx,
+        backend: backend.clone(),
+        _active: active_guard,
+        _waiting: waiting_guard,
+    };
+    if let Some(secret) = shared_secret {
+        let (r, w) = tokio::io::split(stream);
+        let reader = EncryptedReader::new(r, &secret);
+        let writer = EncryptedWriter::new(w, &secret);
+        serve_config(reader, writer, held).await
+    } else {
+        let (r, w) = tokio::io::split(stream);
+        serve_config(r, w, held).await
+    }
+}
+
+/// A player admitted and waiting in Configuration state. The guards keep
+/// active/waiting accounting correct for the whole hold.
+struct HeldPlayer {
+    profile_uuid: [u8; 16],
+    player_name: String,
+    wake: Arc<Wake>,
+    wake_rx: watch::Receiver<WakeState>,
+    backend: Arc<BackendHandle>,
+    _active: ActiveGuard,
+    _waiting: crate::backend::WaitingGuard,
+}
+
+async fn serve_config<R, W>(mut reader: R, mut writer: W, held: HeldPlayer) -> Result<()>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let HeldPlayer {
+        profile_uuid,
+        player_name,
+        wake,
+        mut wake_rx,
+        backend,
+        _active,
+        _waiting,
+    } = held;
+    // Login Success: GameProfile(uuid, name, properties=[]) + SessionId (26.2 format, jar-verified).
+    let mut payload = profile_uuid.to_vec();
+    payload.extend(mc_string(&player_name));
+    payload.extend(crate::proto::varint_bytes(0));
+    payload.extend(uuid::Uuid::new_v4().as_bytes());
+    writer
+        .write_all(&frame(crate::proto::p776::LOGIN_SUCCESS, &payload))
+        .await
+        .context("sending login success")?;
+
+    // Wait for Login Acknowledged (switches the client to Configuration).
+    let ack_deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if Instant::now() >= ack_deadline {
+            tracing::warn!(backend = %backend.cfg.id, player = %player_name, "login acknowledged timed out, disconnecting");
+            let _ = login_disconnect(&mut writer, "Login timed out. Please reconnect.").await;
+            return Ok(());
+        }
+        let pkt = tokio::time::timeout(Duration::from_secs(10), read_packet(&mut reader, 4096))
+            .await
+            .context("timed out reading login acknowledged")??;
+        if pkt.id == crate::proto::p776::LOGIN_ACKNOWLEDGED {
+            break;
+        }
+        // Ignore other login-state packets (cookie responses etc.).
+    }
+
+    tracing::info!(backend = %backend.cfg.id, player = %player_name, profile = %format_uuid(&profile_uuid), "player held in configuration state while backend starts");
+    // Dedicated reader task: its read_packet futures are never cancelled by
+    // the select loop below, so packet framing can't desync on keep-alive ticks.
+    let (pkt_tx, mut pkt_rx) = tokio::sync::mpsc::channel::<Packet>(16);
+    tokio::spawn(async move {
+        while let Ok(p) = read_packet(&mut reader, 65536).await {
+            if pkt_tx.send(p).await.is_err() {
+                break;
+            }
+        }
+    });
+    let hold_deadline = wake
+        .started
+        .checked_add(Duration::from_secs(backend.cfg.wake_timeout_secs + 60))
+        .unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
+    let mut keepalive = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(10),
+        Duration::from_secs(10),
+    );
+    loop {
+        // Terminal-state re-check at loop top (owned clone; the borrow guard
+        // is dropped in this block, never held across an await). This also
+        // catches a wake that finished before we subscribed.
+        let wake_state = {
+            let guard = wake_rx.borrow();
+            guard.clone()
+        };
+        match wake_state {
+            WakeState::Ready => {
+                let mut p = mc_string(&backend.cfg.transfer_host);
+                p.extend(crate::proto::varint_bytes(backend.cfg.public_port as i32));
+                writer
+                    .write_all(&frame(crate::proto::p776::CONFIG_TRANSFER, &p))
+                    .await
+                    .context("sending transfer")?;
+                writer.flush().await.ok();
+                // Give the client a moment to act on the transfer (observed client quirk).
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                return Ok(());
+            }
+            WakeState::Failed(reason) => {
+                writer
+                    .write_all(&frame(
+                        crate::proto::p776::CONFIG_DISCONNECT,
+                        &nbt_string_component(&reason),
+                    ))
+                    .await
+                    .ok();
+                writer.flush().await.ok();
+                return Ok(());
+            }
+            WakeState::Pending => {}
+        }
+        tokio::select! {
+            _ = keepalive.tick() => {
+                let id_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                writer
+                    .write_all(&frame(crate::proto::p776::CONFIG_KEEP_ALIVE, &id_ms.to_be_bytes()))
+                    .await
+                    .context("sending config keep-alive")?;
+            }
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(hold_deadline)) => {
+                tracing::warn!(backend = %backend.cfg.id, player = %player_name, "hold deadline exceeded, disconnecting held player");
+                writer
+                    .write_all(&frame(
+                        crate::proto::p776::CONFIG_DISCONNECT,
+                        &nbt_string_component("Timed out waiting for the server to start. Please reconnect."),
+                    ))
+                    .await
+                    .ok();
+                writer.flush().await.ok();
+                return Ok(());
+            }
+            // Wakeup only: the loop-top re-check handles the terminal state.
+            changed = wake_rx.changed() => {
+                if changed.is_err() {
+                    return Ok(());
+                }
+            }
+            maybe_pkt = pkt_rx.recv() => {
+                match maybe_pkt {
+                    Some(_pkt) => {
+                        // Keep-alive replies and other config packets: consumed/discarded in hold.
+                    }
+                    None => {
+                        tracing::debug!(backend = %backend.cfg.id, player = %player_name, "held player disconnected");
+                        return Ok(());
                     }
                 }
             }
@@ -49,34 +545,120 @@ async fn run_listener_with(
 mod tests {
     use super::*;
     use crate::config::BackendConfig;
-    use tokio::io::AsyncReadExt;
+    use crate::crafty::CraftyClient;
+    use std::path::Path;
 
-    fn backend() -> BackendConfig {
-        BackendConfig {
+    fn test_backend(local_port: u16, dir: &Path) -> Arc<BackendHandle> {
+        let token = dir.join("token");
+        std::fs::write(&token, "tok").unwrap();
+        let crafty = Arc::new(
+            CraftyClient::new(&crate::config::CraftyConfig {
+                base_url: "http://127.0.0.1:9".into(),
+                token_file: token.display().to_string(),
+                allow_insecure_tls: false,
+            })
+            .unwrap(),
+        );
+        let cfg = BackendConfig {
             id: "test".into(),
             name: "Test".into(),
             crafty_server_id: "00000000-0000-4000-8000-000000000001".into(),
-            public_port: 0,
-            local_port: 25566,
+            public_port: 25565,
+            local_port,
             transfer_host: "127.0.0.1".into(),
-        }
+            server_dir: dir.display().to_string(),
+            protocol_version: 776,
+            server_version_name: "26.2".into(),
+            max_players: 20,
+            motd: None,
+            wake_timeout_secs: 300,
+            idle_timeout_secs: 300,
+            auto_shutdown: true,
+        };
+        BackendHandle::new(cfg, crafty, dir.to_path_buf())
+    }
+
+    async fn fake_status_server() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let _hs = read_packet(&mut sock, 1024).await.unwrap();
+            let _req = read_packet(&mut sock, 1024).await.unwrap();
+            let body = r#"{"version":{"name":"26.2","protocol":776},"players":{"max":5,"online":1},"description":"fake"}"#;
+            sock.write_all(&frame(0, &mc_string(body))).await.unwrap();
+            let ping = read_packet(&mut sock, 1024).await.unwrap();
+            if ping.id == 1 {
+                sock.write_all(&frame(1, &ping.data)).await.unwrap();
+            }
+        });
+        port
     }
 
     #[tokio::test]
-    async fn accepts_then_closes_and_stops_on_shutdown() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (tx, rx) = watch::channel(false);
-        let server = tokio::spawn(run_listener_with(listener, backend(), rx.clone()));
+    async fn status_flow_sleeping_then_running_never_wakes_crafty() {
+        let dir = std::env::temp_dir().join(format!("fd-listener-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Sleeping: local port with nothing listening.
+        let probe_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_port = probe_listener.local_addr().unwrap().port();
+        drop(probe_listener);
+        let backend = test_backend(closed_port, &dir);
 
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let mut buf = [0u8; 8];
-        // Placeholder server closes immediately: first read is EOF (0 bytes).
-        let n = client.read(&mut buf).await.unwrap();
-        assert_eq!(n, 0);
+        let (mut client, server) = tokio::io::duplex(8192);
+        let b = backend.clone();
+        let server_task = tokio::spawn(handle_connection(server, None, b, LimitsConfig::default()));
 
-        tx.send(true).unwrap();
-        drop(rx);
-        server.await.unwrap().unwrap();
+        // Handshake intent=1, protocol 776.
+        let mut hs = crate::proto::varint_bytes(776);
+        hs.extend(mc_string("localhost"));
+        hs.extend(25565u16.to_be_bytes());
+        hs.extend(crate::proto::varint_bytes(1));
+        client.write_all(&frame(0, &hs)).await.unwrap();
+        client.write_all(&frame(0, &[])).await.unwrap();
+        let resp = read_packet(&mut client, 1_000_000).await.unwrap();
+        assert_eq!(resp.id, 0);
+        let mut c = Cursor::new(&resp.data);
+        let text = c.string(1_000_000).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["players"]["online"], 0);
+        assert!(v["description"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Sleeping"));
+        // Ping/pong echo.
+        client
+            .write_all(&frame(1, &123i64.to_be_bytes()))
+            .await
+            .unwrap();
+        let pong = read_packet(&mut client, 1024).await.unwrap();
+        assert_eq!(pong.id, 1);
+        assert_eq!(pong.data, 123i64.to_be_bytes());
+        server_task.await.unwrap().unwrap();
+
+        // Running: fake status server answers, front door proxies its JSON.
+        let port = fake_status_server().await;
+        let backend2 = test_backend(port, &dir);
+        let (mut client2, server2) = tokio::io::duplex(8192);
+        let task2 = tokio::spawn(handle_connection(
+            server2,
+            None,
+            backend2,
+            LimitsConfig::default(),
+        ));
+        client2.write_all(&frame(0, &hs)).await.unwrap();
+        client2.write_all(&frame(0, &[])).await.unwrap();
+        let resp2 = read_packet(&mut client2, 1_000_000).await.unwrap();
+        let mut c2 = Cursor::new(&resp2.data);
+        let text2 = c2.string(1_000_000).unwrap();
+        assert!(text2.contains("\"online\":1"), "got {text2}");
+        client2
+            .write_all(&frame(1, &7i64.to_be_bytes()))
+            .await
+            .unwrap();
+        let _pong2 = read_packet(&mut client2, 1024).await.unwrap();
+        task2.await.unwrap().unwrap();
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

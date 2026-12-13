@@ -1,6 +1,6 @@
 # Wiki Research Outline (validated 2026-12-13)
 
-Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot) via `references/minecraft-wiki/scripts/wiki.py`.
+Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot) via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py).
 Subagent-drafted, then spot-validated by the main agent by direct retrieval. **Research reference only** — §6 hierarchy still applies (target jar metadata/data reports → minecraft-data → real client/server tests) before any protocol fact is implemented as a claim.
 
 ## Framing fact
@@ -10,7 +10,7 @@ The Packets article documents **only the current stable protocol, 26.3 / protoco
 - Flow (FAQ `What's the normal login sequence for a client?`): Handshake (intent 2) → Login Start → Encryption Request (optional) → client auth → Encryption Response → enable encryption → Set Compression (optional) → Login Success → **Login Acknowledged switches to Configuration** → config packets → **Acknowledge Finish Configuration switches to Play**.
 - `Login Start` Player UUID is **"Unused by the vanilla server"** — trust only the Mojang-authenticated profile, never the client-supplied UUID (validates R1 posture).
 - Encryption (Encryption article): 1024-bit RSA at startup, DER SubjectPublicKeyInfo; client 16-byte shared secret, PKCS#1 v1.5; **AES/CFB8 key=IV=secret, continuous across packets** (everything encrypted after enablement incl. length fields).
-- Auth hash is Minecraft's **non-standard signed SHA-1** (two's-complement integer hex; test vectors in article, e.g. `jeb_` → negative digest). Client POSTs `https://sessionserver.mojang.com/session/minecraft/join` (`application/json`, expects 204); server verifies via `hasJoined` (username case-insensitive; `ip` param only with `prevent-proxy-connections=true`).
+- Auth hash is Minecraft's **non-standard signed SHA-1** (two's-complement integer hex; test vectors in article, e.g. `jeb_` → negative digest). Client POSTs <https://sessionserver.mojang.com/session/minecraft/join> (`application/json`, expects 204); server verifies via `hasJoined` (username case-insensitive; `ip` param only with `prevent-proxy-connections=true`).
 - Offline mode: vanilla sends **no** Encryption Request (clients detect offline by its absence); since 1.20.5 it *can* be sent with should-authenticate=false, but vanilla server cannot currently be configured to do so.
 - Known Packs (serverbound): listed "Optional" in FAQ but packet section says vanilla does not continue Configuration until the response arrives — a holding server must either handle it or send no clientbound Known Packs (Brett-D sends none).
 
@@ -47,3 +47,20 @@ Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string
 - No 26.2/26.3 transfer-or-config protocol change documented (searched); only 26.x holding-relevant change found is the 26.3 `white-list` default flip.
 - "Development version" page says no packet changes vs 26.3 but its lead references an older snapshot than the data-values table lists (26.4) — re-check before ever targeting 26.4 snapshots.
 - Upcoming-only keys (`allowed-connection-ids`, `enable-legacy-status`, JE 26.4) must not be implemented as stable behavior.
+
+## 26.2 / protocol 776 — jar-derived IDs (implemented, 2026-12-13)
+Derived from the vanilla 26.2 server jar's **own data-generation report**
+(`net.minecraft.data.Main --reports` → `reports/packets.json`, generated in the Crafty container
+from the exact GC1 server jar, SHA-1 `823e2250…`), cross-checked against field layouts parsed
+from the jar's packet classes. minecraft-data has no 26.2 folder yet (checked 2026-12-13).
+Key IDs (776 vs 777 wiki): handshake intention 0; status req/resp 0, ping/pong 1;
+login clientbound disconnect 0, **hello (Encryption Request) 1**, **login_finished 2**, compression 3;
+login serverbound hello 0, key 1, **login_acknowledged 3**;
+configuration clientbound disconnect **2**, finish 3, keep-alive **4**, ping 5, **transfer 11** (777: 12),
+clear_dialog 17, show_dialog 18 (777: 19), code_of_conduct 19;
+configuration serverbound client_information 0, finish-configuration ack **3**, keep-alive 4, pong 5.
+Field layouts jar-verified: LoginFinished = GameProfile + **sessionId UUID** (present in 776);
+EncryptionRequest = serverId String + publicKey/challenge prefixed bytes + shouldAuthenticate bool;
+Transfer = host String + port **VarInt**; KeepAlive = Long id.
+Live E2E (fake client + real GC1 backend) passed on this table (see MILESTONES M3);
+a real launcher client test remains the final proof for fabricated-login acceptance.

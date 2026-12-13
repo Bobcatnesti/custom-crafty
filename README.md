@@ -2,9 +2,9 @@
 
 ## Start here — the projects this one builds on
 
-- **Base platform: [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4)** — https://gitlab.com/crafty-controller/crafty-4
+- **Base platform: [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4)** — <https://gitlab.com/crafty-controller/crafty-4>
   Go to the Crafty project for the server manager this Front Door plugs into. This repository is a companion service *for* Crafty; it does not replace it.
-- **Reference studied: [Brett-D/mc-frontdoor](https://github.com/Brett-D/mc-frontdoor)** — https://github.com/Brett-D/mc-frontdoor
+- **Reference studied: [Brett-D/mc-frontdoor](https://github.com/Brett-D/mc-frontdoor)** — <https://github.com/Brett-D/mc-frontdoor>
   An existing wake-on-join front door for a single Minecraft server. We studied its protocol handling, edge cases, and test approach as research material. Per our decision D-008 this project is a **clean rewrite developed from scratch** — Brett-D's code is **not** copied as the foundation of this implementation.
 
 ## What this is, and why
@@ -47,7 +47,8 @@ flowchart TD
 
 **No — and it's important to understand why before you install anything.** The Front Door is
 **not** a Crafty plugin you drop into Crafty (Crafty has no plugin system for this), and there is
-**no downloadable release yet** — the Rust service itself is the next milestone (M1). What you
+**no downloadable release yet** — the Rust core service (M1–M4) is implemented and tested, with
+packaging/admin endpoint still to come (M5+). What you
 *will* do, once M1+ lands, is connect three pieces that already exist around each other:
 
 ```mermaid
@@ -73,13 +74,13 @@ flowchart LR
    a role granting the backend server(s) the `COMMANDS` permission, a dedicated user
    (e.g. `frontdoor`) in that role, and an API key for that user with `full_access: false`.
    (Why not just use your admin account? A scoped key on a superuser silently sees *zero*
-   servers — verified live; see `docs/CRAFTY-API.md`.)
+   servers — verified live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).)
 3. **Install the Front Door binary next to Crafty** — same host or same LAN, Linux binary or
    Docker image (both planned delivery forms). Give it: Crafty base URL (localhost/LAN only —
    the Crafty API must **not** be exposed to the public internet for this), the key from a
    protected `0600` file, one port mapping per backend (`public → 127.0.0.1:local`), and the
    public hostname/IP players will use in transfer packets.
-4. **Apply the small Crafty patch** (`crafty-patch/` in this repo) and restart Crafty once.
+4. **Apply the small Crafty patch** ([crafty-patch/](crafty-patch/) in this repo) and restart Crafty once.
    That adds the **Front Door switch on each Minecraft (Java/Bedrock) server's Config page**.
    It is a 3-file patch against Crafty 4.11.1 — rebuild/redeploy Crafty with it; there is no
    plugin install button. (The patch was trial-verified on an isolated Crafty; until the Rust
@@ -101,9 +102,10 @@ automatically (wake on join, sleep when idle), with no per-player or per-join ma
 
 ## Status
 
-Implementation has begun (M1 skeleton, 2026-12-13): the Rust Front Door builds and its
-config/registry/listener skeleton passes tests on the dev machine (Minecraft protocol handling
-is M2/M3, verified version-by-version against real servers). The environment is fully verified
+Implementation is underway (M1–M4, 2026-12-13): the Rust Front Door skeleton, status handling,
+26.2 lifecycle/hold/transfer, and admission (offline + online-mode paths) pass unit tests and a
+live end-to-end run against a real Minecraft 26.2 server (two wake cycles + idle-stop regressions
+green; online-mode Mojang verification unit-tested, live-account test pending). The environment is fully verified
 first: real isolated Crafty 4.11.1, a minimized real Minecraft 26.2 test server (lifecycle
 proven through the Crafty API and UI), and the full Minecraft Wiki available offline for
 protocol research — see the milestone plan and compatibility notes in the docs below.
@@ -117,7 +119,15 @@ Dig deeper:
 - [docs/MILESTONES.md](docs/MILESTONES.md) — milestone plan & gates (G-C1 passed: real minimized 26.2 lifecycle)
 - [docs/WIKI-RESEARCH.md](docs/WIKI-RESEARCH.md) — what the offline wiki does/doesn't prove for the protocol work
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — dev environment, versions, restart commands
+- [docs/UPDATING.md](docs/UPDATING.md) — for future agents: what to do when Crafty/Minecraft updates break this
 - [crafty-patch/](crafty-patch/) — trial Crafty patch adding the Front Door switch to the server Config page
 - [references/minecraft-wiki/](references/minecraft-wiki/) — how the offline Minecraft Wiki archive is searched/retrieved
+
+## License
+
+Original code and documentation in this repository: **MIT** — see [LICENSE](LICENSE).
+The Crafty patch in [crafty-patch/](crafty-patch/) modifies GPL-3.0 Crafty code and is therefore
+**GPL-3.0** (distributing a patched Crafty must comply with the GPL — see that folder's README).
+The Front Door itself is a separate clean-room service that only talks to Crafty over its API.
 
 No secrets belong in this repository. Crafty credentials live only on the development machine.

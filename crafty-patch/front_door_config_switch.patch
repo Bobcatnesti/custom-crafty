@@ -26,10 +26,10 @@ index 2af2508..a007a36 100644
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..52c8be9
+index 0000000..ac8292b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,77 @@
 +import logging
 +
 +from app.classes.models.server_permissions import EnumPermissionsServer
@@ -44,8 +44,12 @@ index 0000000..52c8be9
 +# the server Config page, which itself requires CONFIG).
 +FRONT_DOOR_SCHEMA = {
 +    "type": "object",
-+    "properties": {"enabled": {"type": "boolean"}},
-+    "required": ["enabled"],
++    "properties": {
++        "enabled": {"type": "boolean"},
++        "auto_shutdown": {"type": "boolean"},
++        "idle_timeout_secs": {"type": "integer", "minimum": 0, "maximum": 86400},
++    },
++    "required": ["enabled", "auto_shutdown", "idle_timeout_secs"],
 +    "additionalProperties": False,
 +}
 +
@@ -83,7 +87,8 @@ index 0000000..52c8be9
 +        if self._authorize(server_id) is None:
 +            return
 +        self.finish_json(200, {"status": "ok", "data": {
-+            "enabled": False, "available": False,
++            "enabled": False, "auto_shutdown": False, "idle_timeout_secs": 300,
++            "available": False,
 +            "detail": "Front Door service is not installed yet",
 +        }})
 +
@@ -96,48 +101,114 @@ index 0000000..52c8be9
 +            return
 +        self.controller.management.add_to_audit_log(
 +            auth_data[4]["user_id"],
-+            f"attempted to set Front Door enabled={data['enabled']} (service unavailable)",
++            f"attempted to set Front Door enabled={data['enabled']} auto_shutdown={data['auto_shutdown']} idle_timeout_secs={data['idle_timeout_secs']} (service unavailable)",
 +            server_id=server_id,
 +            source_ip=self.get_remote_ip(),
 +        )
 +        self.finish_json(503, {"status": "error", "error": "FRONTDOOR_UNAVAILABLE",
 +                               "error_data": "Front Door service is not installed yet"})
 diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
-index 13dd24d..c72870b 100644
+index 13dd24d..cd08db2 100644
 --- a/app/frontend/templates/panel/server_config.html
 +++ b/app/frontend/templates/panel/server_config.html
-@@ -267,6 +267,15 @@
-                     {% end %}
+@@ -246,6 +246,27 @@
+                       {% end %}
+                     </div>
                    </div>
-               </form>
-+              {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
-+              <div class="form-group" id="front-door-control">
-+                <div class="custom-control custom-switch">
-+                  <input type="checkbox" class="custom-control-input" id="front_door_enabled">
-+                  <label class="custom-control-label" for="front_door_enabled">&nbsp;&nbsp;Front Door</label>
++                  {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
++                  <div class="form-group" id="front-door-control">
++                    <div class="custom-control custom-switch">
++                      <input type="checkbox" class="custom-control-input" id="front_door_enabled">
++                      <label class="custom-control-label" for="front_door_enabled">&nbsp;&nbsp;Front Door</label>
++                    </div>
++                    <small class="text-muted" id="front_door_status">Loading Front Door state...</small>
++                <div class="custom-control custom-switch mt-2">
++                  <input type="checkbox" class="custom-control-input" id="front_door_auto_shutdown">
++                  <label class="custom-control-label" for="front_door_auto_shutdown">&nbsp;&nbsp;Auto shutdown when idle</label>
 +                </div>
-+                <small class="text-muted" id="front_door_status">Loading Front Door state...</small>
-+              </div>
-+              {% end %}
-             </div>
-           </div>
-         </div>
-@@ -598,6 +607,57 @@
++                <style>
++                  #front_door_idle_timeout { background-color: #282a40; color: #b9c0d3; border-color: #383e5d; }
++                  #front_door_idle_timeout:disabled { opacity: 0.55; }
++                </style>
++                <div class="form-group mt-2" id="front-door-idle-group">
++                  <label for="front_door_idle_timeout">Minutes with no players before auto shutdown</label>
++                  <input type="number" class="form-control" id="front_door_idle_timeout" min="0" max="1440" step="1" value="5">
++                </div>
++                  </div>
++                  {% end %}
+                   <div class="text-center">
+                     <button type="submit" class="btn btn-success mr-2"><i class="ph ph-floppy-disk"></i> {{
+                       translate('serverConfig', 'save', data['lang']) }}</button>
+@@ -571,6 +592,16 @@
+       formDataObject.crash_detection = $("#crash_detection").prop('checked');
+       formDataObject.auto_start = $("#auto_start").prop('checked');
+       formDataObject.count_players = $("#count_players").prop('checked');
++      // Front Door switch has no name attribute (never sent to the config PATCH);
++      // it is saved separately below once the config save succeeds.
++      const fdSwitchEl = document.getElementById("front_door_enabled");
++      const fdAutoEl = document.getElementById("front_door_auto_shutdown");
++      const fdIdleEl = document.getElementById("front_door_idle_timeout");
++      const fdDesired = fdSwitchEl ? {
++        enabled: fdSwitchEl.checked,
++        auto_shutdown: fdAutoEl ? fdAutoEl.checked : false,
++        idle_timeout_secs: Math.round((Number(fdIdleEl ? fdIdleEl.value : 0) || 0) * 60)
++      } : null;
+       console.log(formDataObject);
+       // Format the plain form data as JSON
+       let formDataJsonString = JSON.stringify(formDataObject, replacer);
+@@ -588,6 +619,26 @@
+       });
+       let responseData = await res.json();
+       if (responseData.status === "ok") {
++        if (fdSwitchEl) {
++          try {
++            const fdRes = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
++              method: 'POST',
++              headers: { 'Content-Type': 'application/json', 'X-XSRFToken': token },
++              body: JSON.stringify(fdDesired)
++            });
++            const fdBody = await fdRes.json();
++            if (fdBody.status !== "ok") {
++              bootbox.alert({
++                title: fdBody.error,
++                message: "Server config was saved. Front Door could not be saved: " + fdBody.error_data
++              });
++              return;
++            }
++          } catch (err) {
++            bootbox.alert({ title: "FRONTDOOR_UNAVAILABLE", message: "Server config was saved. Could not reach the Front Door endpoint." });
++            return;
++          }
++        }
+         location.reload(true);
+       } else {
+ 
+@@ -598,6 +649,62 @@
        }
      });
    });
 +
-+  // Front Door switch (Config page). Immediate toggle via dedicated API;
-+  // never part of the config Save form above.
++  // Front Door switch (Config page): loaded here, saved by the existing
++  // config Save submit handler above (separate POST, never in FormData).
 +  $(document).ready(async function () {
 +    const fdSwitch = document.getElementById("front_door_enabled");
 +    if (!fdSwitch) {
 +      return;
 +    }
 +    const fdStatus = document.getElementById("front_door_status");
++    const fdAuto = document.getElementById("front_door_auto_shutdown");
++    const fdIdle = document.getElementById("front_door_idle_timeout");
++    let fdLastEnabled = false;
++    let fdLastAuto = false;
++    let fdLastIdleSecs = 300;
 +    const fdToken = getCookie("_xsrf");
 +    async function fdApply(data) {
 +      fdSwitch.checked = !!data.enabled;
++      fdLastEnabled = !!data.enabled;
++      fdLastAuto = !!data.auto_shutdown;
++      fdLastIdleSecs = (data.idle_timeout_secs ?? 300);
++      if (fdAuto) { fdAuto.checked = fdLastAuto; }
++      if (fdIdle) { fdIdle.value = String(Math.round(fdLastIdleSecs / 60)); fdIdle.disabled = !fdLastAuto; }
 +      fdStatus.textContent = data.available
 +        ? (data.enabled ? "Front Door enabled" : "Front Door disabled")
 +        : ("Unavailable - " + (data.detail || "Front Door service not installed yet"));
@@ -156,26 +227,21 @@ index 13dd24d..c72870b 100644
 +    } catch (err) {
 +      fdStatus.textContent = "Unavailable - could not load Front Door state";
 +    }
-+    fdSwitch.addEventListener("change", async function () {
-+      const desired = fdSwitch.checked;
-+      try {
-+        const res = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
-+          method: 'POST',
-+          headers: { 'Content-Type': 'application/json', 'X-XSRFToken': fdToken },
-+          body: JSON.stringify({ enabled: desired })
-+        });
-+        const body = await res.json();
-+        if (body.status === "ok") {
-+          await fdApply(body.data);
-+        } else {
-+          bootbox.alert({ title: body.error, message: body.error_data });
-+          fdSwitch.checked = !desired;
-+        }
-+      } catch (err) {
-+        bootbox.alert({ title: "FRONTDOOR_UNAVAILABLE", message: "Could not reach the Front Door endpoint" });
-+        fdSwitch.checked = !desired;
-+      }
-+    });
++    if (fdAuto) {
++      fdAuto.addEventListener("change", function () {
++        if (fdIdle) { fdIdle.disabled = !fdAuto.checked; }
++      });
++    }
++    const fdForm = document.getElementById("config_form");
++    if (fdForm) {
++      fdForm.addEventListener("reset", function () {
++        setTimeout(function () {
++          fdSwitch.checked = fdLastEnabled;
++          if (fdAuto) { fdAuto.checked = fdLastAuto; }
++          if (fdIdle) { fdIdle.value = String(Math.round(fdLastIdleSecs / 60)); fdIdle.disabled = !fdLastAuto; }
++        }, 0);
++      });
++    }
 +  });
  </script>
  

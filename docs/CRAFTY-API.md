@@ -6,7 +6,7 @@ route catalogue. **Scope of the project is Minecraft Java + Bedrock only** — o
 
 ## How this was verified (2026-12-13)
 Three-way check, no endpoint is documented from memory alone:
-1. **Official OpenAPI spec** — https://docs.craftycontrol.com/pages/developer-guide/api-reference/v2/
+1. **Official OpenAPI spec** — <https://docs.craftycontrol.com/pages/developer-guide/api-reference/v2/>
    (browser-verified, HTTP 200; raw `openapi-spec.yml`, 65,553 bytes, API version 2.0.1 / OpenAPI 3.0.4;
    docs site tied to Crafty v4.11.1), saved during the check to a temp file (not vendored).
 2. **Pinned source** — Crafty v4.11.1 (commit `c5c08eff…`), routes extracted from
@@ -14,7 +14,7 @@ Three-way check, no endpoint is documented from memory alone:
    our trial patch route is flagged separately in the appendix).
 3. **Live isolated instance** — read-only checks with admin session, dedicated `frontdoor` scoped
    key, and unauthenticated requests; mutating calls only where G-C1 already proved them
-   (login, create server/role/user/key, start/stop actions — see `docs/ARCHITECTURE.md` G-C1).
+   (login, create server/role/user/key, start/stop actions — see [docs/ARCHITECTURE.md](ARCHITECTURE.md) G-C1).
 
 Counts: **88 upstream route registrations → 77 normalized paths; spec documents 31 paths; 30 paths
 in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verification labels:
@@ -62,7 +62,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - `GET /api/v2/crafty/check/` — unauthenticated, `200 {status:"ok"}`. **LIVE/SPEC/SRC**
 - `GET /api/v2/` — unauthenticated index `{message, version}`. **LIVE/SRC** (not in spec)
 - `GET /api/v2/servers/` — all servers the caller is authorized for (scoped fd key sees exactly its role's servers). **LIVE/SPEC**
-- `GET /api/v2/servers/status/` — per-server `running`, `version`, `online`, `max`, `desc`, `icon` (our readiness poll source;
+- `GET /api/v2/servers/status/` — per-server `running`, `version`, `online`, `max`, `desc`, `icon` (supplementary diagnostics; wake readiness uses the Minecraft status probe — see client contract below;
   note stopped servers report `version:"False"`/`max:0` string artefacts, and values lag the process by one stats cycle). **LIVE/SRC — missing from spec**
 - `GET /api/v2/servers/{id}/` — full record: `path` (in-container server dir, e.g. `/crafty/servers/<id>`),
   `execution_command`, `server_ip`, `server_port`, `type` (`minecraft-java`/`minecraft-bedrock`), `ping_mode`, `count_players`. **LIVE/SPEC** (spec's example schema is wrong, see register)
@@ -119,7 +119,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 | # | Spec says | Source/live truth |
 |---|---|---|
 | A1 | API keys: nothing | Full key lifecycle exists and is required (`/users/{id}/key…`); names globally unique |
-| A2 | No `/servers/status/` | Exists; our readiness poll depends on it |
+| A2 | No `/servers/status/` | Exists live/source (used for diagnostics in G-C1; wake readiness uses the MC probe) |
 | A3 | Create server → 200 | **201** (live + source) |
 | A4 | GET-server example = role schema (spec itself: “Likely incorrect”) | Real fields: `path`, `execution_command`, `server_ip/port`, `type`, … |
 | A5 | `/api/v2/server/{id}/webhook/{id}` (singular “server”) | Source route is `/api/v2/servers/{id}/webhook/{id}` — spec path is a typo (404 in practice) |
@@ -130,9 +130,10 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - Base URL + bearer token from env/protected file (never logged; token file `0600` outside the repo).
   **Minting runbook:** admin session → create role (server mask `10000000…` COMMANDS-only, or as needed) →
   create dedicated user → admin-session `PATCH …/key/` → retrieve bearer once → store `0600` → delete any admin-owned test keys.
-- Treat every action `200` as *queued*: poll `GET /servers/status/` (2–5 s) **and** probe the backend's own
-  Minecraft status endpoint on `127.0.0.1:<local port>`; only the probe proves readiness (G-C1 measured
-  Crafty stats lagging the process). Stop likewise: poll until `running:false` **and** port closed.
+- Treat every action `200` as *queued*: probe the backend's own Minecraft status endpoint on
+  `127.0.0.1:<local port>` (2 s cadence, per-backend wake timeout) — only that probe proves readiness
+  (G-C1 measured Crafty stats lagging the process; `GET /servers/status/` is diagnostics only and is
+  not in the wake path). Stop likewise: probe until the port stops answering.
 - Idempotency observed: start-while-running → 200, no duplicate. Retry policy: bounded, per-backend timeout;
   a persistent 403 means misprovisioning (role/key masks) — surface it, don't hammer.
 - Enrollment of an additional backend = add it to the fd user's role (`PATCH /roles/{id}`) — no new key needed.

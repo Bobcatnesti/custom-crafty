@@ -1,24 +1,38 @@
+mod admission;
+mod auth;
+mod backend;
 mod config;
+mod crafty;
 mod listener;
+mod proto;
 mod registry;
+mod status;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
-use tokio::sync::watch;
+use std::sync::Arc;
+use tokio::sync::{watch, Semaphore};
 
-fn config_path() -> PathBuf {
-    let args: Vec<String> = std::env::args().collect();
-    for i in 0..args.len() {
-        if args[i] == "--config" {
-            if let Some(v) = args.get(i + 1) {
-                return PathBuf::from(v);
-            }
+fn config_path() -> Result<PathBuf> {
+    let mut iter = std::env::args().skip(1).peekable();
+    let path = match iter.next() {
+        None => PathBuf::from("frontdoor.toml"),
+        Some(arg) if arg == "--config" => {
+            let v = iter
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("--config requires a path value"))?;
+            PathBuf::from(v)
         }
-        if let Some(v) = args[i].strip_prefix("--config=") {
-            return PathBuf::from(v);
-        }
+        Some(arg) => match arg.strip_prefix("--config=") {
+            Some(v) if !v.is_empty() => PathBuf::from(v),
+            Some(_) => anyhow::bail!("--config= requires a non-empty path"),
+            None => anyhow::bail!("unknown argument {arg:?} (only --config <path> is supported)"),
+        },
+    };
+    if let Some(extra) = iter.next() {
+        anyhow::bail!("unknown argument {extra:?} (only --config <path> is supported)");
     }
-    PathBuf::from("frontdoor.toml")
+    Ok(path)
 }
 
 async fn shutdown_signal() {
@@ -52,7 +66,7 @@ async fn main() -> Result<()> {
         .with_target(false)
         .init();
 
-    let cfg_path = config_path();
+    let cfg_path = config_path()?;
     let cfg = config::FrontDoorConfig::load(&cfg_path)
         .with_context(|| format!("loading config {}", cfg_path.display()))?;
 
@@ -65,27 +79,48 @@ async fn main() -> Result<()> {
     reg.save_atomic(&state_path)
         .with_context(|| format!("persisting registry {}", state_path.display()))?;
 
+    let crafty = Arc::new(
+        crafty::CraftyClient::new(&cfg.crafty)
+            .context("initialising Crafty client (token file)")?,
+    );
+    let state_dir = state_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+
     tracing::info!(
         backends = cfg.backends.len(),
         crafty = %cfg.crafty.base_url,
         version = env!("CARGO_PKG_VERSION"),
-        "frontdoor starting (M1 skeleton: placeholder listeners, no Minecraft protocol yet)"
+        "frontdoor starting (status/login handling for MC 26.2; see docs/MILESTONES.md)"
     );
 
     let (tx, rx) = watch::channel(false);
+    let global = Arc::new(Semaphore::new(cfg.limits.max_total_connections));
     let mut tasks = tokio::task::JoinSet::new();
     for backend in &cfg.backends {
-        let entry = &reg.backends[&backend.id];
+        let entry = reg
+            .backends
+            .get(&backend.id)
+            .ok_or_else(|| anyhow::anyhow!("registry missing backend {} after sync", backend.id))?;
         if !entry.enabled {
             tracing::info!(backend = %backend.id, "disabled in registry, not listening");
             continue;
         }
         let mut b = backend.clone();
-        // Registry is the reconciled source for ports; keep listener on config ports for M1.
+        // Registry is the reconciled source for ports.
         b.public_port = entry.public_port;
         b.local_port = entry.local_port;
+        let handle = backend::BackendHandle::new(b, crafty.clone(), state_dir.clone());
+        handle.schedule_startup_idle_check();
         let shutdown_rx = rx.clone();
-        tasks.spawn(listener::run_listener(b, shutdown_rx));
+        tasks.spawn(listener::run_listener(
+            handle,
+            cfg.limits.clone(),
+            global.clone(),
+            shutdown_rx,
+        ));
     }
 
     tokio::select! {

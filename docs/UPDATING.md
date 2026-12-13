@@ -1,19 +1,19 @@
 # UPDATING — for the next agent: when Crafty (or Minecraft) changes and this breaks
 
 **Audience:** a future AI agent or developer picking this project up cold, possibly after an
-upstream Crafty update. Read `README.md` → `docs/ARCHITECTURE.md` → `docs/CRAFTY-API.md` first.
+upstream Crafty update. Read [README.md](../README.md) → [docs/ARCHITECTURE.md](ARCHITECTURE.md) → [docs/CRAFTY-API.md](CRAFTY-API.md) first.
 This file is the repair manual. Worked examples and exact procedures, not theory.
 
 ## 0. Golden rules
 1. **Never trust the official OpenAPI spec alone.** It is incomplete (no API-key endpoints, no
    `/servers/status/`, wrong create status code, a wrong GET-server schema — register in
-   `docs/CRAFTY-API.md`). Authority order: **live instance behaviour → pinned source → spec**.
+   [docs/CRAFTY-API.md](CRAFTY-API.md)). Authority order: **live instance behaviour → pinned source → spec**.
 2. **Never report compatibility from mocks or source reading.** Compatibility means tested
    against the real pinned Crafty (and, for protocol work, a real Minecraft server).
-3. **Record every significant change as a new D-entry** in `docs/DECISIONS.md` (date, problem,
+3. **Record every significant change as a new D-entry** in [docs/DECISIONS.md](DECISIONS.md) (date, problem,
    options, chosen, why, tradeoffs, revisit trigger). Do not silently rewrite history — append.
 4. **Credentials never enter the repo or chat logs.** Tokens/passwords live only on the dev
-   machine in `0600` files (see ENVIRONMENT.md). If you must use one, use it inside a script
+   machine in `0600` files (see [ENVIRONMENT.md](ENVIRONMENT.md)). If you must use one, use it inside a script
    running on that machine and print only statuses/lengths, never values.
 5. Finish with the audit sequence: dynamic search → static search → cross-verify → only then
    commit/push. A green build alone proves nothing (see §6).
@@ -29,7 +29,7 @@ This file is the repair manual. Worked examples and exact procedures, not theory
 | Status ping to sleeping backend fails/times out | Backend port/bind changed, or **Crafty stats lag** (status endpoint caches on its polling cadence — wait ~30 s and probe the MC port directly) | Raw status probe to `127.0.0.1:<local_port>` |
 | Everything worked, then Crafty restarted and our patch vanished | Patch lived in the container layer only | §4 reapply; for durable deployment rebuild the image from patched source |
 
-Known non-bugs that look like bugs (verified live, see CRAFTY-API.md): admin-owned scoped keys
+Known non-bugs that look like bugs (verified live, see [CRAFTY-API.md](CRAFTY-API.md)): admin-owned scoped keys
 see zero servers; `api_keys.name` globally unique (duplicate → HTTP 500); role names lowercased;
 `GET /crafty/config/` and `…/servers_dir/` return the *roles* list (upstream copy-paste bug);
 `PATCH servers_dir` raises `NotImplementedError` in Docker; stopped servers report
@@ -43,7 +43,7 @@ by design of its handler — server permissions come from role masks, not that e
 2. Diff the API surface: compare `app/classes/web/routes/api/api_handlers.py` (+ metrics handlers)
    route tuples and the handler classes' HTTP methods between old and new tags.
    Download the new `openapi-spec.yml` from the docs site and diff path lists.
-   Anything in our required list (`docs/CRAFTY-API.md` §Required) that moved/changed = investigate before coding.
+   Anything in our required list ([docs/CRAFTY-API.md](CRAFTY-API.md) §Required) that moved/changed = investigate before coding.
 3. Diff the specific behaviours we depend on: `action.py` authz/AUDIT + `tasks.py` action dispatch,
    `base_handler.py` token parsing + `effective_superuser`, `server_perms_controller` mask AND-ing,
    key endpoints in `users/user/api.py`, role/user creation schemas. These have all bitten us once.
@@ -53,14 +53,14 @@ by design of its handler — server permissions come from role masks, not that e
 5. Re-run the G-C1 lifecycle proof on the new instance: login → list → status → start via scoped
    key → raw Minecraft status probe (version/protocol) → wrong-permission key 403 → stop →
    audit trail; then the same start/stop **from the Crafty UI in a browser**, comparing UI vs API.
-6. Update `docs/CRAFTY-API.md` (verification dates/labels per endpoint), `docs/ENVIRONMENT.md`
+6. Update [docs/CRAFTY-API.md](CRAFTY-API.md) (verification dates/labels per endpoint), [docs/ENVIRONMENT.md](ENVIRONMENT.md)
    (image digest, ports, caps), and this file if procedures changed. Commit per milestone.
 
 ## 3. Rebuilding the automation identity (when auth breaks)
 Works on v4.11.1; re-verify after updates. In order (admin **session** for steps 1–2 and 4;
 the fd user then owns its key):
 1. `POST /api/v2/roles/` `{name, servers:[{server_id, permissions:"10000000"}], manager:null, mfa_required:false}`
-   (mask bit 0 = `COMMANDS`; add bits per EnumPermissionsServer order in CRAFTY-API.md).
+   (mask bit 0 = `COMMANDS`; add bits per EnumPermissionsServer order in [CRAFTY-API.md](CRAFTY-API.md)).
 2. `POST /api/v2/users/` `{username:"frontdoor", password:<generated, stored 0600 on host>,
    email:…, enabled:true, roles:[<role_id as number>]}` (role ids as **numbers**, strings are rejected).
 3. Mint the key: `PATCH /api/v2/users/{fd_uid}/key/` `{name:<unique>, server_permissions_mask:"10000000",
@@ -72,7 +72,7 @@ the fd user then owns its key):
 6. Enrolling another backend later = `PATCH /roles/{id}` adding `{server_id, permissions}` — no new key.
 
 ## 4. Reapplying / rebasing the Crafty Config-switch patch
-Our patch (`crafty-patch/front_door_config_switch.patch`, 3 files) will conflict eventually —
+Our patch ([crafty-patch/front_door_config_switch.patch](../crafty-patch/front_door_config_switch.patch), 3 files) will conflict eventually —
 that is expected. Files: new `…/servers/server/front_door.py`, route+import in
 `api_handlers.py`, switch block + JS in `templates/panel/server_config.html` (after `</form>`).
 1. In a fresh clone of the new Crafty tag: `git apply crafty-patch/front_door_config_switch.patch`.
@@ -85,7 +85,7 @@ that is expected. Files: new `…/servers/server/front_door.py`, route+import in
    (unknown actions fall through to the server console — verified upstream behaviour).
 4. Until the Rust service exists the handler must keep returning `available:false` /
    `FRONTDOOR_UNAVAILABLE` — never fake success. When the service exists, the handler proxies to
-   it with a short timeout and returns clean JSON errors (see ARCHITECTURE.md UI section).
+   it with a short timeout and returns clean JSON errors (see [ARCHITECTURE.md](ARCHITECTURE.md) UI section).
 5. Rebuild/redeploy the isolated instance from the patched source (or apply into the running
    container for a smoke test: file edits survive `docker restart`, **not** recreate/rebuild —
    rebuild the image for anything durable), restart Crafty (`autoreload=False`), then browser-test:
@@ -101,7 +101,7 @@ Order of evidence (never copy packet IDs across versions — 776 Transfer=11 vs 
    + libraries, classpath them, `java -Xmx1G -cp … net.minecraft.data.Main --reports --output ...`)
    → `reports/packets.json` gives exact per-state/direction IDs. Also parse packet class fields
    from the jar when a field layout is in doubt (e.g. Login Success `sessionId` exists in 26.2).
-3. Wiki (offline ZIM via `references/minecraft-wiki/scripts/wiki.py`) for field formats/history —
+3. Wiki (offline ZIM via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py)) for field formats/history —
    remember its Packets article documents only the *current stable* protocol.
 4. PrismarineJS `minecraft-data` as secondary reference (may lag new versions entirely).
 5. Real client/server test (fake-client harness in the audit trail, then a real launcher client
@@ -109,17 +109,17 @@ Order of evidence (never copy packet IDs across versions — 776 Transfer=11 vs 
 New-version work lands as: protocol table entry → unit tests → E2E vs that version's real server
 (sequential on the dev box; RAM measured, mock-scale labelled as mock) → docs table update → commit.
 
-## 6. Dev-environment essentials (full detail in ENVIRONMENT.md)
+## 6. Dev-environment essentials (full detail in [ENVIRONMENT.md](ENVIRONMENT.md))
 - Windows = source/Git/docs. Wyse (`ssh wyse-muse`, `bobcat`, key auth, **no passwordless sudo**
   except the reboot-only rule in `/etc/sudoers.d/muse-reboot`) = Linux builds/tests/integration.
   Sync source with `scp -r src Cargo.toml Cargo.lock examples → ~/dev/custom-crafty/`, then
   `. $HOME/.cargo/env; cargo test`. `/tmp` on the Wyse is wiped on reboot — verification scripts
-  kept only there are gone after a reboot; regenerate them from the procedures in CRAFTY-API.md.
+  kept only there are gone after a reboot; regenerate them from the procedures in [CRAFTY-API.md](CRAFTY-API.md).
 - Isolated Crafty: `~/dev/crafty4-isolated/` (compose, LAN bind `192.168.1.244:8444`, 2 GiB cap,
   `restart:"no"` — manually `docker compose up -d` after any reboot). Trial patch lives in its
   container layer (lost on recreate; reapply per §4). Browser access: SSH tunnel
   `localhost:8444 → LAN bind` + the instance cert in the Windows *user* Root store.
-- Production containers/Caddy/cloudflared: stopped-state is deliberate dev prep (see ENVIRONMENT.md
+- Production containers/Caddy/cloudflared: stopped-state is deliberate dev prep (see [ENVIRONMENT.md](ENVIRONMENT.md)
   restart commands). Enabled services (Caddy/cloudflared) return on reboot — re-stop if needed.
 - Real Minecraft servers: **sequential only** on this 3.3 GiB box; record measured RAM/CPU, never estimates.
 

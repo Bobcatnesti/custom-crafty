@@ -2,19 +2,24 @@
 # Copy to frontdoor.toml next to the binary (or pass --config <path>).
 # Public ports are what players connect to; local ports are where the real
 # Minecraft servers listen on 127.0.0.1 (set via the Crafty Config switch).
+# NOTE: top-level keys (like state_file) must come BEFORE any [table] header.
+
+# Persisted registry state (reconciled with this file on startup).
+state_file = "frontdoor-state.json"
 
 [crafty]
 # LAN/loopback only in production deployments: the Crafty API must not be
 # exposed to the public internet for this integration.
 base_url = "https://192.168.1.244:8444"
-# Scoped `frontdoor` user API key, stored 0600 outside the repo. Not read in M1.
+# Scoped `frontdoor` user API key, stored 0600 outside the repo.
+# Read once at startup; never logged.
 token_file = "/home/bobcat/dev/crafty4-isolated/frontdoor-key.txt"
+# Dev only (self-signed Crafty cert on a private/LAN host). Default false.
+allow_insecure_tls = false
 
 [limits]
 max_total_connections = 1000
-
-# Persisted registry state (reconciled with this file on startup).
-state_file = "frontdoor-state.json"
+max_waiting_per_backend = 50
 
 [[backends]]
 id = "survival"
@@ -23,6 +28,12 @@ crafty_server_id = "00000000-0000-4000-8000-000000000001"
 public_port = 25565
 local_port = 25566
 transfer_host = "127.0.0.1"
+auto_shutdown = true
+idle_timeout_secs = 300
+# Host path of this server's Crafty server directory (bind mount of the
+# in-container /crafty/servers/<crafty_server_id>). Required when the
+# backend's server.properties has white-list=true.
+server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000001"
 
 [[backends]]
 id = "creative"
@@ -31,6 +42,9 @@ crafty_server_id = "00000000-0000-4000-8000-000000000002"
 public_port = 25567
 local_port = 25568
 transfer_host = "127.0.0.1"
+auto_shutdown = true
+idle_timeout_secs = 300
+server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000002"
 
 [[backends]]
 id = "events"
@@ -39,3 +53,6 @@ crafty_server_id = "00000000-0000-4000-8000-000000000003"
 public_port = 25569
 local_port = 25570
 transfer_host = "127.0.0.1"
+auto_shutdown = true
+idle_timeout_secs = 300
+server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000003"

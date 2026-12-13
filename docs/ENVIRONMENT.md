@@ -49,5 +49,15 @@ sudo systemctl start caddy cloudflared   # user-run
 - Archive: `minecraft.wiki_en_all_full_2026-11/minecraft.wiki_en_all_full_2026-11.zim` (2,391,167,713 bytes; SHA-256 + internal MD5 verified — `references/minecraft-wiki/SOURCE.md`). Identity from contents: Minecraft Wiki, `minecraft.wiki_en_all` full, updated 2026-11-19, 66,269 articles.
 - Reader: official Kiwix tools **3.8.1** win-x86_64 (MD5-verified download) extracted to `references/minecraft-wiki/tools/extracted/` (gitignored, user-local, no installer). Wrapper: `references/minecraft-wiki/scripts/wiki.py selftest` passes (search + article + section + canonical URL). Not copied to the Wyse (see D-007); Wyse fallback packages recorded in `references/minecraft-wiki/README.md`.
 
+## Reboot record (2026-12-13)
+- User installed a reboot-only sudoers rule (`/etc/sudoers.d/muse-reboot`: `bobcat … NOPASSWD: /usr/bin/systemctl reboot` — verified: that exact command allowed, `systemctl stop` still requires password). Agent rebooted the Wyse with it; back online in ~1 minute (SSH attempts at 20:12:50→20:13:26 local).
+- Post-boot state verified: production containers stayed down (explicit stops respected), **Caddy/cloudflared auto-started again** (enabled services — re-stop manually if the quiet dev state is wanted), isolated Crafty stayed down (`restart: "no"`) until manually started via its Compose file (trial patch in container layer intact, endpoint answering).
+
+## Front Door build (M1, 2026-12-13)
+- Source: Windows workspace (primary, git). Wyse build mirror: `~/dev/custom-crafty/` — sync by `scp` of `src/`, `Cargo.toml`, `Cargo.lock`, `examples/` (target/ and wiki archive never synced).
+- Build/test: `. $HOME/.cargo/env; cd ~/dev/custom-crafty && cargo test` → **8 passed**; `cargo clippy --all-targets` clean; `cargo fmt` applied (formatted sources copied back to Windows).
+- Smoke: `frontdoor --config examples/frontdoor.toml` bound 25565/25567/25569, accepted+closed placeholder connections per backend, persisted `frontdoor-state.json`, SIGTERM exit 0.
+- Deps resolved on first build (tokio 1.54.2, serde/toml/tracing — see committed `Cargo.lock`).
+
 ## Windows workspace
 `C:\Users\ascen\Documents\custom-crafty` — git repo (this file's commit is the first), source editing + documentation. No Rust/Docker on Windows by design (D-004).

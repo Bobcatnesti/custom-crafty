@@ -101,12 +101,13 @@ automatically (wake on join, sleep when idle), with no per-player or per-join ma
 
 ## Status
 
-Design/research phase, environment verified (2026-12-13): real isolated Crafty 4.11.1 on the
-development machine, a minimized real Minecraft 26.2 test server (lifecycle proven through the
-Crafty API and the Crafty UI), and the full Minecraft Wiki available offline for protocol
-research. The Rust Front Door itself is next (milestone M1); Minecraft protocol behaviour is
-implemented version-by-version against real servers — see the milestone plan and compatibility
-notes in the docs below. Nothing here is deployed to production.
+Implementation has begun (M1 skeleton, 2026-12-13): the Rust Front Door builds and its
+config/registry/listener skeleton passes tests on the dev machine (Minecraft protocol handling
+is M2/M3, verified version-by-version against real servers). The environment is fully verified
+first: real isolated Crafty 4.11.1, a minimized real Minecraft 26.2 test server (lifecycle
+proven through the Crafty API and UI), and the full Minecraft Wiki available offline for
+protocol research — see the milestone plan and compatibility notes in the docs below.
+Nothing here is deployed to production.
 
 Dig deeper:
 

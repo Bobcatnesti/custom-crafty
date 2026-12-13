@@ -11,8 +11,12 @@ Status key: NOT STARTED / IN PROGRESS / BLOCKED / IMPLEMENTED / TESTING / AUDITI
 - [ ] Rotate default test-admin password — **deferred by user decision** (temporary password acceptable on this isolated dev instance; user can retrieve/change later; credentials never in repo). Scoped Front Door key: done (above), stored `0600` on Wyse only.
 - [x] Trial Front Door switch added to the server **Config** page on the isolated instance (Java/Bedrock only, CONFIG-gated, returns unavailable until Rust service exists) — browser-verified; patch in `crafty-patch/`.
 
-## M1 — Front Door skeleton (no Minecraft protocol yet)
-Config parsing/validation (port-conflict rejection), persisted registry, multiple listeners, graceful shutdown. Tests run against real Crafty for registry↔server-id mapping where applicable.
+## M1 — Front Door skeleton (no Minecraft protocol yet) — IMPLEMENTED (skeleton only, not COMPLETE)
+Delivered 2026-12-13 (clean-room per D-008; `Cargo.toml`, `src/{main,config,registry,listener}.rs`, `examples/frontdoor.toml`):
+- TOML config (`[crafty]`, `[limits]`, `state_file`, `[[backends]]` with id/name/Crafty UUID/public+local ports/transfer host) with validation: unique ids/public ports/local ports, port≠0, public≠local, UUID-shaped Crafty IDs, non-empty fields.
+- Persisted registry (`frontdoor-state.json`, atomic tmp+rename, versioned) reconciled with config on startup (add/remove/refresh, `enabled` preserved).
+- One Tokio listener task per enabled backend (public port identifies backend), placeholder accept-log-close behaviour, JoinSet supervision, graceful SIGTERM/Ctrl-C shutdown (exit 0 verified).
+- **Verified on Wyse:** `cargo test` **8 passed** (config parse/validation ×4, registry sync/persist ×3, listener accept+shutdown ×1), `cargo clippy --all-targets` clean, `cargo fmt` applied; binary smoke run bound 25565/25567/25569, accepted+closed per-backend connections, persisted registry, SIGTERM clean. Protocol/Crafty-client behaviour is M2/M3/M6 — IMPLEMENTED here means skeleton only per §21.
 
 ## M2 — Status handling (gated on wiki, D-005)
 Status responses while stopped/running, per-backend cache. **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**

@@ -45,3 +45,13 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Selected:** Official Kiwix tools 3.8.1 (Windows x86_64, MD5-verified) extracted user-locally under `references/minecraft-wiki/tools/`; stdlib-only wrapper `references/minecraft-wiki/scripts/wiki.py` (title/full-text search via `kiwix-search`, article retrieval via ephemeral localhost-only `kiwix-serve`). Archive stays in place at `minecraft.wiki_en_all_full_2026-11/`; **not** copied to the Wyse (2.39 GiB transfer unnecessary while local tooling works; Wyse apt candidates `kiwix-tools 3.7.0`/`zim-tools 3.5.0`/`python3-libzim 3.6.0` recorded as fallback). Archive identity verified from contents (catalog title/name/flavour/count, header UUID `2cf84539-…`, format 6.3, 219,848 entries) plus whole-file SHA-256 and internal MD5 checksum == OK — see `references/minecraft-wiki/SOURCE.md`.
 - **Consequence for D-005:** the "no Minecraft work until wiki supplied" hold is **lifted for research/consultation**; implementation milestones still require explicit progression per `docs/MILESTONES.md`. Wiki facts remain a research reference, never protocol proof (§6 hierarchy: jar metadata/data reports → minecraft-data → real client/server tests).
 - **Revisit if:** Windows tooling breaks on a future archive format, or Wyse-side offline reading becomes necessary.
+
+## D-008 — Adopt upstream mc-frontdoor by vendored fork-and-extend — PROPOSED (pending user approval)
+- **Date:** 2026-12-13 (subagent audit; key claims spot-validated by main agent — see ARCHITECTURE.md "Reference implementation")
+- **Status:** Proposed. Implementation (vendoring) waits for user approval + M1 go-ahead.
+- **Problem:** Reuse Brett-D/mc-frontdoor (MIT) how?
+- **Options:** (a) Clean rewrite informed by upstream; (b) Vendor a pinned upstream snapshot (HEAD `d4fccd1` at audit), refactor aggressively to per-backend actors, fix the 3 adoption blockers (transfer loop, singleton/`panic=abort` blast radius, version fragility), defer Bedrock modules.
+- **Proposed:** (b)
+- **Reason:** The high-value parts (proto framing with bounded reads, NBT dialog encoding, config-state hold cadence, single-flight `watch` wake, status-cache logic, e2e fakes) are ~1.9k LOC already embodied in tested, unsafe-free code; re-deriving them costs more than refactoring them. Upstream is **not** tracked long-term after vendoring.
+- **Tradeoffs:** Inheriting upstream quirks/habits requires the fixes listed in ARCHITECTURE.md before any user-facing behavior depends on them; Bedrock code excluded initially (feature-deferred, cherry-pick later).
+- **Revisit if:** user prefers a clean-room build, or the actor refactor proves more invasive than a rewrite at M1/M3.

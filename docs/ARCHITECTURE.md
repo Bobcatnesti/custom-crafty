@@ -20,7 +20,16 @@ All of the following were verified against the **pinned v4.11.1 source** (`~/dev
 Positive-path lifecycle test against the real instance: define the smallest possible test server in Crafty (no Minecraft work — D-005; e.g. a trivial non-Minecraft executable if Crafty's model allows), then prove `start_server`/`stop_server` via API key end-to-end (queue → actually running → actually stopped, audit entries present). Until G-C1 passes, lifecycle is *source-verified only*.
 
 ## Reference implementation (Brett-D/mc-frontdoor)
-Source-audited: single-backend only, HTTP/Azure/portal wake (no Crafty), name-based wake admission (not Mojang-verified), hold support built-in for protocol 777/26.3 only. Concepts (config-state hold, keep-alive, transfer, raw relay, status caching) are reusable after per-module audit; the per-backend/Crafty/whitelist/auth design is new. **No Minecraft protocol work proceeds until the wiki arrives (D-005).**
+Single-backend only, HTTP/Azure/portal wake (no Crafty), name-based wake admission (not Mojang-verified), hold support built-in for protocol 777/26.3 only.
+
+**Subagent audit (2026-12-13, read-only; load-bearing claims spot-validated by main agent):** ~1,860 LOC, no `unsafe`, bounded packet reads with per-callsite size caps, pervasive timeouts, single-flight wake via `watch` channel (correct), thoughtful status caching. Verdicts: `proto.rs` reuse near as-is (per-callsite caps are the model to keep); `relay.rs` reuse; `java.rs` hold/dialog/transfer + `wake.rs` single-flight pattern + `backend.rs` cache logic + `tests/e2e.py` scaffolding are the valuable, hard-to-rederive parts (adapt); `allow.rs` **reject as admission authority** (name-only, keeps stale entries indefinitely on refresh failure — verified `allow.rs:90-93`); Bedrock modules (`bedrock.rs`/`raknet.rs`/`auth.rs`, ~28% of code) **defer** per plan.
+
+**Adoption blockers that must be fixed during transplant (validated):**
+1. **Transfer loop:** upstream's when-up branch fabricates Login Success + Transfer (`java.rs`); with our D-003 loopback transfer, the second login re-enters that branch → infinite loop. Rule for us: backend RUNNING ⇒ opaque relay, always (also gives genuine backend-side auth).
+2. **Singleton blast radius:** one global `Config`/`Door`/200-connection pool (8/IP — verified `door.rs:13-14`), `panic="abort"` + pervasive `lock().unwrap()` (one poisoned lock kills all backends). We develop with `panic="unwind"`, per-backend actors/budgets, no locks held across I/O, total deadlines in `enter_configuration`/`hold`.
+3. **Version fragility:** protocol 777 only, `login_success_session_id` defaults **true** (verified `door.rs:41`), assumes Login Start UUID (1.20.2+) and 1.20.5+ transfer.
+
+**Proposed adoption strategy (D-008, pending user approval):** fork-and-extend a vendored, pinned upstream snapshot (MIT attribution kept) with aggressive actor refactor — over a clean rewrite — because the hard parts (NBT dialog encoding, config-state fake login, keepalive/dialog cadence, status-cache nuances, e2e fakes) are already embodied and tested. Do not track upstream long-term; Bedrock modules cherry-picked later if needed.
 
 ## Risks (updated)
 | # | Risk | Severity | Mitigation now |

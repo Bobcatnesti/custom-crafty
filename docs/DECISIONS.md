@@ -55,3 +55,13 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Reason:** The high-value parts (proto framing with bounded reads, NBT dialog encoding, config-state hold cadence, single-flight `watch` wake, status-cache logic, e2e fakes) are ~1.9k LOC already embodied in tested, unsafe-free code; re-deriving them costs more than refactoring them. Upstream is **not** tracked long-term after vendoring.
 - **Tradeoffs:** Inheriting upstream quirks/habits requires the fixes listed in ARCHITECTURE.md before any user-facing behavior depends on them; Bedrock code excluded initially (feature-deferred, cherry-pick later).
 - **Revisit if:** user prefers a clean-room build, or the actor refactor proves more invasive than a rewrite at M1/M3.
+
+## D-009 — Crafty UI: dedicated Front Door route + Terminal-page control (no new permission, no action string)
+- **Date:** 2026-12-13 (subagent-mapped; critical claims spot-validated by main agent on the Wyse clone)
+- **Status:** Accepted as M7 design direction. Implementation in M7 only.
+- **Problem:** How to add per-server Front Door Enable/Disable to Crafty with minimal, safe surface?
+- **Options:** (a) New lifecycle action string (`front_door_enable`) via existing action endpoint; (b) Dedicated `front_door.py` API handler + button on the Terminal subpage (`server_term.html`); (c) New subpage/tab.
+- **Selected:** (b), with (a)-intercepted-in-`action.py` as fallback.
+- **Reason:** (a) unintercepted would fall through `send_command` to the server console (`tasks.py` default case — verified); (c) needs `SUBPAGE_PERMS` + template + tab edits in two control lists for no benefit. (b) follows the established `stdin.py` dedicated-handler pattern, allows idempotent `{"enabled": bool}` + state `GET`, and reuses an existing permission bit (`COMMANDS` default) — adding a 9th enum member would break hardcoded 8-char masks (verified). No plugin mechanism exists, so this is a documented isolated fork patch on pinned v4.11.1.
+- **Tradeoffs:** Carrying a small fork patch across upstream updates; button lives on the Terminal page (viewers need `TERMINAL` + `COMMANDS`); `/api/v2/` XSRF exemption inherited from platform behavior.
+- **Revisit if:** upstream adds a real plugin/extension API, or the audience for the control turns out to be CONFIG-only dashboard operators (then move the button to the config page, handler unchanged).

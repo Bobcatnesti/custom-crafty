@@ -29,7 +29,7 @@ Journaled properties backup/edit/restore (only `server-ip`/`server-port`/`accept
 Timeouts/retries, async-start polling, idle-stop, TLS decision, invalid-token behaviour — all evidenced on v4.11.1.
 
 ## M7 — Crafty UI patch (per-server Enable/Disable)
-Developed against pinned source + isolated instance; reuse Crafty auth/permissions/CSRF/audit; isolated patch + reapply docs. Never deployed to any production Crafty without approval.
+Design validated 2026-12-13 (see ARCHITECTURE.md "Crafty UI integration"): 3-file patch — control row in `panel/server_term.html` Commands block + new dedicated `front_door.py` handler (`GET` state / idempotent `POST enabled`, `COMMANDS` gate default, explicit audit) + route in `api_handlers.py`. No new permission enum (8-char masks), no DB change, no new subpage, no action-string toggle (console fallthrough risk). Developed against pinned source + isolated instance; restart required to load (`autoreload=False`); isolated patch + reapply docs. Never deployed to any production Crafty without approval.
 
 ## M8 — Protocol matrix (post-wiki, one version at a time, real servers run sequentially per R3)
 ## M9 — Hardening & performance (measured on Wyse; mocks only for scale sweeps, labelled as such)

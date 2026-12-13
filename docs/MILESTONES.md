@@ -14,13 +14,13 @@ Status key: NOT STARTED / IN PROGRESS / BLOCKED / IMPLEMENTED / TESTING / AUDITI
 Config parsing/validation (port-conflict rejection), persisted registry, multiple listeners, graceful shutdown. Tests run against real Crafty for registry↔server-id mapping where applicable.
 
 ## M2 — Status handling (gated on wiki, D-005)
-Status responses while stopped/running, per-backend cache. **BLOCKED on wiki.**
+Status responses while stopped/running, per-backend cache. **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**
 
 ## M3 — Lifecycle, hold/transfer (gated on wiki, D-005)
-Per-backend actor, single-flight wake via **real Crafty**, waiting queues/limits, transfer-back + relay. Mock Crafty allowed only for failure/concurrency sweeps (D-006). **BLOCKED on wiki.**
+Per-backend actor, single-flight wake via **real Crafty**, waiting queues/limits, transfer-back + relay. Mock Crafty allowed only for failure/concurrency sweeps (D-006). **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**
 
 ## M4 — Admission: whitelist & online-mode (gated on wiki, D-005)
-Properties cache discipline (never read whitelist when `white-list=false`), offline-UUID vectors, online-mode spike gate R1. **BLOCKED on wiki.**
+Properties cache discipline (never read whitelist when `white-list=false`), offline-UUID vectors, online-mode spike gate R1. **Wiki available (D-007); NOT STARTED pending explicit go-ahead.**
 
 ## M5 — Dynamic registry, enable/disable, admin API
 Journaled properties backup/edit/restore (only `server-ip`/`server-port`/`accepts-transfers`), reconciler, crash recovery drills.
@@ -36,6 +36,6 @@ Developed against pinned source + isolated instance; reuse Crafty auth/permissio
 ## M10 — Packaging, full docs (§15), final dynamic+static audits, rollback drills
 
 ## Standing constraints
-- No Minecraft-related work until the wiki is supplied (D-005).
+- Minecraft Wiki supplied and set up (D-007): research/consultation via `references/minecraft-wiki/scripts/wiki.py` is unblocked; protocol facts still require §6 cross-verification before implementation claims.
 - No production service modification/deployment without approval; the isolated Crafty is the only Crafty touched.
 - Every milestone: compile on Wyse → relevant tests → docs → git commit. No proceeding on red.

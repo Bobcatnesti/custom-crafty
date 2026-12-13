@@ -39,3 +39,9 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 ## D-006 — Mocks are supplementary fixtures only
 - **Date:** 2026-12-13 (consequence of D-001)
 - **Selected:** Mock Crafty / mock Minecraft backends may be used for failure injection, concurrency sweeps, and CI-speed tests. A green mock test is never reported as Crafty or Minecraft compatibility evidence; compatibility claims require the real pinned Crafty (and, later, real Minecraft servers run sequentially).
+
+## D-007 — Minecraft Wiki ZIM reference: Windows-local Kiwix tools, on-demand only
+- **Date:** 2026-12-13 (user supplied the archive)
+- **Selected:** Official Kiwix tools 3.8.1 (Windows x86_64, MD5-verified) extracted user-locally under `references/minecraft-wiki/tools/`; stdlib-only wrapper `references/minecraft-wiki/scripts/wiki.py` (title/full-text search via `kiwix-search`, article retrieval via ephemeral localhost-only `kiwix-serve`). Archive stays in place at `minecraft.wiki_en_all_full_2026-11/`; **not** copied to the Wyse (2.39 GiB transfer unnecessary while local tooling works; Wyse apt candidates `kiwix-tools 3.7.0`/`zim-tools 3.5.0`/`python3-libzim 3.6.0` recorded as fallback). Archive identity verified from contents (catalog title/name/flavour/count, header UUID `2cf84539-…`, format 6.3, 219,848 entries) plus whole-file SHA-256 and internal MD5 checksum == OK — see `references/minecraft-wiki/SOURCE.md`.
+- **Consequence for D-005:** the "no Minecraft work until wiki supplied" hold is **lifted for research/consultation**; implementation milestones still require explicit progression per `docs/MILESTONES.md`. Wiki facts remain a research reference, never protocol proof (§6 hierarchy: jar metadata/data reports → minecraft-data → real client/server tests).
+- **Revisit if:** Windows tooling breaks on a future archive format, or Wyse-side offline reading becomes necessary.

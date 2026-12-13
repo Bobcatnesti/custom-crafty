@@ -4,3 +4,7 @@ target/
 *.log
 default-creds.txt
 .env
+# Offline Minecraft Wiki archive + downloaded reader binaries + generated cache (large, never commit)
+minecraft.wiki_en_all_full_2026-11/
+references/minecraft-wiki/cache/
+references/minecraft-wiki/tools/

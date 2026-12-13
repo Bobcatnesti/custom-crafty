@@ -6,6 +6,7 @@ Revision driver: **D-001** — real isolated Crafty 4 on the Wyse is the primary
 One shared Front Door process (single Tokio runtime) owns many public TCP listeners. Public port → local backend port (`127.0.0.1:<local>`) identifies the backend; per-backend actors own lifecycle, single-flight wake, waiting queue, idle timer, status/whitelist caches, and limits. Backends bind localhost only. Transfer packets loop back through the Front Door public port (D-003), which then relays the login transparently when RUNNING. States: `DISABLED / STOPPED / STARTING / RUNNING / STOPPING / ERROR`.
 
 ## Crafty integration — verified facts
+Full endpoint-by-endpoint reference (three-way verified 2026-12-13: official OpenAPI spec vs pinned source vs live instance, incl. discrepancy register): **`docs/CRAFTY-API.md`**.
 All of the following were verified against the **pinned v4.11.1 source** (`~/dev/crafty-4-v4.11.1`) and, where marked (live), against the running isolated instance:
 
 - **Route:** `POST /api/v2/servers/{id}/action/{action}` (`api_handlers.py`). Handler requires access to the server + `COMMANDS` server permission, writes an audit-log entry, queues the command, and returns `{"status":"ok"}` **immediately** (`management_controller.py::send_command`).

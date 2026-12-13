@@ -1,9 +1,11 @@
 # Minecraft Front Door for Crafty Controller 4
 
-> **Start here — the projects this one builds on**
->
-> - **Base platform: [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4)** — go to the Crafty project for the server manager this Front Door plugs into. This repository is a companion service *for* Crafty; it does not replace it.
-> - **Reference studied: [Brett-D/mc-frontdoor](https://github.com/Brett-D/mc-frontdoor)** — an existing wake-on-join front door for a single Minecraft server. We studied its protocol handling, edge cases, and test approach as research material. Per our decision D-008 this project is a **clean rewrite developed from scratch** — Brett-D's code is **not** copied as the foundation of this implementation.
+## Start here — the projects this one builds on
+
+- **Base platform: [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4)** — https://gitlab.com/crafty-controller/crafty-4
+  Go to the Crafty project for the server manager this Front Door plugs into. This repository is a companion service *for* Crafty; it does not replace it.
+- **Reference studied: [Brett-D/mc-frontdoor](https://github.com/Brett-D/mc-frontdoor)** — https://github.com/Brett-D/mc-frontdoor
+  An existing wake-on-join front door for a single Minecraft server. We studied its protocol handling, edge cases, and test approach as research material. Per our decision D-008 this project is a **clean rewrite developed from scratch** — Brett-D's code is **not** copied as the foundation of this implementation.
 
 ## What this is, and why
 
@@ -52,6 +54,7 @@ notes in the docs below. Nothing here is deployed to production.
 
 Dig deeper:
 
+- `docs/CRAFTY-API.md` — complete verified Crafty API reference (required endpoints, auth model, spec discrepancies)
 - `docs/ARCHITECTURE.md` — design, verified Crafty API facts, risks
 - `docs/DECISIONS.md` — decision log (D-001 real Crafty first, D-008 clean rewrite, D-009 UI route)
 - `docs/MILESTONES.md` — milestone plan & gates (G-C1 passed: real minimized 26.2 lifecycle)

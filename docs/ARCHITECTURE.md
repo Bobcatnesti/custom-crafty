@@ -48,6 +48,17 @@ Gate G-C1 **passed** (real minimized Minecraft 26.2 test server, full results in
 - **Minimized server reality:** flat+peaceful+view/simulation-distance 2 boots in ~21 s to "Done" (spawn prep 1,088 ms), Java RSS ≈494 MiB, container ≈613 MiB running / ≈151–162 MiB stopped, world 124.8 MB. Vanilla still generates+saves all three dimensions on first boot — no config disables world generation entirely; this is the practical floor for a *real* server. Settings stay isolated to `GC1-Minimal-26.2` (port 25566), not a production template.
 - **Config switch trial** (see UI section above): renders on the Config page for Minecraft Java/Bedrock types, toggle → `FRONTDOOR_UNAVAILABLE` alert + revert + audit entry. No fake success before the Rust service exists.
 
+## Official API reference cross-check (2026-12-13)
+Accessible in the configured browser: https://docs.craftycontrol.com/pages/developer-guide/api-reference/v2/ (HTTP 200, "Crafty V2 API 2.0.1", OpenAPI 3.0.4; docs site tied to Crafty v4.11.1). Raw spec: `…/api-reference/openapi-spec.yml` (65,553 bytes, downloaded and parsed). Cross-checked against pinned v4.11.1 source **and** the live isolated instance:
+- **Matches:** `POST /auth/login` (unauthenticated; `username`/`password` → `data.token`/`user_id`/`page`); global `bearerAuth`; `POST /servers/{serverID}/action/{action}` enum includes `start_server`/`stop_server`/`restart_server`/`kill_server`/`backup_server`/`update_executable`/`clone_server` and "Requires command permission" (matches `tasks.py` dispatch); `POST /servers` requires server-creation permission; roles CRUD + role-servers endpoints exist as used in G-C1.
+- **Discrepancies (docs/spec are incomplete — never sole authority):**
+  1. **API keys are entirely undocumented** in the spec (no `/users/{id}/key` paths, no `server_permissions`/`full_access`) though they are the Front Door's intended auth mechanism and work live (G-C1).
+  2. **No `GET /servers/status/`** in the spec, though the route exists in source and live (returns `running`/`version`/`max` used for readiness polling).
+  3. Create-server success is documented as **200**; source and live return **201**.
+  4. The spec's GET-server example schema is admittedly wrong in-file ("Appears to be the response from getting a role. Likely incorrect.") — live/source fields (`path`, `execution_command`, `server_ip/port`, `type`, `ping_mode`) are authoritative.
+  5. Action enum omits the source's `eula` special case.
+- **Hierarchy (reaffirmed):** pinned source + live instance behaviour > official docs/spec for orientation. New live check 2026-12-13: admin session `GET …/front-door/` → `200 {enabled:false, available:false}`; COMMANDS-only fd key → `403 NOT_AUTHORIZED` (CONFIG gate enforced server-side, not just hidden in UI).
+
 ## Risks (updated)
 | # | Risk | Severity | Mitigation now |
 |---|---|---|---|
@@ -58,6 +69,7 @@ Gate G-C1 **passed** (real minimized Minecraft 26.2 test server, full results in
 | R5 | HTTP 200 on start endpoint is asynchronous (queue) | Medium | Readiness probe is authoritative; timeouts per backend |
 | R6 | Default test-admin credentials generated on the Wyse | Low | File is `0600` on-host only, never in repo; rotate + scoped API key (ENVIRONMENT.md follow-up) |
 | R7 | Transfer-back loop / properties-file races | Medium | Per-backend actor serialization; journaled enable/disable (later milestones) |
+| R8 | Official OpenAPI spec incomplete/stale for some endpoints (API keys, `/servers/status/`, create status code, GET-server schema) | Medium | Pinned source + live instance are authoritative; docs used for orientation/cross-check only (see cross-check section) |
 
 ## What "compatibility" means now
 Crafty compatibility may only be claimed from tests against the pinned real instance (v4.11.1, digest in D-002). Mock greens are labelled as mock-only. Source modifications (UI patch) are developed against the cloned pinned source and tested on this instance before any other deployment.

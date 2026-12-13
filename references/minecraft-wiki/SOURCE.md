@@ -8,6 +8,7 @@
 | SHA-256 (whole file) | `108094d7586780e836e8df2d4394adf805e5df19ce73ecaeaeb7c3a0957242a4` |
 | ZIM internal checksum | 16-byte MD5 trailing checksum `e9128def05adbd2c44950e5a222f88e6` — **verified OK** against all preceding bytes |
 | Official download source | <https://minecraft.wiki/w/Minecraft_Wiki:Offline_use> |
+| Download page (Kiwix library, search "Minecraft") | <https://browse.library.kiwix.org/#lang=eng&q=Minecraft> |
 
 ## Identity (from archive contents, not filename)
 Verified via ZIM header parse + Kiwix catalog entry (`wiki.py meta --verify`, 2026-12-13):

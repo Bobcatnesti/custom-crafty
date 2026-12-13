@@ -32,7 +32,7 @@ python references\minecraft-wiki\scripts\wiki.py selftest
 ## Caching & automatic availability (§7)
 - `cache/archive-state.json` records path+size+mtime+SHA-256+header. Re-runs with unchanged size/mtime **skip re-hashing** (no full scans); a changed file triggers re-verification automatically.
 - Fetched articles cache under `cache/articles/<archive-sha12>-<slug>.md` (+ `.json` sidecar with canonical URL/retrieval time). Cache keys include the archive SHA-256 prefix, so a replaced archive never serves stale articles. `--no-cache` bypasses.
-- Nothing is downloaded or reinstalled per session; missing archive produces an error naming the official source instead of a silent download.
+- Nothing is downloaded or reinstalled per session; a missing archive produces an error telling you to download the ZIM from the [Kiwix library search](https://browse.library.kiwix.org/#lang=eng&q=Minecraft) (English, "full" flavour) and place it under `minecraft.wiki_en_all_full_2026-11/` at the workspace root (or set `MCWIKI_ZIM`) — instead of any silent download.
 
 ## Limitations
 - Full-text search returns ranked titles only (no snippets/context lines from the CLI) — fetch the article to inspect content.

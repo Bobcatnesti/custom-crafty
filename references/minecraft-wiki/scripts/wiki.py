@@ -59,9 +59,12 @@ def find_archive():
                  if "tools" not in p.parts and "cache" not in p.parts]
     if not cands:
         raise SystemExit(
-            "No .zim archive found. Expected under "
-            f"{ROOT / 'minecraft.wiki_en_all_full_2026-11'} — see "
-            "https://minecraft.wiki/w/Minecraft_Wiki:Offline_use")
+            "No .zim archive found. Download the Minecraft Wiki ZIM from "
+            "https://browse.library.kiwix.org/#lang=eng&q=Minecraft "
+            "(English, 'full' flavour, e.g. minecraft.wiki_en_all_full_*.zim), "
+            f"then place it under {ROOT / 'minecraft.wiki_en_all_full_2026-11'} "
+            "or set the MCWIKI_ZIM environment variable to its path. "
+            "Background: https://minecraft.wiki/w/Minecraft_Wiki:Offline_use")
     named = [c for c in cands if "minecraft.wiki" in c.name.lower()]
     pool = named or cands
     if len(pool) > 1:

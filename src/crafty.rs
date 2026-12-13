@@ -61,15 +61,26 @@ impl CraftyClient {
         if let Some(b) = body {
             req = req.json(&b);
         }
-        let resp = req
+        let mut resp = req
             .send()
             .await
             .with_context(|| format!("Crafty request {path} failed"))?;
         let status = resp.status();
-        let text = resp
-            .text()
+        // Cap the response body: a malfunctioning endpoint must not be able
+        // to force unbounded allocation.
+        const MAX_BODY: usize = 1024 * 1024;
+        let mut bytes: Vec<u8> = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .with_context(|| format!("reading Crafty response body for {path} (HTTP {status})"))?;
+            .with_context(|| format!("reading Crafty response body for {path} (HTTP {status})"))?
+        {
+            if bytes.len() + chunk.len() > MAX_BODY {
+                bail!("Crafty response body for {path} exceeds {MAX_BODY} bytes");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8_lossy(&bytes).to_string();
         if !status.is_success() {
             bail!(
                 "Crafty request {path} returned HTTP {status}: {}",

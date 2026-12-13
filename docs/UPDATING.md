@@ -16,13 +16,14 @@ This file is the repair manual. Worked examples and exact procedures, not theory
    machine in `0600` files (see [ENVIRONMENT.md](ENVIRONMENT.md)). If you must use one, use it inside a script
    running on that machine and print only statuses/lengths, never values.
 5. Finish with the audit sequence: dynamic search → static search → cross-verify → only then
-   commit/push. A green build alone proves nothing (see §6).
+   commit/push. A green build alone proves nothing (see the verification hierarchy in [WIKI-RESEARCH.md](WIKI-RESEARCH.md)).
 
 ## 1. Symptom → likely cause → first check
 | Symptom | Likely cause | First check |
 |---|---|---|
 | Front Door gets `403 NOT_AUTHORIZED` on every Crafty action | Key/user/role provisioning drift (upstream auth change, or admin-owned key seeing zero servers) | `GET /servers/` with the fd key: empty list ⇒ authorized-servers/role problem, not the action. Re-verify §3 |
 | `start_server` returns 200 but backend never comes up | Action enum/dispatch changed upstream, or server crash-looping | Crafty server `latest.log` in its server dir; `GET /servers/status/`; compare action handling in new `tasks.py` |
+| Backend never spawns at all (no `logs/` dir, no Java process, Crafty logs only "Launching Server") | `eula.txt` first line is not exactly `eula=true`: Crafty compares `readline().lower()` **unstripped** against `"eula=true"`, so a trailing newline/CR silently refuses the start (only a browser bootbox to the clicked user) — verified live 2026-12-13 on `test_by_user` | `od -c eula.txt`; rewrite as exactly `eula=true` with **no trailing newline** (Crafty's own format, 9 bytes) |
 | Config-page Front Door switch missing after upgrade | Our patch was overwritten by a fresh Crafty image | Reapply patch (§4); check `grep front_door` in the deployed Crafty tree |
 | Switch visible but always “unavailable” | Rust Front Door service down/wrong URL, or handler proxy config missing | Front Door process logs; `GET …/front-door/` with admin session (expect `available:false` only pre-service) |
 | Players connect but hang/fail in login or Configuration | Minecraft protocol/packet-ID change in a new MC version | §5 (jar data reports are authoritative per version) |
@@ -57,10 +58,11 @@ by design of its handler — server permissions come from role masks, not that e
    (image digest, ports, caps), and this file if procedures changed. Commit per milestone.
 
 ## 3. Rebuilding the automation identity (when auth breaks)
-Shortcut: `tools/provision-frontdoor-user.py` in this repo does steps 1–5 idempotently
-(`--check` to verify). Manual sequence below works on v4.11.1; re-verify after updates.
-In order (admin **session** for steps 1–2 and 4;
-the fd user then owns its key):
+Shortcut: `tools/provision-frontdoor-user.py` in this repo does steps 1–4 idempotently
+(`--check` verifies role coverage, user/key existence and scoped-key shape only — step 5's
+live-action checks remain manual; an existing token file must match the current key unless
+`--overwrite-token` is passed). Manual sequence below works on v4.11.1; re-verify after updates.
+In order (admin **session** for steps 1–4; step 4 retrieval also works with an fd session):
 1. `POST /api/v2/roles/` `{name, servers:[{server_id, permissions:"10000000"}], manager:null, mfa_required:false}`
    (mask bit 0 = `COMMANDS`; add bits per EnumPermissionsServer order in [CRAFTY-API.md](CRAFTY-API.md)).
 2. `POST /api/v2/users/` `{username:"frontdoor", password:<generated, stored 0600 on host>,
@@ -76,24 +78,28 @@ the fd user then owns its key):
 ## 4. Reapplying / rebasing the Crafty Config-switch patch
 Our patch ([crafty-patch/front_door_config_switch.patch](../crafty-patch/front_door_config_switch.patch), 3 files) will conflict eventually —
 that is expected. Files: new `…/servers/server/front_door.py`, route+import in
-`api_handlers.py`, switch block + JS in `templates/panel/server_config.html` (after `</form>`).
-1. In a fresh clone of the new Crafty tag: `git apply crafty-patch/front_door_config_switch.patch`.
+`api_handlers.py`, switch block + JS in `templates/panel/server_config.html` (inside the form, above the Save buttons — D-013).
+1. In a fresh clone of the new Crafty tag: `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`
+   (the patch lives in *this* repo, not in the Crafty clone — a bare relative path fails there).
 2. Resolve conflicts **by intent**, not by picking sides blindly: keep upstream changes, re-insert
-   (a) the `front_door` import + route tuple, (b) the switch block after the config `</form>`
+   (a) the `front_door` import + route tuple, (b) the switch block inside the config form above Save
    gated to `minecraft-java`/`minecraft-bedrock`, (c) the JS fetch handlers. The handler file
    itself is new — it should apply cleanly unless upstream added a same-named file.
 3. Preserve the invariants: CONFIG permission gate, authorized-server check, Minecraft-type check,
    explicit audit log, **no new permission enum bit**, no DB field, no action-string toggle
    (unknown actions fall through to the server console — verified upstream behaviour).
-4. Until the Rust service exists the handler must keep returning `available:false` /
-   `FRONTDOOR_UNAVAILABLE` — never fake success. When the service exists, the handler proxies to
-   it with a short timeout and returns clean JSON errors (see [ARCHITECTURE.md](ARCHITECTURE.md) UI section).
+4. Until the M7 handler proxy lands the handler must keep returning `available:false` /
+   `FRONTDOOR_UNAVAILABLE` — never fake success (the Rust admin API itself exists since M5).
+   The proxy calls it with a short timeout and returns clean JSON errors (see [ARCHITECTURE.md](ARCHITECTURE.md) UI section).
 5. Rebuild/redeploy the isolated instance from the patched source (or apply into the running
    container for a smoke test: file edits survive `docker restart`, **not** recreate/rebuild —
    rebuild the image for anything durable), restart Crafty (`autoreload=False`), then browser-test:
-   Config page shows the switch only on Minecraft servers; toggle → unavailable alert + revert;
-   admin audit entry appears. Refresh `crafty-patch/*.patch` from the new source diff
-   (`git diff` in the patched clone) and update its README (version, files, apply steps).
+   Config page shows the switch only on Minecraft servers; Save → unavailable alert (config
+   saved, Front Door state not saved) and Cancel reverts the controls;
+   admin audit entry appears. Refresh `crafty-patch/*.patch` from the new source diff:
+   `git add -N` the new handler file first (plain `git diff` omits untracked files and would
+   silently drop `front_door.py`), then `git diff > …patch` and verify the new-file diff is
+   present; update its README (version, files, apply steps).
 
 ## 5. When Minecraft changes (new version support)
 Order of evidence (never copy packet IDs across versions — 776 Transfer=11 vs 777 Transfer=12):
@@ -114,9 +120,11 @@ New-version work lands as: protocol table entry → unit tests → E2E vs that v
 ## 6. Dev-environment essentials (full detail in [ENVIRONMENT.md](ENVIRONMENT.md))
 - Windows = source/Git/docs. Wyse (`ssh wyse-muse`, `bobcat`, key auth, **no passwordless sudo**
   except the reboot-only rule in `/etc/sudoers.d/muse-reboot`) = Linux builds/tests/integration.
-  Sync source with `scp -r src Cargo.toml Cargo.lock examples → ~/dev/custom-crafty/`, then
-  `. $HOME/.cargo/env; cargo test`. `/tmp` on the Wyse is wiped on reboot — verification scripts
-  kept only there are gone after a reboot; regenerate them from the procedures in [CRAFTY-API.md](CRAFTY-API.md).
+  Sync source with `scp -r src tests tools Cargo.toml Cargo.lock examples → ~/dev/custom-crafty/`, then
+  `. $HOME/.cargo/env; cd ~/dev/custom-crafty && cargo test`. `/tmp` on the Wyse is wiped on reboot — verification scripts
+  kept only there are gone after a reboot; regenerate them from the procedures in [CRAFTY-API.md](CRAFTY-API.md)
+  (the committed `tests/` drills self-generate their configs; `tests/e2e-run.sh` auto-generates its default
+  GC1 config from `tests/frontdoor-e2e.toml`).
 - Isolated Crafty: `~/dev/crafty4-isolated/` (compose, LAN bind `192.168.1.244:8444`, 2 GiB cap,
   `restart:"no"` — manually `docker compose up -d` after any reboot). Trial patch lives in its
   container layer (lost on recreate; reapply per §4). Browser access: SSH tunnel

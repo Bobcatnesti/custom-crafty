@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::net::IpAddr;
 use std::path::Path;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -43,7 +44,7 @@ impl Default for LimitsConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct BackendConfig {
     /// Stable local identifier, unique within this Front Door (e.g. "survival").
@@ -62,6 +63,20 @@ pub struct BackendConfig {
     /// (for server.properties / whitelist.json). Required when white-list=true.
     #[serde(default)]
     pub server_dir: String,
+    /// Same-host deployment (default true): the Minecraft server binds
+    /// 127.0.0.1 only, and the properties journal applies server-ip=127.0.0.1
+    /// on enable. Set false when the backend runs in Docker with its port
+    /// published to the host — then server-ip must stay blank (all container
+    /// interfaces) or the published port can no longer reach the server.
+    #[serde(default = "default_true")]
+    pub loopback_bind: bool,
+    /// Port written to `server-port` in server.properties (the port the
+    /// Minecraft process binds inside its own namespace). 0 (default) means
+    /// "same as local_port" (same-host deployments). For Docker-published
+    /// backends where the host port differs from the container port, set this
+    /// to the container port (e.g. local_port=25570 published to bind_port=25565).
+    #[serde(default)]
+    pub bind_port: u16,
     /// Expected Minecraft protocol version of this backend (status probing / hold support).
     #[serde(default = "default_protocol_version")]
     pub protocol_version: i32,
@@ -121,9 +136,40 @@ pub struct RuntimeConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AdminConfig {
+    /// Admin API bind address. `None` (the default) disables the admin API.
+    /// Non-loopback binds require `token_file` (enforced in validation).
+    #[serde(default)]
+    pub bind: Option<String>,
+    #[serde(default = "default_admin_port")]
+    pub port: u16,
+    /// File (0600) holding the admin bearer token. When set, every admin
+    /// request must present `Authorization: Bearer <token>`.
+    #[serde(default)]
+    pub token_file: Option<String>,
+}
+
+fn default_admin_port() -> u16 {
+    26565
+}
+
+impl Default for AdminConfig {
+    fn default() -> Self {
+        Self {
+            bind: None,
+            port: default_admin_port(),
+            token_file: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FrontDoorConfig {
     #[serde(default)]
     pub runtime: RuntimeConfig,
+    #[serde(default)]
+    pub admin: AdminConfig,
     pub crafty: CraftyConfig,
     #[serde(default)]
     pub limits: LimitsConfig,
@@ -172,7 +218,7 @@ fn is_loopback_or_private(host_authority: &str) -> bool {
     false
 }
 
-fn valid_uuid_like(s: &str) -> bool {
+pub(crate) fn valid_uuid_like(s: &str) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {
@@ -181,6 +227,113 @@ fn valid_uuid_like(s: &str) -> bool {
                 b.is_ascii_hexdigit()
             }
         })
+}
+
+impl BackendConfig {
+    /// Effective `server-port` for the properties journal: the in-namespace
+    /// bind port (Docker container port), defaulting to `local_port`.
+    pub fn effective_bind_port(&self) -> u16 {
+        if self.bind_port > 0 {
+            self.bind_port
+        } else {
+            self.local_port
+        }
+    }
+}
+
+/// Validate a whole backend set: per-backend rules plus cross-backend
+/// uniqueness — ids, Crafty UUIDs, non-empty server dirs, and the combined
+/// public+local port space (a local target port may not equal any public
+/// listener port, and no id may collide with another backend's Crafty UUID).
+pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
+    let mut ids: HashSet<&str> = HashSet::new();
+    let mut crafty_ids: HashSet<&str> = HashSet::new();
+    let mut ports: HashSet<u16> = HashSet::new();
+    let mut dirs: HashSet<String> = HashSet::new();
+    for b in backends {
+        validate_backend(b)?;
+        if crafty_ids.contains(b.id.as_str()) || ids.contains(b.crafty_server_id.as_str()) {
+            bail!(
+                "backend id/crafty_server_id collision involving {:?} / {}",
+                b.id,
+                b.crafty_server_id
+            );
+        }
+        if !ids.insert(&b.id) {
+            bail!("duplicate backend id {:?}", b.id);
+        }
+        if !crafty_ids.insert(&b.crafty_server_id) {
+            bail!("duplicate crafty_server_id {}", b.crafty_server_id);
+        }
+        if !ports.insert(b.public_port) {
+            bail!("duplicate/conflicting public_port {}", b.public_port);
+        }
+        if !ports.insert(b.local_port) {
+            bail!("duplicate/conflicting local_port {}", b.local_port);
+        }
+        let dir = b.server_dir.trim().trim_end_matches('/');
+        if !dir.is_empty() && !dirs.insert(dir.to_string()) {
+            bail!("duplicate server_dir {dir:?} (backend {})", b.id);
+        }
+    }
+    Ok(())
+}
+
+/// Validate a single backend entry (uniqueness across backends is checked
+/// separately). Reused by the admin API's dynamic register operation.
+pub fn validate_backend(b: &BackendConfig) -> Result<()> {
+    if b.id.trim().is_empty()
+        || b.id.len() > 64
+        || !b
+            .id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        bail!(
+            "backend id {:?} must be non-empty, <=64 chars, [A-Za-z0-9_-]",
+            b.id
+        );
+    }
+    if b.loopback_bind && b.bind_port > 0 && b.bind_port != b.local_port {
+        bail!(
+            "backend {}: bind_port differs from local_port but loopback_bind=true \
+             (a differing bind port is the Docker shape: set loopback_bind=false)",
+            b.id
+        );
+    }
+    if b.name.trim().is_empty() {
+        bail!("backend {}: name must not be empty", b.id);
+    }
+    if !valid_uuid_like(&b.crafty_server_id) {
+        bail!("backend {}: crafty_server_id must be a UUID", b.id);
+    }
+    if b.public_port == 0 || b.local_port == 0 {
+        bail!("backend {}: ports must be > 0", b.id);
+    }
+    if b.public_port == b.local_port {
+        bail!("backend {}: public_port and local_port must differ", b.id);
+    }
+    if b.transfer_host.trim().is_empty()
+        || b.transfer_host.len() > 255
+        || b.transfer_host
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        bail!(
+            "backend {}: transfer_host must be non-empty, <=255 chars, no whitespace/control",
+            b.id
+        );
+    }
+    if b.protocol_version <= 0 {
+        bail!("backend {}: protocol_version must be > 0", b.id);
+    }
+    if b.wake_timeout_secs == 0 || b.wake_timeout_secs > 86400 {
+        bail!("backend {}: wake_timeout_secs must be in 1..=86400", b.id);
+    }
+    if b.idle_timeout_secs > 86400 {
+        bail!("backend {}: idle_timeout_secs must be <= 86400", b.id);
+    }
+    Ok(())
 }
 
 impl FrontDoorConfig {
@@ -212,11 +365,10 @@ impl FrontDoorConfig {
         if host.contains('@') {
             bail!("crafty.base_url must not contain userinfo");
         }
-        let host_only = host.rsplit('@').next().unwrap_or(&host);
-        if self.crafty.base_url.starts_with("http://") && !is_loopback_or_private(host_only) {
+        if self.crafty.base_url.starts_with("http://") && !is_loopback_or_private(&host) {
             bail!("crafty.base_url over plain http is only allowed for loopback/private hosts");
         }
-        if self.crafty.allow_insecure_tls && !is_loopback_or_private(host_only) {
+        if self.crafty.allow_insecure_tls && !is_loopback_or_private(&host) {
             bail!("crafty.allow_insecure_tls is only allowed for loopback/private hosts");
         }
         if self.crafty.token_file.trim().is_empty() {
@@ -225,65 +377,62 @@ impl FrontDoorConfig {
         if self.runtime.worker_threads > 1024 {
             bail!("runtime.worker_threads must be <= 1024 (0 = auto)");
         }
-        if self.limits.max_total_connections == 0 {
-            bail!("limits.max_total_connections must be > 0");
+        if self.state_file.trim().is_empty() {
+            bail!("state_file must not be empty");
         }
-        if self.limits.max_waiting_per_backend == 0 {
-            bail!("limits.max_waiting_per_backend must be > 0");
+        if self.limits.max_total_connections == 0 || self.limits.max_total_connections > 1_000_000 {
+            bail!("limits.max_total_connections must be in 1..=1000000");
+        }
+        if self.limits.max_waiting_per_backend == 0 || self.limits.max_waiting_per_backend > 100_000
+        {
+            bail!("limits.max_waiting_per_backend must be in 1..=100000");
+        }
+        if self.admin.port == 0 {
+            bail!("admin.port must be > 0");
+        }
+        if let Some(bind) = &self.admin.bind {
+            if bind.trim().is_empty() {
+                bail!("admin.bind must not be empty (omit it to disable the admin API)");
+            }
+            let _ip: IpAddr = bind
+                .trim()
+                .parse()
+                .with_context(|| format!("admin.bind {bind:?} is not a valid IP address"))?;
+            // A bearer token is required for EVERY admin bind, loopback
+            // included: any local process (or a web page via a simple
+            // cross-origin POST) could otherwise mutate registry state.
+            let token_ok = self
+                .admin
+                .token_file
+                .as_deref()
+                .map(|t| !t.trim().is_empty())
+                .unwrap_or(false);
+            if !token_ok {
+                bail!(
+                    "admin.token_file is required whenever admin.bind is set \
+                     (mutations are never unauthenticated)"
+                );
+            }
+        }
+        if let Some(tf) = &self.admin.token_file {
+            if tf.trim().is_empty() {
+                bail!("admin.token_file must not be empty");
+            }
         }
         if self.backends.is_empty() {
             bail!("at least one [[backends]] entry is required");
         }
-        let mut ids = HashSet::new();
-        let mut public_ports = HashSet::new();
-        let mut local_ports = HashSet::new();
-        for b in &self.backends {
-            if b.id.trim().is_empty()
-                || !b
-                    .id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-            {
-                bail!("backend id {:?} must be non-empty [A-Za-z0-9_-]", b.id);
-            }
-            if b.name.trim().is_empty() {
-                bail!("backend {}: name must not be empty", b.id);
-            }
-            if !valid_uuid_like(&b.crafty_server_id) {
-                bail!("backend {}: crafty_server_id must be a UUID", b.id);
-            }
-            if b.public_port == 0 || b.local_port == 0 {
-                bail!("backend {}: ports must be > 0", b.id);
-            }
-            if b.public_port == b.local_port {
-                bail!("backend {}: public_port and local_port must differ", b.id);
-            }
-            if b.transfer_host.trim().is_empty()
-                || b.transfer_host.len() > 255
-                || b.transfer_host
-                    .chars()
-                    .any(|c| c.is_whitespace() || c.is_control())
-            {
-                bail!("backend {}: transfer_host must be non-empty, <=255 chars, no whitespace/control", b.id);
-            }
-            if b.protocol_version <= 0 {
-                bail!("backend {}: protocol_version must be > 0", b.id);
-            }
-            if b.wake_timeout_secs == 0 || b.wake_timeout_secs > 86400 {
-                bail!("backend {}: wake_timeout_secs must be in 1..=86400", b.id);
-            }
-            if b.idle_timeout_secs > 86400 {
-                bail!("backend {}: idle_timeout_secs must be <= 86400", b.id);
-            }
-            if !ids.insert(b.id.clone()) {
-                bail!("duplicate backend id {:?}", b.id);
-            }
-            if !public_ports.insert(b.public_port) {
-                bail!("duplicate public_port {}", b.public_port);
-            }
-            if !local_ports.insert(b.local_port) {
-                bail!("duplicate local_port {}", b.local_port);
-            }
+        validate_backend_set(&self.backends)?;
+        if self.admin.bind.is_some()
+            && self
+                .backends
+                .iter()
+                .any(|b| b.public_port == self.admin.port || b.local_port == self.admin.port)
+        {
+            bail!(
+                "admin.port {} collides with a backend public/local port",
+                self.admin.port
+            );
         }
         Ok(())
     }
@@ -413,5 +562,74 @@ transfer_host = "127.0.0.1"
         .is_err());
         let empty = "[crafty]\nbase_url=\"https://x\"\ntoken_file=\"/t\"\nbackends=[]\n";
         assert!(FrontDoorConfig::from_toml_str(empty).is_err());
+    }
+
+    #[test]
+    fn admin_defaults_disabled_and_loopback_bind_defaults_true() {
+        let cfg = FrontDoorConfig::from_toml_str(GOOD).unwrap();
+        assert!(cfg.admin.bind.is_none());
+        assert_eq!(cfg.admin.port, 26565);
+        assert!(cfg.backends.iter().all(|b| b.loopback_bind));
+    }
+
+    #[test]
+    fn admin_requires_token_for_any_bind() {
+        let with_admin = |extra: &str| {
+            FrontDoorConfig::from_toml_str(&format!("{GOOD}\n[admin]\nbind = \"0.0.0.0\"\n{extra}"))
+        };
+        assert!(with_admin("").is_err());
+        assert!(with_admin("token_file = \"/etc/frontdoor/admin-token\"\n").is_ok());
+        // Loopback without a token is refused too (any local process or a
+        // web page could otherwise mutate state).
+        let loopback = format!("{GOOD}\n[admin]\nbind = \"127.0.0.1\"\n");
+        assert!(FrontDoorConfig::from_toml_str(&loopback).is_err());
+        let loopback_tok = format!(
+            "{GOOD}\n[admin]\nbind = \"127.0.0.1\"\ntoken_file = \"/etc/frontdoor/admin-token\"\n"
+        );
+        assert!(FrontDoorConfig::from_toml_str(&loopback_tok).is_ok());
+        // Admin port colliding with a backend port is refused.
+        let clash = format!(
+            "{GOOD}\n[admin]\nbind = \"127.0.0.1\"\nport = 25565\ntoken_file = \"/etc/frontdoor/admin-token\"\n"
+        );
+        assert!(FrontDoorConfig::from_toml_str(&clash).is_err());
+        // loopback_bind=false parses (Docker deployment shape).
+        let docker = GOOD.replacen(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\nloopback_bind = false",
+            1,
+        );
+        let cfg = FrontDoorConfig::from_toml_str(&docker).unwrap();
+        assert!(!cfg.backends[0].loopback_bind);
+        assert!(cfg.backends[1].loopback_bind);
+    }
+
+    #[test]
+    fn cross_backend_conflicts_rejected() {
+        // Duplicate Crafty UUID.
+        let dup_uuid = GOOD.replace(
+            "00000000-0000-4000-8000-000000000002",
+            "d4e897b0-5207-4fd5-b70c-547333fce609",
+        );
+        assert!(FrontDoorConfig::from_toml_str(&dup_uuid).is_err());
+        // Cross-port conflict: backend B local == backend A public.
+        let cross = GOOD.replace("local_port = 25568", "local_port = 25565");
+        assert!(FrontDoorConfig::from_toml_str(&cross).is_err());
+        // bind_port differing from local_port requires loopback_bind=false.
+        let incoherent = GOOD.replacen(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\nbind_port = 25599",
+            1,
+        );
+        assert!(FrontDoorConfig::from_toml_str(&incoherent).is_err());
+        let coherent = GOOD.replacen(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\nloopback_bind = false\nbind_port = 25599",
+            1,
+        );
+        assert!(FrontDoorConfig::from_toml_str(&coherent).is_ok());
+        assert_eq!(
+            FrontDoorConfig::from_toml_str(&coherent).unwrap().backends[0].effective_bind_port(),
+            25599
+        );
     }
 }

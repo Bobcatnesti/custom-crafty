@@ -17,21 +17,45 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 pub const SESSION_SERVER_BASE: &str = "https://sessionserver.mojang.com";
 
-static SERVER_KEYPAIR: std::sync::OnceLock<(rsa::RsaPrivateKey, Vec<u8>)> =
+static SERVER_KEYPAIR: std::sync::OnceLock<Option<(rsa::PrivateKey, Vec<u8>)>> =
     std::sync::OnceLock::new();
 
-fn server_keypair() -> (rsa::RsaPrivateKey, Vec<u8>) {
+fn server_keypair() -> Result<(rsa::PrivateKey, Vec<u8>)> {
     use rsa::pkcs8::EncodePublicKey;
-    let (key, der) = SERVER_KEYPAIR.get_or_init(|| {
-        let mut rng = rsa::rand_core::OsRng;
-        let key = rsa::RsaPrivateKey::new(&mut rng, 1024).expect("RSA keypair generation");
-        let der = key
-            .to_public_key()
-            .to_public_key_der()
-            .expect("encoding RSA public key");
-        (key, der.to_vec())
-    });
-    (key.clone(), der.clone())
+    if let Some(Some(pair)) = SERVER_KEYPAIR.get() {
+        return Ok(pair.clone());
+    }
+    let mut rng = rand::rng();
+    let key = rsa::PrivateKey::new(&mut rng, 1024).context("RSA keypair generation")?;
+    let der = key
+        .to_public_key()
+        .to_public_key_der()
+        .context("encoding RSA public key")?
+        .to_vec();
+    let pair = (key, der);
+    match SERVER_KEYPAIR.set(Some(pair.clone())) {
+        Ok(()) => Ok(pair),
+        Err(_) => match SERVER_KEYPAIR.get() {
+            Some(Some(existing)) => Ok(existing.clone()),
+            _ => Ok(pair),
+        },
+    }
+}
+
+static MOJANG_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
+fn mojang_client() -> Result<&'static reqwest::Client> {
+    if let Some(c) = MOJANG_CLIENT.get() {
+        return Ok(c);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .context("building sessionserver client")?;
+    match MOJANG_CLIENT.set(client) {
+        Ok(()) => Ok(MOJANG_CLIENT.get().unwrap()),
+        Err(_) => Ok(MOJANG_CLIENT.get().unwrap()),
+    }
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -67,7 +91,7 @@ where
 {
     // Vanilla servers generate one RSA keypair at startup and reuse it;
     // regenerating per login would let unauthenticated attempts burn CPU.
-    let (private_key, public_der) = server_keypair();
+    let (private_key, public_der) = server_keypair()?;
 
     let verify_token: [u8; 4] = rand::random();
     let mut payload = mc_string("");
@@ -126,10 +150,7 @@ where
 
     // Confirm with Mojang: GET hasJoined?username&serverId[&ip]
     let server_hash = minecraft_server_hash("", &secret_arr, &public_der);
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .context("building sessionserver client")?;
+    let http = mojang_client()?;
     let mut url = format!(
         "{SESSION_SERVER_BASE}/session/minecraft/hasJoined?username={}&serverId={}",
         urlencode(username),
@@ -453,8 +474,8 @@ mod tests {
     #[test]
     fn rsa_pkcs1_roundtrip() {
         use rsa::pkcs1v15::Pkcs1v15Encrypt;
-        let mut rng = rsa::rand_core::OsRng;
-        let key = rsa::RsaPrivateKey::new(&mut rng, 1024).unwrap();
+        let mut rng = rand::rng();
+        let key = rsa::PrivateKey::new(&mut rng, 1024).unwrap();
         let msg = b"0123456789abcdef";
         let enc = key
             .to_public_key()

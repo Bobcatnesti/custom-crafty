@@ -20,6 +20,22 @@ import urllib.error
 import urllib.request
 
 
+def write_secret(path, text):
+    """Write a secret file created 0600 from the start (never briefly
+    world-readable), tightening permissions before writing data."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser(description="Provision Front Door user/role/API key in Crafty")
     ap.add_argument("--base-url", default=os.environ.get("CRAFTY_BASE_URL", ""), required=False)
@@ -74,14 +90,24 @@ def main():
         return 1
     print("admin login: ok")
 
+    def get_or_fail(path):
+        s_, r_ = call("GET", path, token=admin)
+        if s_ != 200:
+            print(f"GET {path} failed: HTTP {s_} {r_}", file=sys.stderr)
+            sys.exit(1)
+        return r_
+
     # Role
     s, roles = call("GET", "/api/v2/roles/", token=admin)
+    if s != 200:
+        print(f"GET /roles/ failed: HTTP {s} {roles}", file=sys.stderr)
+        return 1
     role = next((r for r in (roles.get("data") or [])
                  if (r.get("role_name") or "").casefold() == args.role_name.casefold()), None)
     role_id = role.get("role_id") if role else None
     granted = []
     if role_id is not None:
-        s, rs = call("GET", f"/api/v2/roles/{role_id}/servers/", token=admin)
+        rs = get_or_fail(f"/api/v2/roles/{role_id}/servers/")
         granted = [x.get("server_id") for x in (rs.get("data") or [])]
         print(f"role exists: id={role_id} servers={granted}")
     if args.check:
@@ -104,12 +130,17 @@ def main():
         # Merge any missing servers into the existing role (preserve existing grants).
         missing = [sid for sid in args.server_id if sid not in granted]
         if missing:
-            s, cur = call("GET", f"/api/v2/roles/{role_id}/servers/", token=admin)
+            cur = get_or_fail(f"/api/v2/roles/{role_id}/servers/")
             servers = list(cur.get("data") or [])
             servers += [{"server_id": sid, "permissions": "10000000"} for sid in missing]
+            # Preserve the role's existing manager/MFA settings — only the
+            # server grants change.
+            role_obj = get_or_fail(f"/api/v2/roles/{role_id}").get("data") or {}
+            manager = role_obj.get("manager", role.get("manager"))
+            mfa_required = role_obj.get("mfa_required", role.get("mfa_required", False))
             s, r = call("PATCH", f"/api/v2/roles/{role_id}", {
                 "name": args.role_name, "servers": servers,
-                "manager": None, "mfa_required": False,
+                "manager": manager, "mfa_required": mfa_required,
             }, token=admin)
             print("merge role servers:", s, [x.get("server_id") for x in servers])
             if s != 200:
@@ -118,15 +149,29 @@ def main():
 
     # User
     s, users = call("GET", "/api/v2/users/", token=admin)
+    if s != 200:
+        print(f"GET /users/ failed: HTTP {s} {users}", file=sys.stderr)
+        return 1
     user = next((u for u in (users.get("data") or []) if u.get("username") == args.username), None)
     fd_uid = user.get("user_id") if user else None
     fd_password = None
     if fd_uid is not None:
         print(f"user exists: {args.username} uid={fd_uid}")
+        if args.check and user.get("enabled") is False:
+            print(f"CHECK FAIL: user {args.username} is disabled")
+            return 2
     elif args.check:
         print(f"CHECK FAIL: user {args.username} missing")
         return 2
     else:
+        pw_path_early = args.token_out + ".user-password"
+        if os.path.exists(pw_path_early):
+            print(
+                f"refusing to overwrite existing password file {pw_path_early}; "
+                "remove/rename it first (a stale sidecar must not be clobbered silently)",
+                file=sys.stderr,
+            )
+            return 1
         fd_password = secrets.token_urlsafe(32)
         s, r = call("POST", "/api/v2/users/", {
             "username": args.username, "password": fd_password,
@@ -139,13 +184,14 @@ def main():
             print("user creation failed:", r, file=sys.stderr)
             return 1
         pw_path = args.token_out + ".user-password"
-        with open(pw_path, "w") as f:
-            f.write(fd_password)
-        os.chmod(pw_path, 0o600)
+        write_secret(pw_path, fd_password)
         print(f"generated user password saved (0600, not printed): {pw_path}")
 
     # API key owned by the dedicated user (minted by admin session — allowed for superuser)
     s, keys = call("GET", f"/api/v2/users/{fd_uid}/key/", token=admin)
+    if s != 200:
+        print(f"GET keys for user {fd_uid} failed: HTTP {s} {keys}", file=sys.stderr)
+        return 1
     key = next((k for k in (keys.get("data") or []) if k.get("name") == args.key_name), None)
     if args.check:
         if not key:
@@ -153,6 +199,12 @@ def main():
             return 2
         print(f"key exists: name={key.get('name')} id={key.get('id')} "
               f"server_permissions={key.get('server_permissions')} full_access={key.get('full_access')}")
+        if key.get("full_access") is not False:
+            print("CHECK FAIL: key full_access is not False (must be a scoped key)")
+            return 2
+        if key.get("server_permissions") != "10000000":
+            print("CHECK FAIL: key server_permissions is not 10000000 (COMMANDS only)")
+            return 2
         print("CHECK OK")
         return 0
     if key is None:
@@ -164,22 +216,42 @@ def main():
         if s != 200:
             print("key creation failed:", r, file=sys.stderr)
             return 1
-        key_id = r["data"]["id"]
+        key_id = (r.get("data") or {}).get("id")
+        if not key_id:
+            print("key creation returned no id:", r, file=sys.stderr)
+            return 1
     else:
         key_id = key.get("id")
         print(f"key exists: name={key.get('name')} id={key_id}")
 
     if os.path.exists(args.token_out) and not args.overwrite_token:
-        print(f"token file exists (use --overwrite-token to replace): {args.token_out}")
-        return 0
+        # Verify the existing file really holds this key's current bearer
+        # instead of reporting success for a stale leftover.
+        s, r = call("GET", f"/api/v2/users/{fd_uid}/key/{key_id}/", token=admin)
+        bearer_now = r.get("data")
+        if not bearer_now:
+            print("bearer retrieval failed:", s, r, file=sys.stderr)
+            return 1
+        try:
+            existing = open(args.token_out).read().strip()
+        except OSError as e:
+            print(f"cannot read existing token file: {e}", file=sys.stderr)
+            return 1
+        if existing == bearer_now.strip():
+            print(f"token file matches current key (left unchanged): {args.token_out}")
+            return 0
+        print(
+            f"CHECK FAIL: token file {args.token_out} does not match the current key; "
+            "re-run with --overwrite-token to replace it",
+            file=sys.stderr,
+        )
+        return 3
     s, r = call("GET", f"/api/v2/users/{fd_uid}/key/{key_id}/", token=admin)
     bearer = r.get("data")
     if not bearer:
         print("bearer retrieval failed:", s, r, file=sys.stderr)
         return 1
-    with open(args.token_out, "w") as f:
-        f.write(bearer)
-    os.chmod(args.token_out, 0o600)
+    write_secret(args.token_out, bearer)
     print(f"token written (0600, value not printed): {args.token_out}")
     print("PROVISION_OK")
     return 0

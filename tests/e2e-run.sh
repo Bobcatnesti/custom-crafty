@@ -15,6 +15,13 @@ CFG="${FRONTDOOR_E2E_CONFIG:-/tmp/frontdoor-e2e.toml}"
 STATE="${FRONTDOOR_E2E_STATE:-/tmp/frontdoor-e2e-state.json}"
 export FRONTDOOR_PUBLIC_PORT="${FRONTDOOR_PUBLIC_PORT:-25567}"
 LOCAL_PORT="${FRONTDOOR_LOCAL_PORT:-25566}"
+FAIL=0
+# Auto-generate the default GC1 config from the committed template when absent
+# (/tmp is wiped on reboot; custom FRONTDOOR_E2E_CONFIG paths are left alone).
+if [ ! -f "$CFG" ] && [ "$CFG" = "/tmp/frontdoor-e2e.toml" ] && [ -f "$ROOT/tests/frontdoor-e2e.toml" ]; then
+  cp "$ROOT/tests/frontdoor-e2e.toml" "$CFG"
+  echo "generated $CFG from tests/frontdoor-e2e.toml template"
+fi
 
 check_stopped() {
     # Ask the Front Door itself: a sleeping synthesis means the backend probe
@@ -39,26 +46,28 @@ PY
 rm -f "$STATE" /tmp/frontdoor-e2e.log
 "$BIN" --config "$CFG" > /tmp/frontdoor-e2e.log 2>&1 &
 FD_PID=$!
+trap 'kill -TERM "$FD_PID" 2>/dev/null || true' EXIT
 echo "frontdoor pid=$FD_PID cfg=$CFG"
 sleep 3
 
 echo "=== cycle 1 ==="
-timeout 300 python3 tests/e2e_fake_client.py; echo "cycle1_exit=$?"
+timeout 300 python3 tests/e2e_fake_client.py; rc=$?; echo "cycle1_exit=$rc"; [ "$rc" -ne 0 ] && FAIL=1
 sleep 30
-check_stopped && echo "IDLE_STOP_1_OK stopped" || echo "IDLE_STOP_1_FAIL still running"
+check_stopped && echo "IDLE_STOP_1_OK stopped" || { echo "IDLE_STOP_1_FAIL still running"; FAIL=1; }
 
 echo "=== cycle 2 (same process: stale-wake regression) ==="
-timeout 300 python3 tests/e2e_fake_client.py; echo "cycle2_exit=$?"
+timeout 300 python3 tests/e2e_fake_client.py; rc=$?; echo "cycle2_exit=$rc"; [ "$rc" -ne 0 ] && FAIL=1
 sleep 30
-check_stopped && echo "IDLE_STOP_2_OK stopped" || echo "IDLE_STOP_2_FAIL still running"
+check_stopped && echo "IDLE_STOP_2_OK stopped" || { echo "IDLE_STOP_2_FAIL still running"; FAIL=1; }
 
 echo "=== early disconnect during Starting (idle-leak regression) ==="
-timeout 60 python3 tests/e2e_early_disconnect.py; echo "early_exit=$?"
+timeout 60 python3 tests/e2e_early_disconnect.py; rc=$?; echo "early_exit=$rc"; [ "$rc" -ne 0 ] && FAIL=1
 sleep 90
-check_stopped && echo "EARLY_DISCONNECT_IDLE_OK stopped" || echo "EARLY_DISCONNECT_IDLE_FAIL still running (Bug 2)"
+check_stopped && echo "EARLY_DISCONNECT_IDLE_OK stopped (early-disconnect idle-leak fixed)" || { echo "EARLY_DISCONNECT_IDLE_FAIL still running (early-disconnect idle-leak)"; FAIL=1; }
 
 echo "=== frontdoor log tail ==="
 tail -30 /tmp/frontdoor-e2e.log
 kill -TERM "$FD_PID" 2>/dev/null
 wait "$FD_PID" 2>/dev/null
 echo "frontdoor_exit=$?"
+exit $FAIL

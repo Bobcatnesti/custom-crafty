@@ -1,5 +1,6 @@
 # Example multi-backend Front Door configuration.
-# Copy to frontdoor.toml next to the binary (or pass --config <path>).
+# Copy to frontdoor.toml next to the binary (or pass --config <path>) and
+# replace every placeholder URL/path below for your machine.
 # Public ports are what players connect to; local ports are where the real
 # Minecraft servers listen on 127.0.0.1 (set via the Crafty Config switch).
 # NOTE: top-level keys (like state_file) must come BEFORE any [table] header.
@@ -15,16 +16,25 @@ worker_threads = 0
 [crafty]
 # LAN/loopback only in production deployments: the Crafty API must not be
 # exposed to the public internet for this integration.
-base_url = "https://192.168.1.244:8444"
+base_url = "https://<crafty-host>:8444"
 # Scoped `frontdoor` user API key, stored 0600 outside the repo.
 # Read once at startup; never logged.
-token_file = "/home/bobcat/dev/crafty4-isolated/frontdoor-key.txt"
+token_file = "/path/to/frontdoor/crafty-token.txt"
 # Dev only (self-signed Crafty cert on a private/LAN host). Default false.
 allow_insecure_tls = false
 
 [limits]
 max_total_connections = 1000
 max_waiting_per_backend = 50
+
+# Dynamic registry admin API (M5). Omit `bind` to disable it entirely.
+# Backends can then be enabled/disabled/registered at runtime (the Crafty
+# Config-page switch proxies here in M7); state persists in the registry
+# file above and survives restarts. A bearer token is required for ANY bind:
+[admin]
+bind = "127.0.0.1"
+port = 26565
+token_file = "/path/to/frontdoor/admin-token.txt" # 0600, >=8 chars after trim
 
 [[backends]]
 id = "survival"
@@ -36,9 +46,20 @@ transfer_host = "127.0.0.1"
 auto_shutdown = true
 idle_timeout_secs = 300
 # Host path of this server's Crafty server directory (bind mount of the
-# in-container /crafty/servers/<crafty_server_id>). Required when the
-# backend's server.properties has white-list=true.
-server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000001"
+# in-container /crafty/servers/<crafty_server_id>). Required to enable the
+# backend: its server.properties must exist there (the journal edits it on
+# enable; admission reads online-mode/white-list from it and fails closed
+# when unreadable).
+server_dir = "/path/to/crafty/servers/00000000-0000-4000-8000-000000000001"
+# Properties journal (M5) applies server-ip/server-port/accepts-transfers on
+# enable and restores them on disable:
+# - loopback_bind=true (default): same-host backend, server-ip=127.0.0.1.
+#   Set false for Docker-published backends (server-ip stays blank).
+# - bind_port=0 (default): server-port mirrors local_port. For Docker,
+#   set it to the *container* port when the published host port differs
+#   (e.g. local_port=25570 published to container port 25565 -> bind_port=25565).
+loopback_bind = true
+bind_port = 0
 
 [[backends]]
 id = "creative"
@@ -49,7 +70,7 @@ local_port = 25568
 transfer_host = "127.0.0.1"
 auto_shutdown = true
 idle_timeout_secs = 300
-server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000002"
+server_dir = "/path/to/crafty/servers/00000000-0000-4000-8000-000000000002"
 
 [[backends]]
 id = "events"
@@ -60,4 +81,4 @@ local_port = 25570
 transfer_host = "127.0.0.1"
 auto_shutdown = true
 idle_timeout_secs = 300
-server_dir = "/srv/crafty/servers/00000000-0000-4000-8000-000000000003"
+server_dir = "/path/to/crafty/servers/00000000-0000-4000-8000-000000000003"

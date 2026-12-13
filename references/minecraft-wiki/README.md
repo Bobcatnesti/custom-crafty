@@ -29,7 +29,7 @@ python references\minecraft-wiki\scripts\wiki.py selftest
 - `kiwix-serve.exe` started **ephemerally per invocation** on a free `127.0.0.1` port for article fetch (`/<zimfilename>/<Article_Path>`), catalog metadata (`/catalog/v2/entries`), and canonical-URL extraction (`<link rel="canonical">`). Server is terminated afterwards; it never binds externally.
 - HTML→text conversion is a stdlib `HTMLParser` ([scripts/wiki.py](scripts/wiki.py) `TextExtractor`); scripts/styles/assets stripped.
 
-## Caching & automatic availability (§7)
+## Caching & automatic availability
 - `cache/archive-state.json` records path+size+mtime+SHA-256+header. Re-runs with unchanged size/mtime **skip re-hashing** (no full scans); a changed file triggers re-verification automatically.
 - Fetched articles cache under `cache/articles/<archive-sha12>-<slug>.md` (+ `.json` sidecar with canonical URL/retrieval time). Cache keys include the archive SHA-256 prefix, so a replaced archive never serves stale articles. `--no-cache` bypasses.
 - Nothing is downloaded or reinstalled per session; a missing archive produces an error telling you to download the ZIM from the [Kiwix library search](https://browse.library.kiwix.org/#lang=eng&q=Minecraft) (English, "full" flavour) and place it under `minecraft.wiki_en_all_full_2026-11/` at the workspace root (or set `MCWIKI_ZIM`) — instead of any silent download.

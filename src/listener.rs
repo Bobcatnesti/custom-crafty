@@ -16,22 +16,30 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{oneshot, watch, Semaphore};
 
 pub async fn run_listener(
     backend: Arc<BackendHandle>,
     limits: LimitsConfig,
     global: Arc<Semaphore>,
     mut shutdown: watch::Receiver<bool>,
+    ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", backend.cfg.public_port))
+    let bind_result = TcpListener::bind(("0.0.0.0", backend.cfg.public_port))
         .await
         .with_context(|| {
             format!(
                 "binding backend {} public port {}",
                 backend.cfg.id, backend.cfg.public_port
             )
-        })?;
+        });
+    if let Some(tx) = ready {
+        let _ = tx.send(match &bind_result {
+            Ok(_) => Ok(()),
+            Err(e) => Err(anyhow::anyhow!("{e:#}")),
+        });
+    }
+    let listener = bind_result?;
     tracing::info!(backend = %backend.cfg.id, port = backend.cfg.public_port, "listening");
     loop {
         tokio::select! {
@@ -349,6 +357,18 @@ where
         }
     }
 
+    // Admission (incl. a possible Mojang round-trip) may have taken a
+    // while: an idle-stop may have claimed Stopping meanwhile. Refuse
+    // cleanly instead of racing the stop with a fresh wake.
+    if matches!(backend.lifecycle(), LifecycleState::Stopping) {
+        let _ = login_disconnect(
+            &mut stream,
+            "The server is restarting. Please reconnect in a moment.",
+        )
+        .await;
+        return Ok(());
+    }
+
     let active_guard = backend.connection_started();
 
     // Unsupported protocol while asleep: wake in the background, then tell the
@@ -388,6 +408,16 @@ where
     } else {
         let (r, w) = tokio::io::split(stream);
         serve_config(r, w, held).await
+    }
+}
+
+/// Aborts the held-player reader task when `serve_config` returns (any
+/// path), so the reader and its split-stream half cannot outlive the hold.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -448,13 +478,14 @@ where
     // Dedicated reader task: its read_packet futures are never cancelled by
     // the select loop below, so packet framing can't desync on keep-alive ticks.
     let (pkt_tx, mut pkt_rx) = tokio::sync::mpsc::channel::<Packet>(16);
-    tokio::spawn(async move {
+    let reader_handle = tokio::spawn(async move {
         while let Ok(p) = read_packet(&mut reader, 65536).await {
             if pkt_tx.send(p).await.is_err() {
                 break;
             }
         }
     });
+    let _reader_guard = AbortOnDrop(reader_handle);
     let hold_deadline = wake
         .started
         .checked_add(Duration::from_secs(backend.cfg.wake_timeout_secs + 60))
@@ -567,6 +598,8 @@ mod tests {
             local_port,
             transfer_host: "127.0.0.1".into(),
             server_dir: dir.display().to_string(),
+            loopback_bind: true,
+            bind_port: 0,
             protocol_version: 776,
             server_version_name: "26.2".into(),
             max_players: 20,

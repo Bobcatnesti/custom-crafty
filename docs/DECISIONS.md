@@ -1,6 +1,8 @@
 # Decision Log
 
-Format per task §18: ID, date, problem, options, selected option, reason, tradeoffs, revisit conditions.
+Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit conditions.
+
+(Entries are append-only; D-013…D-016 were appended after D-010 in file order, ahead of the older D-011/D-012 — read by number.)
 
 ## D-001 — Crafty is the primary integration target (real, isolated, from the start)
 - **Date:** 2026-12-13
@@ -21,7 +23,7 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 ## D-003 — Transfer target loops back through the Front Door
 - **Date:** 2026-12-13 (user-approved)
 - **Selected:** Transfer packet sends `transfer_host:<that backend's public port>`; Front Door proxies the second login to `127.0.0.1:<local backend port>`.
-- **Reason:** Backends bind to localhost only (§4.2/§13); a direct-to-backend transfer (Brett-D model) would expose backend ports.
+- **Reason:** Backends bind to localhost only (hard project requirement); a direct-to-backend transfer (Brett-D model) would expose backend ports.
 - **Tradeoffs:** Front Door relays the post-transfer login transparently (extra hop, must never re-enter hold logic); per-backend `transfer_host` config required.
 - **Revisit if:** a deployment topology legitimately wants direct transfer (then backend exposure must be re-justified).
 
@@ -34,7 +36,8 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 ## D-005 — Minecraft work on hold until the user supplies the Minecraft Wiki
 - **Date:** 2026-12-13 (user instruction)
 - **Selected:** No Minecraft protocol/version/server work until the wiki is provided. Applies even though Crafty supports an (unstarted) Java 25 JRE in its image.
-- **Consequence:** Protocol milestones stay NOT STARTED; compatibility table rows remain UNTESTED. The 26.2-first target (initial spec §9.3) is recorded but **not** acted on yet.
+- **Status:** Superseded 2026-12-13 by D-007 (hold lifted for research/consultation; implementation milestones have since been delivered M2–M5).
+- **Consequence (at the time):** Protocol milestones stay NOT STARTED; compatibility table rows remain UNTESTED. The 26.2-first target (initial spec) is recorded but **not** acted on yet.
 
 ## D-006 — Mocks are supplementary fixtures only
 - **Date:** 2026-12-13 (consequence of D-001)
@@ -43,7 +46,7 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 ## D-007 — Minecraft Wiki ZIM reference: Windows-local Kiwix tools, on-demand only
 - **Date:** 2026-12-13 (user supplied the archive)
 - **Selected:** Official Kiwix tools 3.8.1 (Windows x86_64, MD5-verified) extracted user-locally under `references/minecraft-wiki/tools/`; stdlib-only wrapper [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py) (title/full-text search via `kiwix-search`, article retrieval via ephemeral localhost-only `kiwix-serve`). Archive stays in place at `minecraft.wiki_en_all_full_2026-11/`; **not** copied to the Wyse (2.39 GiB transfer unnecessary while local tooling works; Wyse apt candidates `kiwix-tools 3.7.0`/`zim-tools 3.5.0`/`python3-libzim 3.6.0` recorded as fallback). Archive identity verified from contents (catalog title/name/flavour/count, header UUID `2cf84539-…`, format 6.3, 219,848 entries) plus whole-file SHA-256 and internal MD5 checksum == OK — see [references/minecraft-wiki/SOURCE.md](../references/minecraft-wiki/SOURCE.md).
-- **Consequence for D-005:** the "no Minecraft work until wiki supplied" hold is **lifted for research/consultation**; implementation milestones still require explicit progression per [docs/MILESTONES.md](MILESTONES.md). Wiki facts remain a research reference, never protocol proof (§6 hierarchy: jar metadata/data reports → minecraft-data → real client/server tests).
+- **Consequence for D-005:** the "no Minecraft work until wiki supplied" hold is **lifted for research/consultation**; implementation milestones still require explicit progression per [docs/MILESTONES.md](MILESTONES.md). Wiki facts remain a research reference, never protocol proof (verification hierarchy: jar metadata/data reports → minecraft-data → real client/server tests).
 - **Revisit if:** Windows tooling breaks on a future archive format, or Wyse-side offline reading becomes necessary.
 
 ## D-008 — Upstream mc-frontdoor: research reference only; clean rewrite from scratch
@@ -58,14 +61,14 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 
 ## D-009 — Crafty UI: dedicated Front Door route + Terminal-page control (no new permission, no action string)
 - **Date:** 2026-12-13 (subagent-mapped; critical claims spot-validated by main agent on the Wyse clone)
-- **Status:** Accepted as M7 design direction. Implementation in M7 only.
+- **Status:** Accepted as M7 design direction. Trial patch implemented at G-C1 (see Revision below); handler→Rust proxy wiring remains M7.
 - **Problem:** How to add per-server Front Door Enable/Disable to Crafty with minimal, safe surface?
 - **Options:** (a) New lifecycle action string (`front_door_enable`) via existing action endpoint; (b) Dedicated `front_door.py` API handler + button on the Terminal subpage (`server_term.html`); (c) New subpage/tab.
 - **Selected:** (b), with (a)-intercepted-in-`action.py` as fallback.
 - **Reason:** (a) unintercepted would fall through `send_command` to the server console (`tasks.py` default case — verified); (c) needs `SUBPAGE_PERMS` + template + tab edits in two control lists for no benefit. (b) follows the established `stdin.py` dedicated-handler pattern, allows idempotent `{"enabled": bool}` + state `GET`, and reuses an existing permission bit (`COMMANDS` default) — adding a 9th enum member would break hardcoded 8-char masks (verified). No plugin mechanism exists, so this is a documented isolated fork patch on pinned v4.11.1.
 - **Tradeoffs:** Carrying a small fork patch across upstream updates; button lives on the Terminal page (viewers need `TERMINAL` + `COMMANDS`); `/api/v2/` XSRF exemption inherited from platform behavior.
 - **Revisit if:** upstream adds a real plugin/extension API, or the audience for the control turns out to be CONFIG-only dashboard operators (then move the button to the config page, handler unchanged).
-- **Revision 2026-12-13 (user decision, G-C1):** placement moved from Terminal page to the **Config page** (`server_config.html`, after `</form>`), permission gate changed `COMMANDS` → **`CONFIG`** (matches the page's own `SUBPAGE_PERMS` gate), types widened to **Minecraft Java + Bedrock only** (no Hytale/other game types anywhere in this project). Trial patch implemented and browser-verified on the isolated instance ([crafty-patch/](../crafty-patch/)); handler returns `FRONTDOOR_UNAVAILABLE` until the Rust service exists. Everything else in D-009 stands.
+- **Revision 2026-12-13 (user decision, G-C1; placement/payload further revised by D-013):** placement moved from Terminal page to the **Config page** (inside the form above Save per D-013), permission gate changed `COMMANDS` → **`CONFIG`** (matches the page's own `SUBPAGE_PERMS` gate), types widened to **Minecraft Java + Bedrock only** (no Hytale/other game types anywhere in this project), POST payload is the D-013 three-field schema `{enabled, auto_shutdown, idle_timeout_secs}` (not `{"enabled": bool}` alone). Trial patch implemented and browser-verified on the isolated instance ([crafty-patch/](../crafty-patch/)); handler returns `FRONTDOOR_UNAVAILABLE` until it proxies to the Rust admin API (M7; the Rust admin API itself exists since M5/D-016). Everything else in D-009 stands.
 
 ## D-010 — G-C1 tested with a real minimized Minecraft 26.2 server (passed)
 - **Date:** 2026-12-13
@@ -78,7 +81,7 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Date:** 2026-12-13 (user direction)
 - **Selected:** Front Door block on the Crafty Config page gains an **Auto shutdown when idle** switch and a **Minutes with no players before auto shutdown** number input (minutes in UI, seconds in Rust config `idle_timeout_secs`, default 300s/5min). Both are saved by the existing Save button via the dedicated front-door POST (separate from the config PATCH body). Rust side: per-backend `auto_shutdown` (default true) gates every idle-stop path (guard-drop timer, startup sweep, and idle_stop itself); when false the backend is never idle-stopped by the Front Door.
 - **Reason:** Operators need explicit control over whether/when empty servers stop — auto-shutdown must be opt-out-able per backend without disabling the Front Door itself.
-- **Tradeoffs:** UI shows minutes (human scale) while config stores seconds (conversion in handler/JS, documented); until the M5/M7 admin endpoint exists both controls honestly report unavailable on Save.
+- **Tradeoffs:** UI shows minutes (human scale) while config stores seconds (conversion in handler/JS, documented); until the M7 handler proxy lands (the Rust admin API itself exists since M5/D-016) both controls honestly report unavailable on Save.
 - **Revisit if:** per-backend idle values need different units, or a global default policy emerges from operations.
 
 ## D-014 — Licensing boundary: MIT front door, GPL-3.0 Crafty patch
@@ -93,12 +96,19 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Tradeoffs:** Status probes serialize per backend by design (single-flight); a hung backend listener can delay other probes for that backend up to the probe timeout (bounded 1s+5s, negative-cached 2s).
 - **Revisit if:** load testing (M9) shows CPU saturation or blocking-pool starvation — then raise `worker_threads`/blocking limits based on measurements, recorded here.
 
+## D-016 — Dynamic registry via admin API + journaled properties (M5)
+- **Date:** 2026-12-13
+- **Selected:** A `Supervisor` owns live runtimes (one listener task per listening backend, each with its own shutdown watch) and the persisted registry; the TOML config only *seeds* the registry at startup. Operator fields (`enabled`, `auto_shutdown`, `idle_timeout_secs`) persist in the registry and are never overwritten by TOML edits; admin-registered backends (stored full-config snapshot, `registered_via_admin`) survive TOML removal, TOML-seeded ones are dropped when removed from the TOML. A small hand-rolled HTTP admin API is **disabled unless `[admin] bind` is set**, and a bearer token (`token_file`, 0600, validated at startup) is required for *every* bind including loopback (config validation rejects a bind without a token; POSTs also require JSON content-type when a body is present and are refused with an `Origin` header). It exposes `GET /health|/backends[/{id-or-crafty-uuid}]`, `POST .../enable {enabled,auto_shutdown?,idle_timeout_secs?}` (the exact payload the Crafty Config-page Save handler sends), `POST /backends/register {config:{...full BackendConfig}, enabled?}`, and `POST .../unregister` (admin-registered backends only — TOML-managed ones are removed via the TOML). All mutations are serialized through one async lock and persist via save-before-commit. Enable/disable journal `server.properties` (`server-ip`, `server-port`, `accepts-transfers` only): originals are written to `<state_dir>/<id>-properties-journal.json` *before* the first edit, re-apply is idempotent, disable restores originals and deletes the journal, and startup reconciliation restores disabled-with-journal state (crash mid-disable) or re-applies for enabled backends (crash while enabled). Desired `server-ip` follows new per-backend `loopback_bind` (default true = `127.0.0.1` same-host; false = blank for Docker-published backends, whose published port must still reach the process); desired `server-port` follows new `bind_port` (0 = `local_port`; set to the container port when host publish port differs). Disabling stops the public listener and restores properties — it deliberately does **not** stop a running Minecraft backend.
+- **Reason:** The Crafty switch (D-009/D-013) needs a real backend to proxy to; a static TOML-only process can't be toggled per-server from Crafty, and hand-edited properties without a journal are unrecoverable after a crash (R7). Keying routes by local id *or* Crafty UUID matches both operator CLI use (local id) and the Crafty handler (UUID it knows).
+- **Tradeoffs:** No web framework (bounded hand-rolled HTTP, connection-per-request) keeps dependencies and audit surface small; one listener dying no longer exits the whole process (logged + pruned, other backends keep serving — restart to retry). Properties are rewritten (synced tmp+rename) on every enable — trivial for password-sized files. `server_dir` is required to enable (admission is fail-closed without readable properties; the journal layer itself waives an empty dir with a warning for direct callers). Changing `auto_shutdown`/`idle_timeout_secs` on a listening backend restarts its listener so the new handle carries the values.
+- **Revisit if:** the Crafty handler proxy (M7) needs streaming/keep-alive semantics, or operations want TLS on the admin bind (currently loopback/token only).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).
 - **Reason:** A working, tested transfer/hold flow on one version de-risks the architecture; broad coverage is a stated project requirement, not a stretch goal. Packet IDs/layouts are derived per version (jar data reports primary) — e.g. 776 Transfer=11 vs 777 Transfer=12 — so coverage grows by evidence rows, never by copying tables.
 - **Tradeoffs:** Pre-1.20.5 clients need the reconnect-fallback path and older Login Start formats (no UUID field pre-1.20.2); each row needs its own real-server test on a RAM-limited box (sequential). Rows stay UNTESTED until proven.
-- **Revisit if:** a version family proves disproportionately costly (documented PARTIAL/UNSUPPORTED with reasons is acceptable per spec §9.3).
+- **Revisit if:** a version family proves disproportionately costly (documented PARTIAL/UNSUPPORTED with reasons is acceptable).
 
 ## D-012 — Bare-minimum packet subset for the custom server
 - **Date:** 2026-12-13 (user direction)

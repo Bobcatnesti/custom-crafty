@@ -47,21 +47,26 @@ pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result
         .string(1_000_000)
         .context("parsing status response string")?;
     let value: Value = serde_json::from_str(&raw).context("parsing status JSON")?;
-    let protocol = value
-        .get("version")
-        .and_then(|v| v.get("protocol"))
-        .and_then(|p| p.as_i64())
-        .unwrap_or(-1) as i32;
+    let protocol = i32::try_from(
+        value
+            .get("version")
+            .and_then(|v| v.get("protocol"))
+            .and_then(|p| p.as_i64())
+            .unwrap_or(-1),
+    )
+    .unwrap_or(-1);
     let max_players = value
         .get("players")
         .and_then(|p| p.get("max"))
         .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+        .unwrap_or(0);
     let online = value
         .get("players")
         .and_then(|p| p.get("online"))
         .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+        .unwrap_or(0);
     Ok(StatusInfo {
         raw,
         value,
@@ -103,16 +108,18 @@ pub fn sleeping_status(
                 .and_then(|x| x.as_str())
                 .unwrap_or(&cfg.server_version_name)
                 .to_string();
-            let proto = v
-                .get("version")
-                .and_then(|x| x.get("protocol"))
-                .and_then(|x| x.as_i64())
-                .unwrap_or(cfg.protocol_version as i64) as i32;
+            let proto = i32::try_from(
+                v.get("version")
+                    .and_then(|x| x.get("protocol"))
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(cfg.protocol_version as i64),
+            )
+            .unwrap_or(cfg.protocol_version);
             let max = v
                 .get("players")
                 .and_then(|x| x.get("max"))
                 .and_then(|x| x.as_u64())
-                .map(|n| n as u32)
+                .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
                 .unwrap_or(cfg.max_players);
             let fav = v
                 .get("favicon")
@@ -153,6 +160,8 @@ mod tests {
             local_port: 25566,
             transfer_host: "127.0.0.1".into(),
             server_dir: String::new(),
+            loopback_bind: true,
+            bind_port: 0,
             protocol_version: 776,
             server_version_name: "26.2".into(),
             max_players: 20,

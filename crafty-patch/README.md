@@ -11,13 +11,23 @@ development instance. It adds:
   (CONFIG permission, Minecraft Java/Bedrock types only, explicit audit log),
 - route registration in `api_handlers.py`.
 
-Until the Rust admin/proxy endpoint lands (M5/M7 — the Rust core service exists since M1–M4 but
-has no admin API yet), the handler honestly reports `FRONTDOOR_UNAVAILABLE` (HTTP 503 on save;
+The Rust admin API exists since M5 (D-016), but this handler does not proxy to it yet — that
+wiring is M7. Until then the handler honestly reports `FRONTDOOR_UNAVAILABLE` (HTTP 503 on save;
 GET reports `available: false`) — Save shows an alert instead of pretending success, and Cancel
-reverts the switch to the last loaded state. State truth will live in the Rust service; this
+reverts the switch to the last loaded state. State truth lives in the Rust service; this
 handler will proxy to it. See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) ("Crafty UI integration")
 and decision D-009 in [docs/DECISIONS.md](../docs/DECISIONS.md).
 
-Apply: in a Crafty 4.11.1 checkout, `git apply front_door_config_switch.patch`, rebuild/redeploy
-Crafty (template/handler changes need a Crafty restart; there is no autoreload). Scope note:
-Minecraft Java and Bedrock only — this project does not touch other game types.
+Apply: in a Crafty 4.11.1 checkout, `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`,
+rebuild/redeploy Crafty (template/handler changes need a Crafty restart; there is no autoreload).
+Scope note: Minecraft Java and Bedrock only — this project does not touch other game types.
+
+## License
+
+This patch modifies GPL-3.0 Crafty code, so the patch — and any Crafty build containing it —
+is **GPL-3.0**: distributing a patched Crafty requires GPL compliance (include upstream's
+LICENSE, mark your changes, and provide corresponding source). The Rust Front Door in the parent
+repository is a separate clean-room MIT process that only interoperates with Crafty over its
+HTTP API (no Crafty code copied or linked), so it remains an independent MIT work; private,
+unpublished use of either triggers no obligations. Not legal advice — see D-014 in
+[docs/DECISIONS.md](../docs/DECISIONS.md).

@@ -7,6 +7,7 @@ use crate::crafty::CraftyClient;
 use crate::status::{ping_status, sleeping_status, StatusInfo};
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -61,12 +62,19 @@ pub struct BackendHandle {
     inner: Mutex<Inner>,
     probe_lock: tokio::sync::Mutex<()>,
     wake_slot: Mutex<Option<Arc<Wake>>>,
+    /// Runtime epoch: bumped when this handle's listener is torn down
+    /// (disable/unregister/failed start). Detached idle/wake tasks capture
+    /// the epoch at spawn and must refuse to act (especially Crafty stop)
+    /// once it has moved on — otherwise a stale timer from a previous
+    /// runtime can stop a backend under a new runtime.
+    epoch: AtomicU64,
     pub admission: AdmissionCache,
     last_seen_path: PathBuf,
 }
 
 pub struct ActiveGuard {
     backend: Arc<BackendHandle>,
+    epoch: u64,
 }
 
 impl Drop for ActiveGuard {
@@ -80,9 +88,10 @@ impl Drop for ActiveGuard {
         };
         if g_active(&self.backend) == 0 && self.backend.cfg.auto_shutdown {
             let backend = self.backend.clone();
+            let epoch = self.epoch;
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(idle)).await;
-                backend.idle_stop_if_still_idle(gen).await;
+                backend.idle_stop_if_still_idle(gen, epoch).await;
             });
         }
     }
@@ -134,6 +143,7 @@ impl BackendHandle {
             }),
             probe_lock: tokio::sync::Mutex::new(()),
             wake_slot: Mutex::new(None),
+            epoch: AtomicU64::new(0),
             admission: AdmissionCache::new(),
             last_seen_path,
         })
@@ -143,6 +153,30 @@ impl BackendHandle {
     #[allow(dead_code)]
     pub fn lifecycle(&self) -> LifecycleState {
         self.inner.lock().unwrap().lifecycle.clone()
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    /// Invalidate detached idle/wake work spawned under the current epoch.
+    pub fn bump_epoch(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn epoch_current(&self, epoch: u64) -> bool {
+        self.epoch.load(Ordering::Acquire) == epoch
+    }
+
+    /// Short lowercase lifecycle label for admin/status output.
+    pub fn lifecycle_label(&self) -> &'static str {
+        match self.lifecycle() {
+            LifecycleState::Stopped => "stopped",
+            LifecycleState::Starting { .. } => "starting",
+            LifecycleState::Running => "running",
+            LifecycleState::Stopping => "stopping",
+            LifecycleState::Error(_) => "error",
+        }
     }
 
     /// After a (re)start, a backend that was left running by a previous
@@ -155,10 +189,11 @@ impl BackendHandle {
         }
         let generation = self.inner.lock().unwrap().generation;
         let idle = self.cfg.idle_timeout_secs;
+        let epoch = self.epoch();
         let backend = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(idle)).await;
-            backend.idle_stop_if_still_idle(generation).await;
+            backend.idle_stop_if_still_idle(generation, epoch).await;
         });
     }
 
@@ -171,6 +206,7 @@ impl BackendHandle {
         }
         ActiveGuard {
             backend: self.clone(),
+            epoch: self.epoch(),
         }
     }
 
@@ -352,8 +388,9 @@ impl BackendHandle {
         }
         let backend = self.clone();
         let w = wake.clone();
+        let epoch = self.epoch();
         let handle = tokio::spawn(async move {
-            backend.run_wake(w).await;
+            backend.run_wake(w, epoch).await;
         });
         // Supervise the wake task: a panic must not strand waiters in Pending.
         let backend2 = self.clone();
@@ -371,7 +408,15 @@ impl BackendHandle {
         wake
     }
 
-    async fn run_wake(self: &Arc<Self>, wake: Arc<Wake>) {
+    async fn run_wake(self: &Arc<Self>, wake: Arc<Wake>, epoch: u64) {
+        if !self.epoch_current(epoch) {
+            self.finish_wake(
+                &wake,
+                WakeState::Failed("Backend was disabled while starting".into()),
+                LifecycleState::Stopped,
+            );
+            return;
+        }
         // Already running? (e.g. started manually in Crafty UI)
         if self.probe_once().await.is_some() {
             self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
@@ -385,6 +430,14 @@ impl BackendHandle {
         }
         let deadline = Instant::now() + Duration::from_secs(self.cfg.wake_timeout_secs);
         loop {
+            if !self.epoch_current(epoch) {
+                self.finish_wake(
+                    &wake,
+                    WakeState::Failed("Backend was disabled while starting".into()),
+                    LifecycleState::Stopped,
+                );
+                return;
+            }
             if self.probe_once().await.is_some() {
                 self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
                 return;
@@ -422,8 +475,8 @@ impl BackendHandle {
         }
     }
 
-    async fn idle_stop_if_still_idle(self: &Arc<Self>, generation: u64) {
-        if !self.cfg.auto_shutdown {
+    async fn idle_stop_if_still_idle(self: &Arc<Self>, generation: u64, epoch: u64) {
+        if !self.cfg.auto_shutdown || !self.epoch_current(epoch) {
             return;
         }
         {
@@ -466,11 +519,12 @@ impl BackendHandle {
             }
             return;
         }
-        // Atomic claim: re-check generation/active and transition to
+        // Atomic claim: re-check generation/active/epoch and transition to
         // Stopping in the same critical section (no TOCTOU between check and act).
         {
             let mut g = self.inner.lock().unwrap();
-            if g.active_connections > 0 || g.generation != generation {
+            if g.active_connections > 0 || g.generation != generation || !self.epoch_current(epoch)
+            {
                 return;
             }
             g.lifecycle = LifecycleState::Stopping;
@@ -484,7 +538,17 @@ impl BackendHandle {
                     let g = self.inner.lock().unwrap();
                     g.active_connections > 0 || g.generation != generation
                 };
-                *self.wake_slot.lock().unwrap() = None;
+                // Clear the slot only if it does not hold a still-Pending
+                // wake (a login may have installed a fresh wake while the
+                // stop was in flight; clearing it would orphan that wake).
+                {
+                    let mut slot = self.wake_slot.lock().unwrap();
+                    if let Some(w) = &*slot {
+                        if !matches!(w.snapshot(), WakeState::Pending) {
+                            *slot = None;
+                        }
+                    }
+                }
                 if arrived_meanwhile {
                     tracing::warn!(backend = %self.cfg.id, "connection arrived during idle stop; restarting backend");
                     let _ = self.ensure_waking();
@@ -545,6 +609,8 @@ mod tests {
                 local_port: closed_port,
                 transfer_host: "127.0.0.1".into(),
                 server_dir: dir.display().to_string(),
+                loopback_bind: true,
+                bind_port: 0,
                 protocol_version: 776,
                 server_version_name: "26.2".into(),
                 max_players: 20,

@@ -1,0 +1,708 @@
+//! Dynamic backend supervisor (M5, D-016): owns the live registry, one
+//! listener runtime per listening backend, journaled properties edits on
+//! enable/disable, and startup reconciliation (crash recovery).
+//!
+//! The TOML config seeds the registry on startup (see
+//! `Registry::sync_with_config`); after that, state truth lives here and is
+//! persisted on every mutation. Disabling a backend stops its public
+//! listener and restores its properties; it does *not* stop a running
+//! Minecraft server (that remains Crafty's/ the operator's call, and the
+//! backend may keep running standalone on its loopback port).
+
+use crate::backend::BackendHandle;
+use crate::config::{validate_backend, BackendConfig, LimitsConfig};
+use crate::crafty::CraftyClient;
+use crate::listener;
+use crate::properties;
+use crate::registry::{Registry, RegistryEntry};
+use anyhow::{Context, Result};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::sync::{oneshot, watch, Semaphore};
+
+#[derive(Debug)]
+pub enum AdminError {
+    NotFound(String),
+    Conflict(String),
+    Invalid(String),
+    MethodNotAllowed(String),
+    Internal(String),
+}
+
+impl AdminError {
+    pub fn status(&self) -> u16 {
+        match self {
+            AdminError::NotFound(_) => 404,
+            AdminError::Conflict(_) => 409,
+            AdminError::Invalid(_) => 400,
+            AdminError::MethodNotAllowed(_) => 405,
+            AdminError::Internal(_) => 500,
+        }
+    }
+
+    pub fn message(&self) -> String {
+        match self {
+            AdminError::NotFound(m)
+            | AdminError::Conflict(m)
+            | AdminError::Invalid(m)
+            | AdminError::MethodNotAllowed(m)
+            | AdminError::Internal(m) => m.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for AdminError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message())
+    }
+}
+
+impl std::error::Error for AdminError {}
+
+impl From<anyhow::Error> for AdminError {
+    fn from(e: anyhow::Error) -> Self {
+        AdminError::Internal(format!("{e:#}"))
+    }
+}
+
+pub type AdminResult<T> = Result<T, AdminError>;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackendStatus {
+    pub id: String,
+    pub name: String,
+    pub crafty_server_id: String,
+    pub enabled: bool,
+    pub listening: bool,
+    pub lifecycle: String,
+    pub auto_shutdown: bool,
+    pub idle_timeout_secs: u64,
+    pub public_port: u16,
+    pub local_port: u16,
+    pub loopback_bind: bool,
+    /// Effective properties `server-port` (bind_port if set, else local_port).
+    pub bind_port: u16,
+    pub registered_via_admin: bool,
+}
+
+struct Runtime {
+    backend: Arc<BackendHandle>,
+    shutdown_tx: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<Result<()>>,
+}
+
+struct Inner {
+    registry: Registry,
+    runtimes: BTreeMap<String, Runtime>,
+}
+
+pub struct Supervisor {
+    inner: Mutex<Inner>,
+    /// Serializes every mutating operation (enable/disable/register/
+    /// unregister/reconcile/stop-all) so listener, registry, and journal
+    /// state can never interleave from concurrent admin connections.
+    mutation: tokio::sync::Mutex<()>,
+    crafty: Arc<CraftyClient>,
+    limits: LimitsConfig,
+    global: Arc<Semaphore>,
+    state_path: PathBuf,
+    state_dir: PathBuf,
+}
+
+fn save_registry(registry: &Registry, state_path: &Path) -> AdminResult<()> {
+    registry
+        .save_atomic(state_path)
+        .map_err(|e| AdminError::Internal(format!("{e:#}")))
+}
+
+fn resolve(inner: &Inner, key: &str) -> Option<String> {
+    if inner.registry.backends.contains_key(key) {
+        return Some(key.to_string());
+    }
+    inner
+        .registry
+        .backends
+        .values()
+        .find(|e| e.crafty_server_id == key)
+        .map(|e| e.id.clone())
+}
+
+impl Supervisor {
+    fn lock_inner(&self) -> MutexGuard<'_, Inner> {
+        match self.inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => {
+                tracing::error!("supervisor lock poisoned; recovering inner state");
+                poisoned.into_inner()
+            }
+        }
+    }
+
+    pub fn new(
+        registry: Registry,
+        crafty: Arc<CraftyClient>,
+        limits: LimitsConfig,
+        global: Arc<Semaphore>,
+        state_path: PathBuf,
+        state_dir: PathBuf,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(Inner {
+                registry,
+                runtimes: BTreeMap::new(),
+            }),
+            mutation: tokio::sync::Mutex::new(()),
+            crafty,
+            limits,
+            global,
+            state_path,
+            state_dir,
+        })
+    }
+
+    fn status_of(inner: &Inner, id: &str) -> Option<BackendStatus> {
+        let entry = inner.registry.backends.get(id)?;
+        let eff = entry.effective_config();
+        let runtime = inner.runtimes.get(id);
+        Some(BackendStatus {
+            id: entry.id.clone(),
+            name: eff.name.clone(),
+            crafty_server_id: entry.crafty_server_id.clone(),
+            enabled: entry.enabled,
+            listening: runtime.is_some(),
+            lifecycle: match runtime {
+                Some(rt) => rt.backend.lifecycle_label().to_string(),
+                None if !entry.enabled => "disabled".to_string(),
+                None => "stopped".to_string(),
+            },
+            auto_shutdown: entry.auto_shutdown,
+            idle_timeout_secs: entry.idle_timeout_secs,
+            public_port: entry.public_port,
+            local_port: entry.local_port,
+            loopback_bind: eff.loopback_bind,
+            bind_port: eff.effective_bind_port(),
+            registered_via_admin: entry.registered_via_admin,
+        })
+    }
+
+    /// Remove runtimes whose listener task has finished unexpectedly.
+    async fn prune_finished(self: &Arc<Self>) {
+        let finished: Vec<String> = {
+            let inner = self.lock_inner();
+            inner
+                .runtimes
+                .iter()
+                .filter(|(_, rt)| rt.task.is_finished())
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        for id in finished {
+            let rt = {
+                let mut inner = self.lock_inner();
+                inner.runtimes.remove(&id)
+            };
+            if let Some(rt) = rt {
+                match rt.task.await {
+                    Ok(Ok(())) => {
+                        tracing::warn!(backend = %id, "listener exited")
+                    }
+                    Ok(Err(e)) => {
+                        tracing::error!(backend = %id, error = %e, "listener failed")
+                    }
+                    Err(e) => {
+                        tracing::error!(backend = %id, error = %e, "listener task failed")
+                    }
+                }
+            }
+        }
+    }
+
+    async fn start_one(self: &Arc<Self>, id: &str) -> AdminResult<()> {
+        let cfg = {
+            let inner = self.lock_inner();
+            if inner.runtimes.contains_key(id) {
+                return Ok(());
+            }
+            let entry = inner
+                .registry
+                .backends
+                .get(id)
+                .ok_or_else(|| AdminError::NotFound(format!("unknown backend {id:?}")))?;
+            entry.effective_config()
+        };
+        // Admission needs server.properties (online-mode/whitelist are
+        // fail-closed when unreadable), so a backend without server_dir
+        // cannot be woken safely — refuse to listen instead of half-working.
+        if cfg.server_dir.trim().is_empty() {
+            return Err(AdminError::Invalid(format!(
+                "backend {id} has no server_dir configured; set it (host path of the Crafty server directory) before enabling"
+            )));
+        }
+        // Port conflict with a currently listening backend? The combined
+        // public+local port space must be disjoint across live runtimes.
+        {
+            let inner = self.lock_inner();
+            for (other_id, rt) in &inner.runtimes {
+                let oc = &rt.backend.cfg;
+                if other_id != id
+                    && (oc.public_port == cfg.public_port
+                        || oc.public_port == cfg.local_port
+                        || oc.local_port == cfg.public_port
+                        || oc.local_port == cfg.local_port)
+                {
+                    return Err(AdminError::Conflict(format!(
+                        "ports of backend {id} conflict with listening backend {other_id}"
+                    )));
+                }
+            }
+        }
+        // Journaled properties edit before anything listens.
+        let desired = properties::desired_values(&cfg);
+        properties::apply(&self.state_dir, &cfg, &desired)
+            .with_context(|| format!("applying server.properties for backend {id}"))
+            .map_err(AdminError::from)?;
+        let handle = BackendHandle::new(cfg, self.crafty.clone(), self.state_dir.clone());
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let task = tokio::spawn(listener::run_listener(
+            handle.clone(),
+            self.limits.clone(),
+            self.global.clone(),
+            shutdown_rx,
+            Some(ready_tx),
+        ));
+        {
+            let mut inner = self.lock_inner();
+            inner.runtimes.insert(
+                id.to_string(),
+                Runtime {
+                    backend: handle.clone(),
+                    shutdown_tx,
+                    task,
+                },
+            );
+        }
+        // Surface an immediate bind failure instead of reporting success:
+        // the listener signals readiness only after a successful bind.
+        let ready = tokio::time::timeout(Duration::from_secs(5), ready_rx).await;
+        let start_err: Option<String> = match ready {
+            Ok(Ok(Ok(()))) => None,
+            Ok(Ok(Err(e))) => Some(format!("{e:#}")),
+            Ok(Err(_)) => Some("listener exited before signalling readiness".into()),
+            Err(_) => Some("listener did not signal readiness within 5s".into()),
+        };
+        if let Some(err) = start_err {
+            let rt = {
+                let mut inner = self.lock_inner();
+                inner.runtimes.remove(id)
+            };
+            if let Some(mut rt) = rt {
+                rt.backend.bump_epoch();
+                rt.task.abort();
+                let _ = (&mut rt.task).await;
+            }
+            return Err(AdminError::Internal(format!(
+                "backend {id} failed to start listening: {err}"
+            )));
+        }
+        // Only arm the startup idle check once the listener is proven up.
+        handle.schedule_startup_idle_check();
+        Ok(())
+    }
+
+    async fn stop_runtime(self: &Arc<Self>, id: &str, restore_props: bool) -> AdminResult<()> {
+        let cfg = {
+            let inner = self.lock_inner();
+            inner
+                .registry
+                .backends
+                .get(id)
+                .map(|e| e.effective_config())
+        };
+        let rt = {
+            let mut inner = self.lock_inner();
+            inner.runtimes.remove(id)
+        };
+        if let Some(mut rt) = rt {
+            // Invalidate detached idle/wake work from this runtime first.
+            rt.backend.bump_epoch();
+            let _ = rt.shutdown_tx.send(true);
+            match tokio::time::timeout(Duration::from_secs(3), &mut rt.task).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(e))) => {
+                    tracing::warn!(backend = %id, error = %e, "listener error while stopping")
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!(backend = %id, error = %e, "listener task error while stopping")
+                }
+                Err(_) => {
+                    tracing::warn!(backend = %id, "listener did not stop in 3s; aborting");
+                    rt.task.abort();
+                }
+            }
+        }
+        if restore_props {
+            if let Some(cfg) = &cfg {
+                // Propagate: a failed restore leaves desired values installed
+                // and the journal in place (startup reconciliation retries);
+                // reporting success here would hide that divergence.
+                let restored =
+                    properties::restore(&self.state_dir, cfg).map_err(AdminError::from)?;
+                if restored {
+                    tracing::info!(backend = %id, "server.properties restored from journal");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Startup reconciliation: restore properties for disabled backends that
+    /// still have a journal (crash mid-disable), then start every enabled
+    /// backend (re-applying its journal idempotently).
+    pub async fn reconcile_startup(self: &Arc<Self>) {
+        let _guard = self.mutation.lock().await;
+        self.reconcile_startup_inner().await;
+    }
+
+    async fn reconcile_startup_inner(self: &Arc<Self>) {
+        let ids: Vec<String> = {
+            let inner = self.lock_inner();
+            inner.registry.backends.keys().cloned().collect()
+        };
+        // Orphaned journals first (backend dropped/renamed while a journal
+        // was live): restore their originals before any enabled backend
+        // re-applies desired values, so a renamed id cannot capture the
+        // already-desired values as its "originals".
+        let known: HashSet<String> = ids.iter().cloned().collect();
+        let orphans = properties::restore_orphans(&self.state_dir, &known);
+        if !orphans.is_empty() {
+            tracing::info!(orphans = ?orphans, "startup reconciliation restored orphaned journals");
+        }
+        for id in &ids {
+            let (enabled, cfg) = {
+                let inner = self.lock_inner();
+                match inner.registry.backends.get(id) {
+                    Some(e) => (e.enabled, e.effective_config()),
+                    None => continue,
+                }
+            };
+            if !enabled && properties::journal_exists(&self.state_dir, id) {
+                match properties::restore(&self.state_dir, &cfg) {
+                    Ok(_) => tracing::info!(
+                        backend = %id,
+                        "startup reconciliation restored server.properties (backend disabled)"
+                    ),
+                    Err(e) => tracing::error!(
+                        backend = %id, error = %e,
+                        "startup reconciliation failed to restore server.properties"
+                    ),
+                }
+            }
+        }
+        for id in &ids {
+            let enabled = {
+                let inner = self.lock_inner();
+                inner
+                    .registry
+                    .backends
+                    .get(id)
+                    .map(|e| e.enabled)
+                    .unwrap_or(false)
+            };
+            if enabled {
+                if let Err(e) = self.start_one(id).await {
+                    tracing::error!(
+                        backend = %id, error = %e,
+                        "enabled backend failed to start at startup (left enabled in registry; fix and restart, or disable via admin API)"
+                    );
+                }
+            } else {
+                tracing::info!(backend = %id, "disabled in registry, not listening");
+            }
+        }
+    }
+
+    pub async fn list_statuses(self: &Arc<Self>) -> Vec<BackendStatus> {
+        self.prune_finished().await;
+        let inner = self.lock_inner();
+        inner
+            .registry
+            .backends
+            .keys()
+            .filter_map(|id| Self::status_of(&inner, id))
+            .collect()
+    }
+
+    pub async fn status(self: &Arc<Self>, key: &str) -> AdminResult<BackendStatus> {
+        self.prune_finished().await;
+        let inner = self.lock_inner();
+        let id = resolve(&inner, key)
+            .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))?;
+        Self::status_of(&inner, &id)
+            .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))
+    }
+
+    pub async fn set_enabled(
+        self: &Arc<Self>,
+        key: &str,
+        enabled: bool,
+        auto_shutdown: Option<bool>,
+        idle_timeout_secs: Option<u64>,
+    ) -> AdminResult<BackendStatus> {
+        let _guard = self.mutation.lock().await;
+        self.set_enabled_inner(key, enabled, auto_shutdown, idle_timeout_secs)
+            .await
+    }
+
+    async fn set_enabled_inner(
+        self: &Arc<Self>,
+        key: &str,
+        enabled: bool,
+        auto_shutdown: Option<bool>,
+        idle_timeout_secs: Option<u64>,
+    ) -> AdminResult<BackendStatus> {
+        if let Some(idle) = idle_timeout_secs {
+            if idle > 86400 {
+                return Err(AdminError::Invalid(
+                    "idle_timeout_secs must be <= 86400".into(),
+                ));
+            }
+        }
+        self.prune_finished().await;
+        // Save-before-commit: build the prospective registry, persist it,
+        // and only then swap it in. A failed save leaves memory unchanged.
+        let (id, settings_changed, was_listening) = {
+            let mut inner = self.lock_inner();
+            let id = resolve(&inner, key)
+                .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))?;
+            let (old_auto, old_idle) = {
+                let e = inner.registry.backends.get(&id).unwrap();
+                (e.auto_shutdown, e.idle_timeout_secs)
+            };
+            let new_auto = auto_shutdown.unwrap_or(old_auto);
+            let new_idle = idle_timeout_secs.unwrap_or(old_idle);
+            let mut reg_clone = inner.registry.clone();
+            {
+                let entry = reg_clone.backends.get_mut(&id).unwrap();
+                entry.auto_shutdown = new_auto;
+                entry.idle_timeout_secs = new_idle;
+                entry.enabled = enabled;
+            }
+            save_registry(&reg_clone, &self.state_path)?;
+            let changed = new_auto != old_auto || new_idle != old_idle;
+            let was_listening = inner.runtimes.contains_key(&id);
+            inner.registry = reg_clone;
+            (id, changed, was_listening)
+        };
+        if enabled {
+            // Live auto/idle changes only take effect on a fresh handle:
+            // restart this backend's listener so it picks up the new values.
+            if was_listening && settings_changed {
+                self.stop_runtime(&id, false).await?;
+            }
+            if let Err(e) = self.start_one(&id).await {
+                // Roll back: restore properties first (best effort), then
+                // persist disabled (best effort) — never mask the start error.
+                let cfg = {
+                    let inner = self.lock_inner();
+                    inner
+                        .registry
+                        .backends
+                        .get(&id)
+                        .map(|e| e.effective_config())
+                };
+                if let Some(cfg) = &cfg {
+                    if let Err(re) = properties::restore(&self.state_dir, cfg) {
+                        tracing::error!(backend = %id, error = %re, "rollback properties restore failed");
+                    }
+                }
+                {
+                    let mut inner = self.lock_inner();
+                    let mut reg_clone = inner.registry.clone();
+                    if let Some(entry) = reg_clone.backends.get_mut(&id) {
+                        entry.enabled = false;
+                    }
+                    match save_registry(&reg_clone, &self.state_path) {
+                        Ok(()) => inner.registry = reg_clone,
+                        Err(se) => tracing::error!(
+                            backend = %id, error = %se,
+                            "rollback persist failed; registry still shows enabled (consistent with disk)"
+                        ),
+                    }
+                }
+                return Err(e);
+            }
+        } else {
+            self.stop_runtime(&id, true).await?;
+        }
+        self.status(&id).await
+    }
+
+    pub async fn register(
+        self: &Arc<Self>,
+        cfg: BackendConfig,
+        enabled: bool,
+    ) -> AdminResult<BackendStatus> {
+        let _guard = self.mutation.lock().await;
+        self.register_inner(cfg, enabled).await
+    }
+
+    async fn register_inner(
+        self: &Arc<Self>,
+        cfg: BackendConfig,
+        enabled: bool,
+    ) -> AdminResult<BackendStatus> {
+        validate_backend(&cfg).map_err(|e| AdminError::Invalid(format!("{e:#}")))?;
+        {
+            let mut inner = self.lock_inner();
+            for e in inner.registry.backends.values() {
+                if e.id == cfg.id {
+                    return Err(AdminError::Conflict(format!(
+                        "backend id {:?} already registered",
+                        cfg.id
+                    )));
+                }
+                if e.crafty_server_id == cfg.crafty_server_id {
+                    return Err(AdminError::Conflict(format!(
+                        "crafty_server_id {} already registered as backend {:?}",
+                        cfg.crafty_server_id, e.id
+                    )));
+                }
+                if e.public_port == cfg.public_port {
+                    return Err(AdminError::Conflict(format!(
+                        "public_port {} already used by backend {:?}",
+                        cfg.public_port, e.id
+                    )));
+                }
+                if e.local_port == cfg.local_port {
+                    return Err(AdminError::Conflict(format!(
+                        "local_port {} already used by backend {:?}",
+                        cfg.local_port, e.id
+                    )));
+                }
+                if cfg.public_port == e.local_port || cfg.local_port == e.public_port {
+                    return Err(AdminError::Conflict(format!(
+                        "ports of backend {:?} cross-conflict with backend {:?}",
+                        cfg.id, e.id
+                    )));
+                }
+                if e.id == cfg.crafty_server_id || e.crafty_server_id == cfg.id {
+                    return Err(AdminError::Conflict(format!(
+                        "backend id/crafty_server_id collision with backend {:?}",
+                        e.id
+                    )));
+                }
+                let new_dir = cfg.server_dir.trim().trim_end_matches('/');
+                let old_dir = e
+                    .effective_config()
+                    .server_dir
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                if !new_dir.is_empty() && new_dir == old_dir {
+                    return Err(AdminError::Conflict(format!(
+                        "server_dir {new_dir:?} already used by backend {:?}",
+                        e.id
+                    )));
+                }
+            }
+            let entry = RegistryEntry {
+                id: cfg.id.clone(),
+                enabled: false,
+                crafty_server_id: cfg.crafty_server_id.clone(),
+                public_port: cfg.public_port,
+                local_port: cfg.local_port,
+                auto_shutdown: cfg.auto_shutdown,
+                idle_timeout_secs: cfg.idle_timeout_secs,
+                registered_via_admin: true,
+                config: Some(cfg.clone()),
+            };
+            let mut reg_clone = inner.registry.clone();
+            reg_clone.backends.insert(cfg.id.clone(), entry);
+            save_registry(&reg_clone, &self.state_path)?;
+            inner.registry = reg_clone;
+        }
+        if enabled {
+            if let Err(e) = self.set_enabled_inner(&cfg.id, true, None, None).await {
+                // Atomic register semantics: a failed enable removes the
+                // just-created registration so the caller can simply retry.
+                {
+                    let mut inner = self.lock_inner();
+                    let mut reg_clone = inner.registry.clone();
+                    reg_clone.backends.remove(&cfg.id);
+                    match save_registry(&reg_clone, &self.state_path) {
+                        Ok(()) => {
+                            inner.registry = reg_clone;
+                        }
+                        Err(se) => {
+                            tracing::error!(
+                                backend = %cfg.id, error = %se,
+                                "failed to roll back registration after enable failure; entry remains registered-but-disabled"
+                            );
+                        }
+                    }
+                }
+                return Err(e);
+            }
+        }
+        self.status(&cfg.id).await
+    }
+
+    pub async fn unregister(self: &Arc<Self>, key: &str) -> AdminResult<BackendStatus> {
+        let _guard = self.mutation.lock().await;
+        self.unregister_inner(key).await
+    }
+
+    async fn unregister_inner(self: &Arc<Self>, key: &str) -> AdminResult<BackendStatus> {
+        self.prune_finished().await;
+        let id = {
+            let inner = self.lock_inner();
+            resolve(&inner, key)
+                .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))?
+        };
+        // TOML-managed backends are removed by editing the TOML (startup
+        // sync would resurrect them otherwise); refuse loudly here.
+        {
+            let inner = self.lock_inner();
+            let entry = inner.registry.backends.get(&id).unwrap();
+            if !entry.registered_via_admin {
+                return Err(AdminError::Conflict(format!(
+                    "backend {id} is TOML-managed and cannot be unregistered; \
+                     remove it from the TOML config or disable it instead"
+                )));
+            }
+        }
+        let mut status_before = self.status(&id).await?;
+        self.stop_runtime(&id, true).await?;
+        {
+            let mut inner = self.lock_inner();
+            let mut reg_clone = inner.registry.clone();
+            reg_clone.backends.remove(&id);
+            save_registry(&reg_clone, &self.state_path)?;
+            inner.registry = reg_clone;
+        }
+        tracing::info!(backend = %id, "backend unregistered");
+        status_before.listening = false;
+        status_before.enabled = false;
+        status_before.lifecycle = "unregistered".to_string();
+        Ok(status_before)
+    }
+
+    /// Graceful process shutdown: stop listeners, keep properties as-is
+    /// (enabled backends stay enabled + journaled across restarts).
+    pub async fn stop_all(self: &Arc<Self>) {
+        let _guard = self.mutation.lock().await;
+        let ids: Vec<String> = {
+            let inner = self.lock_inner();
+            inner.runtimes.keys().cloned().collect()
+        };
+        for id in &ids {
+            if let Err(e) = self.stop_runtime(id, false).await {
+                tracing::error!(backend = %id, error = %e, "error stopping runtime during shutdown");
+            }
+        }
+    }
+}

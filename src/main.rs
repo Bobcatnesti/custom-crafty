@@ -1,17 +1,20 @@
+mod admin;
 mod admission;
 mod auth;
 mod backend;
 mod config;
 mod crafty;
 mod listener;
+mod properties;
 mod proto;
 mod registry;
 mod status;
+mod supervisor;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::Semaphore;
 
 fn config_path() -> Result<PathBuf> {
     let mut iter = std::env::args().skip(1).peekable();
@@ -89,11 +92,22 @@ async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
     let state_path = PathBuf::from(&cfg.state_file);
     let mut reg = registry::Registry::load(&state_path)
         .with_context(|| format!("loading registry {}", state_path.display()))?;
-    if reg.sync_with_config(&cfg) {
+    let registry_changed = reg.sync_with_config(&cfg);
+    if registry_changed {
         tracing::info!(path = %state_path.display(), "registry reconciled with config");
     }
-    reg.save_atomic(&state_path)
-        .with_context(|| format!("persisting registry {}", state_path.display()))?;
+    // Validate the merged TOML+registry set as a whole (cross-backend
+    // uniqueness) before anything starts listening.
+    let merged: Vec<_> = reg
+        .backends
+        .values()
+        .map(|e| e.effective_config())
+        .collect();
+    config::validate_backend_set(&merged).context("validating reconciled registry")?;
+    if registry_changed || !state_path.exists() {
+        reg.save_atomic(&state_path)
+            .with_context(|| format!("persisting registry {}", state_path.display()))?;
+    }
 
     let crafty = Arc::new(
         crafty::CraftyClient::new(&cfg.crafty)
@@ -112,61 +126,62 @@ async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
         "frontdoor starting (status/login handling for MC 26.2; see docs/MILESTONES.md)"
     );
 
-    let (tx, rx) = watch::channel(false);
     let global = Arc::new(Semaphore::new(cfg.limits.max_total_connections));
-    let mut tasks = tokio::task::JoinSet::new();
-    for backend in &cfg.backends {
-        let entry = reg
-            .backends
-            .get(&backend.id)
-            .ok_or_else(|| anyhow::anyhow!("registry missing backend {} after sync", backend.id))?;
-        if !entry.enabled {
-            tracing::info!(backend = %backend.id, "disabled in registry, not listening");
-            continue;
-        }
-        let mut b = backend.clone();
-        // Registry is the reconciled source for ports.
-        b.public_port = entry.public_port;
-        b.local_port = entry.local_port;
-        let handle = backend::BackendHandle::new(b, crafty.clone(), state_dir.clone());
-        handle.schedule_startup_idle_check();
-        let shutdown_rx = rx.clone();
-        tasks.spawn(listener::run_listener(
-            handle,
-            cfg.limits.clone(),
-            global.clone(),
-            shutdown_rx,
-        ));
-    }
+    let sup = supervisor::Supervisor::new(
+        reg,
+        crafty,
+        cfg.limits.clone(),
+        global,
+        state_path.clone(),
+        state_dir,
+    );
+    // Startup reconciliation (M5): restore journals for disabled backends,
+    // then start every enabled backend (journal re-applied idempotently).
+    sup.reconcile_startup().await;
 
-    tokio::select! {
-        _sig = shutdown_signal() => {
-            tracing::info!("shutdown signal received");
-        }
-        joined = tasks.join_next() => {
-            match joined {
-                Some(Ok(Ok(()))) => tracing::warn!("a listener exited unexpectedly (all listeners use the same path)"),
-                Some(Ok(Err(e))) => {
-                    let _ = tx.send(true);
-                    return Err(e).context("listener failed");
+    if let Some(bind) = &cfg.admin.bind {
+        let ip: std::net::IpAddr = bind
+            .trim()
+            .parse()
+            .with_context(|| format!("admin.bind {bind:?} is not a valid IP address"))?;
+        let token = match &cfg.admin.token_file {
+            Some(path) => {
+                let text = std::fs::read_to_string(path)
+                    .with_context(|| format!("reading admin token file {path}"))?;
+                let text = text.trim().to_string();
+                if text.len() < 8 {
+                    anyhow::bail!(
+                        "admin token file {path} is too short (minimum 8 characters after trim)"
+                    );
                 }
-                Some(Err(e)) => {
-                    let _ = tx.send(true);
-                    return Err(e).context("listener task panicked");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let mode = std::fs::metadata(path)
+                        .with_context(|| format!("stating admin token file {path}"))?
+                        .mode();
+                    if mode & 0o077 != 0 {
+                        anyhow::bail!(
+                            "admin token file {path} must not be group/world accessible (chmod 600)"
+                        );
+                    }
                 }
-                None => {}
+                Some(text)
             }
-        }
+            None => None,
+        };
+        let sup_admin = sup.clone();
+        let port = cfg.admin.port;
+        tokio::spawn(async move {
+            if let Err(e) = admin::run_admin(sup_admin, ip, port, token).await {
+                tracing::error!(error = %e, "admin API failed (listeners keep running)");
+            }
+        });
     }
 
-    let _ = tx.send(true);
-    while let Some(joined) = tasks.join_next().await {
-        match joined {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::warn!(error = %e, "listener error during shutdown"),
-            Err(e) => tracing::warn!(error = %e, "listener task error during shutdown"),
-        }
-    }
+    shutdown_signal().await;
+    tracing::info!("shutdown signal received");
+    sup.stop_all().await;
     tracing::info!("frontdoor stopped");
     Ok(())
 }

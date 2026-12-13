@@ -9,3 +9,8 @@ default-creds.txt
 minecraft.wiki_en_all_full_2026-11/
 references/minecraft-wiki/cache/
 references/minecraft-wiki/tools/
+# Generated Front Door runtime artefacts (state, journals, caches, secrets sidecars)
+frontdoor-state.json
+*-properties-journal.json
+*-last-seen.json
+*.user-password

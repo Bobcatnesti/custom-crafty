@@ -1,7 +1,7 @@
 # Wiki Research Outline (validated 2026-12-13)
 
 Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot) via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py).
-Subagent-drafted, then spot-validated by the main agent by direct retrieval. **Research reference only** — §6 hierarchy still applies (target jar metadata/data reports → minecraft-data → real client/server tests) before any protocol fact is implemented as a claim.
+Subagent-drafted, then spot-validated by the main agent by direct retrieval. **Research reference only** — the verification hierarchy still applies: target jar metadata/data reports → minecraft-data → real client/server tests, before any protocol fact is implemented as a claim.
 
 ## Framing fact
 The Packets article documents **only the current stable protocol, 26.3 / protocol 777**. It contains no per-version packet-ID history (no "Protocol History" article in this snapshot). Per-version IDs (e.g. our initial target **26.2 = protocol 776**) must be derived from that version's jar `version.json`/data reports and `minecraft-data`, cross-checked against the wiki's 26.3 layout — never copied across versions unverified.
@@ -40,7 +40,7 @@ Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string
 - ⚠️ **JE operators can always connect when whitelist is active, even if absent from `whitelist.json`** (differs from Bedrock). ⇒ Front Door pre-wake admission must ALSO accept JE ops (`ops.json`) — added to M4. (`ignoresPlayerLimit` is Bedrock-only; JE equivalent `bypassesPlayerLimit` lives in ops.)
 - Offline mode: check is against the **offline UUID = UUIDv3/MD5 of `OfflinePlayer:<username>`** (UUID article, validated). Online-mode name-adds resolve to the real profile UUID.
 
-## Prioritized reading order (when implementation resumes)
+## Prioritized reading order
 1. Packets lead/`Definitions` + state tables → 2. FAQ login sequence + Offline mode → 3. Encryption article (Overview/Key Exchange/Symmetric/Authentication, incl. SHA-1 vectors) → 4. Packet detail sections in flow order → 5. Keep Alive/Ping/Disconnect/Transfer → 6. Server List Ping → 7. Server.properties Keys/Default/History → 8. Server `Whitelist` + UUID `Player UUID` → 9. History gating (24w03a, 1.20.5=766, 26.1=775, 26.2=776, 26.3=777 via data-values table).
 
 ## Snapshot gaps / honesty notes
@@ -48,7 +48,7 @@ Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string
 - "Development version" page says no packet changes vs 26.3 but its lead references an older snapshot than the data-values table lists (26.4) — re-check before ever targeting 26.4 snapshots.
 - Upcoming-only keys (`allowed-connection-ids`, `enable-legacy-status`, JE 26.4) must not be implemented as stable behavior.
 
-## 26.2 / protocol 776 — jar-derived IDs (implemented, 2026-12-13)
+## 26.2 / protocol 776 — jar-derived IDs (derived/documented, 2026-12-13)
 Derived from the vanilla 26.2 server jar's **own data-generation report**
 (`net.minecraft.data.Main --reports` → `reports/packets.json`, generated in the Crafty container
 from the exact GC1 server jar, SHA-1 `823e2250…`), cross-checked against field layouts parsed
@@ -59,6 +59,7 @@ login serverbound hello 0, key 1, **login_acknowledged 3**;
 configuration clientbound disconnect **2**, finish 3, keep-alive **4**, ping 5, **transfer 11** (777: 12),
 clear_dialog 17, show_dialog 18 (777: 19), code_of_conduct 19;
 configuration serverbound client_information 0, finish-configuration ack **3**, keep-alive 4, pong 5.
+Implemented subset (`src/proto.rs` constants, sent/parsed by the listener): login disconnect 0, encryption request 1, login success 2, login acknowledged 3, config disconnect 2, config keep-alive 4, transfer 11 (show_dialog 18 has a constant but no dialog is sent yet, per D-012; clear_dialog 17 / code_of_conduct 19 / config ping 5 are documented only).
 Field layouts jar-verified: LoginFinished = GameProfile + **sessionId UUID** (present in 776);
 EncryptionRequest = serverId String + publicKey/challenge prefixed bytes + shouldAuthenticate bool;
 Transfer = host String + port **VarInt**; KeepAlive = Long id.

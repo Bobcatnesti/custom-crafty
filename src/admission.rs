@@ -313,6 +313,8 @@ mod tests {
             local_port: 25566,
             transfer_host: "127.0.0.1".into(),
             server_dir: dir.display().to_string(),
+            loopback_bind: true,
+            bind_port: 0,
             protocol_version: 776,
             server_version_name: "26.2".into(),
             max_players: 20,

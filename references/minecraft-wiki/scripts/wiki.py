@@ -186,7 +186,7 @@ class KiwixServe:
     def __enter__(self):
         exe = tool_path("kiwix-serve")
         self.proc = subprocess.Popen(
-            [str(exe), "-i", "ipv4", "-p", str(self.port), self.zim],
+            [str(exe), "-i", "127.0.0.1", "-p", str(self.port), self.zim],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + 60
         while time.time() < deadline:

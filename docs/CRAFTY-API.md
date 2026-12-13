@@ -45,7 +45,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - **Roles** link users → servers with a per-server permission mask
   (`POST /roles {name, servers:[{server_id,permissions}], manager, mfa_required}`; role names are lowercased by
   Crafty). A user needs a role containing a server before any key of theirs can act on it. **LIVE**
-- **Provisioning script:** `tools/provision-frontdoor-user.py` (repo) performs role+user+key creation idempotently via the APIs below (admin-creds file or env; `--check` verifies an existing setup; tested live against both Docker and host instances 2026-12-13). Keys cannot exist account-less — every key needs an owning user, which is why a dedicated least-privilege user (not admin) is the pattern.
+- **Provisioning script:** `tools/provision-frontdoor-user.py` (repo) performs role+user+key creation idempotently via the APIs below (admin-creds file or env; `--check` verifies role coverage, user/key existence and scoped-key shape — not a live action; an existing token file is verified against the current key and must match unless `--overwrite-token`; tested live against both Docker and host instances 2026-12-13). Keys cannot exist account-less — every key needs an owning user, which is why a dedicated least-privilege user (not admin) is the pattern.
 - **API-key lifecycle:** create `PATCH /users/{id}/key/` (session auth required; admin may mint for another user —
   the fd user's own session minting once returned an auth 403, admin minting works), list `GET /users/{id}/key/`,
   retrieve bearer `GET /users/{id}/key/{key_id}/` (session required — this is how a minted key's token is read once),
@@ -103,7 +103,10 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 
 ### Front Door's own trial endpoint (OUR patch — not upstream)
 - `GET/POST /api/v2/servers/{id}/front-door/` — `CONFIG` permission, Minecraft Java/Bedrock types only;
-  currently returns `available:false` / `503 FRONTDOOR_UNAVAILABLE` until the Rust service exists. **LIVE** (isolated instance only)
+  POST body requires all of `{enabled, auto_shutdown, idle_timeout_secs}`. Currently returns
+  `available:false` (GET envelope `{status:"ok", data:{enabled, auto_shutdown, idle_timeout_secs, available, detail}}`)
+  / `503 FRONTDOOR_UNAVAILABLE` (POST) because the handler does not proxy yet — the Rust admin API exists
+  since M5; handler proxy wiring is M7. **LIVE** (isolated instance only)
 
 ### Supporting / optional
 - `GET /api/v2/servers/{id}/logs/` + `…/logs/files/` — server console logs; require `LOGS` permission
@@ -127,16 +130,16 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 | A6 | `customize`: GET/PATCH; `tasks`: POST only; task: PATCH/DELETE | Source also has DELETE customize, GET tasks, GET task |
 | A7 | Action enum as listed | Source also special-cases `eula` (undocumented); unknown actions go to the console |
 
-## Front Door client contract (for M1/M6 implementation)
-- Base URL + bearer token from env/protected file (never logged; token file `0600` outside the repo).
+## Front Door client contract (implemented M1/M3; M6 hardening pending)
+- Base URL + bearer token from TOML `[crafty] base_url` + `token_file` (never logged; token file `0600` outside the repo; the Rust client has no env-var config support).
   **Minting runbook:** admin session → create role (server mask `10000000…` COMMANDS-only, or as needed) →
   create dedicated user → admin-session `PATCH …/key/` → retrieve bearer once → store `0600` → delete any admin-owned test keys.
 - Treat every action `200` as *queued*: probe the backend's own Minecraft status endpoint on
   `127.0.0.1:<local port>` (2 s cadence, per-backend wake timeout) — only that probe proves readiness
   (G-C1 measured Crafty stats lagging the process; `GET /servers/status/` is diagnostics only and is
   not in the wake path). Stop likewise: probe until the port stops answering.
-- Idempotency observed: start-while-running → 200, no duplicate. Retry policy: bounded, per-backend timeout;
-  a persistent 403 means misprovisioning (role/key masks) — surface it, don't hammer.
+- Idempotency observed: start-while-running → 200, no duplicate. Retry policy (M6-pending): bounded, per-backend timeout;
+  a persistent 403 means misprovisioning (role/key masks) — surface it, don't hammer. (Current client: one start attempt, then readiness polling to the wake timeout; failures surface in logs.)
 - Enrollment of an additional backend = add it to the fd user's role (`PATCH /roles/{id}`) — no new key needed.
 
 ## Appendix — complete upstream route catalogue (v4.11.1)

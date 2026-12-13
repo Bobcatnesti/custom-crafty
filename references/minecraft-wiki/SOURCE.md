@@ -30,5 +30,5 @@ Verified via ZIM header parse + Kiwix catalog entry (`wiki.py meta --verify`, 20
 - Wrapper: [scripts/wiki.py](scripts/wiki.py) (Python stdlib only; Python 3.12.5 on this machine)
 
 ## Usage notes
-- The wiki is a **research reference, not protocol proof** (task §6): protocol facts must be cross-checked against the target version's jar `version.json`/data reports, PrismarineJS `minecraft-data` secondarily, and real client/server tests. Never copy packet IDs across versions unverified.
+- The wiki is a **research reference, not protocol proof** (verification hierarchy): protocol facts must be cross-checked against the target version's jar `version.json`/data reports, PrismarineJS `minecraft-data` secondarily, and real client/server tests. Never copy packet IDs across versions unverified.
 - Re-verify identity after any archive replacement: `python references/minecraft-wiki/scripts/wiki.py meta --verify` (recomputes SHA-256 only when size/mtime changed; see README caching).

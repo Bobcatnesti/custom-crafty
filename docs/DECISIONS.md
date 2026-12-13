@@ -86,6 +86,13 @@ Format per task §18: ID, date, problem, options, selected option, reason, trade
 - **Selected:** This repository's original code/docs are **MIT** (`LICENSE`). The `crafty-patch/` patch (a modification of GPL-3.0 Crafty code) is **GPL-3.0** — distributing a patched Crafty obliges GPL compliance for that combined work (license text + source + marked changes, from upstream's LICENSE). The Rust Front Door is a separate clean-room process that only interoperates with Crafty over its HTTP API (no Crafty code copied/linked), so it remains an independent MIT work; distributing both together is a mere aggregate of independent works. Private/unpublished use triggers no obligations either way. Not legal advice.
 - **Revisit if:** the Front Door ever needs to embed/link Crafty code (it must not without re-deciding), or Counsel/review advises otherwise.
 
+## D-015 — Concurrency: async tasks first, extra threads only as measured worst-case
+- **Date:** 2026-12-13 (user direction)
+- **Selected:** One multi-threaded Tokio runtime (workers = CPUs by default). Concurrency is handled with lightweight async tasks (per-backend listeners/wakes, per-connection handlers, reader tasks) plus the blocking pool only for RSA decrypt. A `runtime.worker_threads` config (0 = auto) exists purely as a worst-case escape hatch to raise **only if measured saturation under full concurrency demands it** — threads are not added speculatively.
+- **Reason:** Async tasks scale to the waiting-queue limits (global 1000 / per-backend 50) at far lower memory than OS threads; CPU-bound spots are few and identified (RSA once per process now, decrypt per online login). Worst case (full queues + many simultaneous wakes) is buffered by single-flight wake and status-probe single-flight per backend.
+- **Tradeoffs:** Status probes serialize per backend by design (single-flight); a hung backend listener can delay other probes for that backend up to the probe timeout (bounded 1s+5s, negative-cached 2s).
+- **Revisit if:** load testing (M9) shows CPU saturation or blocking-pool starvation — then raise `worker_threads`/blocking limits based on measurements, recorded here.
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

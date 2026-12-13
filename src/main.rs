@@ -57,8 +57,7 @@ async fn shutdown_signal() {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -70,6 +69,23 @@ async fn main() -> Result<()> {
     let cfg = config::FrontDoorConfig::load(&cfg_path)
         .with_context(|| format!("loading config {}", cfg_path.display()))?;
 
+    // Multi-threaded Tokio runtime by default (one worker per CPU). The
+    // worker_threads option is a worst-case escape hatch only: raise it only
+    // if measured saturation under full concurrency demands more threads.
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all();
+    if cfg.runtime.worker_threads > 0 {
+        builder.worker_threads(cfg.runtime.worker_threads);
+        tracing::info!(
+            worker_threads = cfg.runtime.worker_threads,
+            "tokio worker threads overridden by config"
+        );
+    }
+    let runtime = builder.build().context("building tokio runtime")?;
+    runtime.block_on(run(cfg))
+}
+
+async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
     let state_path = PathBuf::from(&cfg.state_file);
     let mut reg = registry::Registry::load(&state_path)
         .with_context(|| format!("loading registry {}", state_path.display()))?;

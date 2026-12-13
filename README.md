@@ -75,6 +75,9 @@ flowchart LR
    (e.g. `frontdoor`) in that role, and an API key for that user with `full_access: false`.
    (Why not just use your admin account? A scoped key on a superuser silently sees *zero*
    servers — verified live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).)
+   Or let the included provisioner do all of it idempotently:
+   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --token-out <token-file>`
+   (add `--insecure` only for the self-signed dev cert; `--check` verifies an existing setup).
 3. **Install the Front Door binary next to Crafty** — same host or same LAN, Linux binary or
    Docker image (both planned delivery forms). Give it: Crafty base URL (localhost/LAN only —
    the Crafty API must **not** be exposed to the public internet for this), the key from a

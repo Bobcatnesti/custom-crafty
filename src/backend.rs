@@ -514,7 +514,13 @@ mod tests {
     use std::sync::Arc;
 
     fn handle(wake_timeout_secs: u64) -> Arc<BackendHandle> {
-        let dir = std::env::temp_dir().join(format!("fd-backend-test-{}", std::process::id()));
+        // Unique dir per call: tests run in parallel and share a process, so a
+        // pid-only dir lets one test's token write race another's read (empty
+        // token -> CraftyClient::new fails intermittently).
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("fd-backend-test-{}-{}", std::process::id(), n));
         std::fs::create_dir_all(&dir).unwrap();
         let token = dir.join("token");
         std::fs::write(&token, "tok").unwrap();

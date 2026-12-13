@@ -57,7 +57,9 @@ by design of its handler — server permissions come from role masks, not that e
    (image digest, ports, caps), and this file if procedures changed. Commit per milestone.
 
 ## 3. Rebuilding the automation identity (when auth breaks)
-Works on v4.11.1; re-verify after updates. In order (admin **session** for steps 1–2 and 4;
+Shortcut: `tools/provision-frontdoor-user.py` in this repo does steps 1–5 idempotently
+(`--check` to verify). Manual sequence below works on v4.11.1; re-verify after updates.
+In order (admin **session** for steps 1–2 and 4;
 the fd user then owns its key):
 1. `POST /api/v2/roles/` `{name, servers:[{server_id, permissions:"10000000"}], manager:null, mfa_required:false}`
    (mask bit 0 = `COMMANDS`; add bits per EnumPermissionsServer order in [CRAFTY-API.md](CRAFTY-API.md)).

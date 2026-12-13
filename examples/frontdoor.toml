@@ -7,6 +7,11 @@
 # Persisted registry state (reconciled with this file on startup).
 state_file = "frontdoor-state.json"
 
+[runtime]
+# Tokio worker threads. 0 = auto (one per CPU). Raise only if measured
+# saturation under full concurrency demands more (worst-case escape hatch).
+worker_threads = 0
+
 [crafty]
 # LAN/loopback only in production deployments: the Crafty API must not be
 # exposed to the public internet for this integration.

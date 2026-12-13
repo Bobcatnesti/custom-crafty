@@ -110,9 +110,20 @@ fn default_idle_timeout_secs() -> u64 {
     300
 }
 
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeConfig {
+    /// Tokio worker threads. 0 = auto (num CPUs, the default). Raise only if
+    /// measured CPU saturation under full concurrency demands it (worst-case knob).
+    #[serde(default)]
+    pub worker_threads: usize,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrontDoorConfig {
+    #[serde(default)]
+    pub runtime: RuntimeConfig,
     pub crafty: CraftyConfig,
     #[serde(default)]
     pub limits: LimitsConfig,
@@ -210,6 +221,9 @@ impl FrontDoorConfig {
         }
         if self.crafty.token_file.trim().is_empty() {
             bail!("crafty.token_file must not be empty");
+        }
+        if self.runtime.worker_threads > 1024 {
+            bail!("runtime.worker_threads must be <= 1024 (0 = auto)");
         }
         if self.limits.max_total_connections == 0 {
             bail!("limits.max_total_connections must be > 0");

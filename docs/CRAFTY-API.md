@@ -45,6 +45,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - **Roles** link users → servers with a per-server permission mask
   (`POST /roles {name, servers:[{server_id,permissions}], manager, mfa_required}`; role names are lowercased by
   Crafty). A user needs a role containing a server before any key of theirs can act on it. **LIVE**
+- **Provisioning script:** `tools/provision-frontdoor-user.py` (repo) performs role+user+key creation idempotently via the APIs below (admin-creds file or env; `--check` verifies an existing setup; tested live against both Docker and host instances 2026-12-13). Keys cannot exist account-less — every key needs an owning user, which is why a dedicated least-privilege user (not admin) is the pattern.
 - **API-key lifecycle:** create `PATCH /users/{id}/key/` (session auth required; admin may mint for another user —
   the fd user's own session minting once returned an auth 403, admin minting works), list `GET /users/{id}/key/`,
   retrieve bearer `GET /users/{id}/key/{key_id}/` (session required — this is how a minted key's token is read once),

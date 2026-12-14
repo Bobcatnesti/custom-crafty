@@ -40,12 +40,17 @@ READ FIRST, EVERY SESSION:
 3. docs/STATUS.md (or README section) — what is verified today. Trust it.
 
 HARDWARE RULES:
-- You may run on a small machine (about <RAM/VRAM>). Editing code is cheap.
-- Heavy work (builds, tests, servers) runs on <TEST_MACHINE_OR_CI>,
-  addressed as <SSH_ALIAS_OR_CI_COMMAND>. Never run heavy work and your
-  own inference at the same time on the same machine.
-- If no separate machine exists: edit first, then the human stops you,
-  runs the tests, and restarts you with the output. Sequence, never overlap.
+- Default assumption: only ONE computer exists (the maintainer's own,
+  about <RAM/VRAM>). That is fully supported — no server required.
+- Editing code is cheap anywhere. Unit tests are usually light: same
+  computer is fine. Install toolchains user-local (no admin), e.g. rustup.
+- Heavy work (builds, tests, servers) runs on <TEST_MACHINE_OR_CI>
+  addressed as <SSH_ALIAS_OR_CI_COMMAND> — OR on this same computer,
+  sequenced: human pauses you, runs the heavy job, restarts you with
+  the output. Never run heavy work and your own inference at the same
+  time on the same machine; overlap causes contention and flaky results.
+- A second machine/CI is an optimisation, never a requirement. Write
+  every recipe so it works with zero extra machines first.
 
 HARD RULES (never break):
 1. Never guess values that a tool can measure (IDs, versions, paths,
@@ -108,6 +113,9 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 1. Copy the master prompt above into your model's system prompt or first
    message. Fill every `<PLACEHOLDER>`. If a placeholder has no answer,
    write `none` explicitly — silence is what small models fill with guesses.
+   Decide single-machine vs two-machine up front: **single-machine
+   (sequenced) is the default supported path**; a second machine or CI
+   is an optional optimisation, never a prerequisite.
 2. Create `AGENTS.md` from the template. Fill the file map by actually
    listing the directory (`ls`), one line per file that matters.
 3. Write `docs/MAINTENANCE-GUIDE.md` with 3–5 recipes maximum:
@@ -129,7 +137,7 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 | Placeholder | This project |
 |---|---|
 | PROJECT_NAME | Front Door (Rust/Tokio Minecraft front door for Crafty 4) |
-| TEST_MACHINE | Wyse mini-PC via `ssh wyse-muse`; laptop has no cargo/Docker |
+| TEST_MACHINE | This computer, sequenced (pause model → test → resume); optional second box: Wyse mini-PC via `ssh wyse-muse` |
 | Never guess | Packet IDs per protocol (jar report → minecraft-data → wiki) |
 | PASS tokens | `test result: ok`, `MATRIX_PASS`, `VERSION_CYCLE_PASS` |
 | Forbidden | Production changes; sudo/apt; parallel MC servers (3.3 GiB RAM) |

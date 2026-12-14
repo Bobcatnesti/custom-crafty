@@ -11,15 +11,20 @@ adapted to *any* project/infrastructure, see
 
 ## Ground rules (read first)
 
-- This project is a Rust program. The Windows laptop has **no Rust and no
-  Docker** — never try to build there. Build and test on the Wyse computer:
-  `ssh wyse-muse`.
-- **Never run a Minecraft server on the same machine as the model** at the
-  same time (6 GB VRAM total). Live tests always run on the Wyse.
-- **One Minecraft server at a time** on the Wyse. The test scripts already
-  do this. Never start two by hand.
-- **Never touch production.** Only the isolated test Crafty on the Wyse and
-  the test scripts in `tools/` + `tests/` are safe to use.
+- Assume **only this one computer exists**. That is enough — everything
+  below works on a single machine. (This project's original test box, a
+  Wyse mini-PC reachable by `ssh wyse-muse`, is optional; ignore it unless
+  you have one. The same commands run in both places.)
+- Install tools **user-local, no admin rights**: Rust via rustup (recipe 1),
+  Java via a portable JDK folder (recipe 3). Docker is **not** needed.
+- **Sequence heavy jobs on this computer:** edit → unit tests → pause the
+  model → one live Minecraft test → restart the model. Never run the model
+  and a Minecraft server at the same time (CPU/RAM contention, flaky tests).
+  GPU VRAM and system RAM are separate pools, but both jobs are heavy.
+- **One Minecraft server at a time.** The test scripts already do this.
+  Never start two by hand.
+- **Never touch production.** Only the test scripts in `tools/` + `tests/`
+  (and an isolated test Crafty, if you run one) are safe to use.
 - **Never put passwords or tokens in any file in this repo.**
 - **Never invent packet IDs.** Packet numbers change between Minecraft
   versions. Wrong numbers = broken game connections. Only use the tools below.
@@ -44,19 +49,16 @@ adapted to *any* project/infrastructure, see
 
 ## Recipe 1 — Run the unit tests (after any code change)
 
-On the Windows laptop, copy the files you changed to the Wyse. Example for
-one file (repeat per file, or copy whole folders):
+On **this computer**, in the repo root. First time only: if `cargo --version`
+fails, install Rust user-local (no admin rights, ~1 GB free disk):
+
+- Windows: download `rustup-init.exe` from <https://rustup.rs>, run it,
+  choose the default install, then open a **new** terminal.
+- Linux/macOS: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+
+Then, every time:
 
 ```
-scp src/listener.rs wyse-muse:/home/bobcat/dev/custom-crafty/src/listener.rs
-```
-
-Then run tests on the Wyse:
-
-```
-ssh wyse-muse
-export PATH="$HOME/.cargo/bin:$PATH"
-cd ~/dev/custom-crafty
 cargo test
 cargo clippy --all-targets
 ```
@@ -65,7 +67,14 @@ Good result: `test result: ok.` and clippy finishes with **no warnings**.
 If tests fail: read the first failure only, fix that one thing, re-run.
 If the same test fails 3 times, stop and ask the human.
 
-Note: `cargo: command not found` means you forgot the `export PATH=...` line.
+`cargo: command not found` = Rust not installed yet (steps above), or the
+terminal was open before installing — open a new terminal and retry.
+
+Optional second machine: if you have one (this project's original box is
+a Wyse mini-PC, `ssh wyse-muse`), you may copy changed files there with
+`scp <file> wyse-muse:/home/bobcat/dev/custom-crafty/<same-path>` and run
+the same two cargo commands there (there, first run
+`export PATH="$HOME/.cargo/bin:$PATH"`). Same result either way.
 
 ## Recipe 2 — Add an exact profile row for a new Minecraft version
 
@@ -82,14 +91,16 @@ Pick the Java version for this Minecraft version (era table):
 | 1.17 – 1.20.4 | 764–765, 755–756, 757–763 | `jdk17` |
 | 1.16.5 and older | 754 and below | `jdk8` |
 
-Command (example: 1.20.6, protocol 766, Java 21) — run on the Wyse from
-the repo folder. The `--source md` form needs no jar; `--source jar`
-uses the version's own data report (best evidence, needs the Java above):
+Command (example: 1.20.6, protocol 766, Java 21) — run on **this computer**
+from the repo folder (needs internet once, for the data/jar download).
+The `--source md` form needs no Java; `--source jar` uses the version's
+own data report (best evidence, needs the Java from the table — any
+local JDK folder works, e.g. a Temurin zip unpacked under `~/jdks/`):
 
 ```
-cd ~/dev/custom-crafty
+cd <repo-folder>
 python3 tools/extract_profile.py 1.20.6 --protocol 766 --source md \
-  --workdir ~/dev/mc-matrix/md-1.20.6 --append-to profiles.json
+  --workdir ~/mc-matrix/md-1.20.6 --append-to profiles.json
 ```
 
 - Change `1.20.6` to the version name, `766` to its protocol number,
@@ -103,13 +114,21 @@ python3 tools/extract_profile.py 1.20.6 --protocol 766 --source md \
 
 ## Recipe 3 — Live-test one version (the real proof)
 
-On the Wyse (example: 1.20.6 / protocol 766 / Java 21):
+On **this computer** (pause the model and close heavy apps first; or on a
+second machine if you have one — same commands). You need a Java binary
+of the era from the table above: check `java -version`, or unpack a
+portable Temurin JDK zip into a folder like `~/jdks/jdk21/` (no admin
+rights needed; delete the folder to uninstall). Example (1.20.6 / 766 /
+Java 21), from the repo folder — adjust the `--java` path to yours:
 
 ```
-cd ~/dev/custom-crafty
 python3 tools/matrix_run.py --version 1.20.6 --protocol 766 \
-  --java ~/dev/mc-matrix/jdks/jdk21/bin/java
+  --java ~/jdks/jdk21/bin/java
 ```
+
+No Docker and no Crafty install are needed for this test: the script
+includes a tiny stub that only starts/stops the real server jar.
+(Windows note: use the `java.exe` path under your JDK folder instead.)
 
 What happens: the script downloads the real server jar (cached + SHA-1
 checked), starts it via a fake Crafty stub, starts Front Door, runs the
@@ -122,8 +141,9 @@ printed before deletion; use `--keep` only to debug a failure.
   change packet numbers to make it pass unless `docs/WIKI-RESEARCH.md`
   or a jar report proves the row wrong (then recipe 2 again).
 - Ports 26057/26058/26059 must be free. If "Address already in use",
-  stop all Front Door processes first (`pkill -x frontdoor` on Wyse)
-  or pick different `--public-port/--local-port/--stub-port` values.
+  stop leftover Front Door/Java test processes first (Task Manager on
+  Windows, `pkill -x frontdoor` on Linux/macOS) or pick different
+  `--public-port/--local-port/--stub-port` values.
 
 Test many versions at once (still one server at a time; the next jar
 downloads while the current test runs):
@@ -176,8 +196,8 @@ Never change these flags without jar/minecraft-data evidence + a live test.
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| `cargo: command not found` (ssh) | PATH line skipped | Run the `export PATH=...` line from recipe 1 |
-| `Address already in use` | Old Front Door or server still running | `pkill -x frontdoor` on Wyse; check ports 26057–26059 |
+| `cargo: command not found` | Rust not installed, or terminal predates install | Install rustup (recipe 1), open a new terminal |
+| `Address already in use` | Old Front Door or server still running | Stop leftovers (Task Manager / `pkill -x frontdoor`); check ports 26057–26059 |
 | Sleeping status shows protocol `0`, name `Front Door` | Backend never pinged successfully yet | Normal before first start; run the live test once |
 | Backend "running" but status never sleeps | A previous test left it running | Stop it (Crafty panel or test cleanup), then retest |
 | `OutOfMemoryError` in server log | Java heap too small for that era | matrix_run already scales heap by era — do not lower it; stop other servers |
@@ -194,7 +214,9 @@ Never change these flags without jar/minecraft-data evidence + a live test.
   until the test passes — that hides real bugs. Get evidence first
   (jar report / minecraft-data / wiki), then change, then retest.
 - Do not run two Minecraft servers at once to "save time".
-- Do not run the model and a Minecraft server on the 6 GB machine together.
+- Do not run the model and a Minecraft server at the same time on the same
+  machine — sequence them (pause model → test → resume). Same machine is
+  fine; simultaneous is not.
 - Do not commit downloaded jars, logs, tokens, or `target/` build output.
 - Do not claim "supported" for Bedrock — it is design-only so far
   (see ARCHITECTURE.md Bedrock section). Java rows without a live PASS

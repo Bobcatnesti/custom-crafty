@@ -14,12 +14,21 @@ transfers them in, and relays the connection. If asleep, it shows a
 4. `docs/DECISIONS.md` — why things are the way they are (D-001…D-020).
 
 ## Hardware assumption
-The maintainer may be a **small local model (~4B) on a 6 GB VRAM card**.
+The maintainer may be a **small local model (~4B) on a computer with a
+6 GB VRAM card — and that one computer may be all there is.** No second
+machine is required. (This project's original test box, a Wyse mini-PC,
+is optional; treat it as one example, not a requirement.)
 - Editing code uses almost no RAM. Fine anywhere.
-- **Never run a Minecraft server and the model at the same time on that
-  6 GB machine.** Live tests run on the Wyse (`ssh wyse-muse`), not locally.
-- On the Windows laptop there is **no cargo and no Docker**. Do not try.
-  Sync files to the Wyse and build/test there (recipes in the guide).
+- Unit tests (`cargo test`) are light pure-logic tests: run them **on this
+  computer**. Missing Rust? Install it user-local with rustup (no admin
+  rights needed; exact steps in the guide). Docker is **not** needed.
+- Live Minecraft tests also work on this one computer if **sequenced**:
+  pause/stop the model, close heavy apps, run ONE test server at a time
+  (test heap is 512M–1G), then restart the model. GPU VRAM (model) and
+  system RAM (Minecraft) are separate pools, but running both heavy jobs
+  at once causes CPU/memory contention and flaky timeouts — don't.
+- Optional second machine: if one exists (e.g. this project's Wyse via
+  `ssh wyse-muse`), live tests may run there instead. Same commands.
 
 ## File map (one line each)
 - `src/main.rs` — program entry, config load, startup.
@@ -49,17 +58,21 @@ The maintainer may be a **small local model (~4B) on a 6 GB VRAM card**.
 2. **Never mark a version TESTED without a live PASS** in terminal output
    (`MATRIX_PASS` / `VERSION_CYCLE_PASS`). Rows in profiles.json with
    `"auto_generated": true` are unverified candidates.
-3. **One Minecraft server at a time** on the Wyse (3.3 GiB RAM). Sequential only.
-4. **No production changes. No sudo/apt on the Wyse.** Isolated test Crafty only.
-5. **No secrets in the repo** (tokens/passwords). They live only on the Wyse.
+3. **One Minecraft server at a time**, sequential only (test machines can
+   be small; the original Wyse has 3.3 GiB RAM, a lone laptop is similar).
+4. **No production changes. No admin/sudo installs** — user-local tools only
+   (rustup, portable JDKs). Isolated test Crafty only, if you use Crafty at all.
+5. **No secrets in the repo** (tokens/passwords). Keep them outside the repo.
 6. **Tests clean up after themselves.** New test code must delete what it
    creates (matrix runner already does; keep it that way).
 7. If a step fails in a way the guide doesn't cover: **stop, write down the
    exact error, and ask the human.** Do not improvise fixes on live systems.
 
 ## The two everyday tasks
-- **Run unit tests:** sync changed files to the Wyse, then
-  `cargo test` + `cargo clippy --all-targets` (exact commands in the guide).
+- **Run unit tests:** on this computer, `cargo test` +
+  `cargo clippy --all-targets` (install rustup first if `cargo` is missing;
+  exact commands in the guide). Live tests: sequenced on this computer,
+  or on a second machine if you have one.
 - **Add/support a Minecraft version:** mostly automatic — Front Door learns
   the protocol from the backend's status ping and auto-creates a missing
   profile row. For an exact row ahead of time, run the extractor (guide

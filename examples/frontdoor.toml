@@ -36,6 +36,18 @@ bind = "127.0.0.1"
 port = 26565
 token_file = "/path/to/frontdoor/admin-token.txt" # 0600, >=8 chars after trim
 
+# Auto-enroll on switch-on (D-018): when a user flips the Front Door switch
+# on in Crafty for a server the Front Door has never seen, it registers the
+# backend automatically using these defaults (ports allocated from the
+# bases; public base must be disjoint from any Docker publish range).
+# [enroll]
+# enabled = true
+# transfer_host = "192.168.1.10"   # address players use to reach this host
+# loopback_bind = false            # false = Docker backend (bind port allocated + journaled)
+# public_port_base = 25700
+# bind_port_base = 25600           # publish this loopback range in Docker compose
+# protocol_version = 776
+
 [[backends]]
 id = "survival"
 name = "Survival"

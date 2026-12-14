@@ -10,7 +10,7 @@
 //! backend may keep running standalone on its loopback port).
 
 use crate::backend::BackendHandle;
-use crate::config::{validate_backend, BackendConfig, LimitsConfig};
+use crate::config::{valid_uuid_like, validate_backend, BackendConfig, EnrollConfig, LimitsConfig};
 use crate::crafty::CraftyClient;
 use crate::listener;
 use crate::properties;
@@ -99,8 +99,22 @@ struct Inner {
     runtimes: BTreeMap<String, Runtime>,
 }
 
+/// Hints for auto-enrollment of a Crafty server the Front Door has never
+/// seen (from the Crafty handler when the user flips the switch on).
+#[derive(Debug, Clone)]
+pub struct AutoEnrollHints {
+    pub crafty_server_id: String,
+    pub name: String,
+    pub server_dir: String,
+    /// Port the backend currently binds (Crafty record `server_port`).
+    pub bind_port_hint: u16,
+    pub auto_shutdown: Option<bool>,
+    pub idle_timeout_secs: Option<u64>,
+}
+
 pub struct Supervisor {
     inner: Mutex<Inner>,
+    enroll: EnrollConfig,
     /// Serializes every mutating operation (enable/disable/register/
     /// unregister/reconcile/stop-all) so listener, registry, and journal
     /// state can never interleave from concurrent admin connections.
@@ -148,12 +162,14 @@ impl Supervisor {
         global: Arc<Semaphore>,
         state_path: PathBuf,
         state_dir: PathBuf,
+        enroll: EnrollConfig,
     ) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 registry,
                 runtimes: BTreeMap::new(),
             }),
+            enroll,
             mutation: tokio::sync::Mutex::new(()),
             crafty,
             limits,
@@ -649,6 +665,159 @@ impl Supervisor {
             }
         }
         self.status(&cfg.id).await
+    }
+
+    /// Auto-enroll a Crafty server the Front Door has never seen (D-018):
+    /// allocate ports from the `[enroll]` bases, build a backend config from
+    /// the hints + enroll defaults, and register (and enable, per `enabled`).
+    /// Idempotent-ish: an already-registered Crafty UUID is simply
+    /// enabled/disabled per the hints instead of erroring.
+    pub async fn auto_register(
+        self: &Arc<Self>,
+        hints: AutoEnrollHints,
+        enabled: bool,
+    ) -> AdminResult<BackendStatus> {
+        let _guard = self.mutation.lock().await;
+        self.auto_register_inner(hints, enabled).await
+    }
+
+    async fn auto_register_inner(
+        self: &Arc<Self>,
+        hints: AutoEnrollHints,
+        enabled: bool,
+    ) -> AdminResult<BackendStatus> {
+        if !self.enroll.enabled {
+            return Err(AdminError::Invalid(
+                "auto-enroll is not configured ([enroll] enabled = true required)".into(),
+            ));
+        }
+        if !valid_uuid_like(&hints.crafty_server_id) {
+            return Err(AdminError::Invalid(format!(
+                "crafty_server_id {:?} is not a UUID",
+                hints.crafty_server_id
+            )));
+        }
+        if hints.name.trim().is_empty() {
+            return Err(AdminError::Invalid("name must not be empty".into()));
+        }
+        if hints.server_dir.trim().is_empty() {
+            return Err(AdminError::Invalid(
+                "server_dir hint is required for auto-enroll".into(),
+            ));
+        }
+        if let Some(idle) = hints.idle_timeout_secs {
+            if idle > 86400 {
+                return Err(AdminError::Invalid(
+                    "idle_timeout_secs must be <= 86400".into(),
+                ));
+            }
+        }
+        if let Some(existing) = {
+            let inner = self.lock_inner();
+            resolve(&inner, &hints.crafty_server_id)
+        } {
+            return self
+                .set_enabled_inner(
+                    &existing,
+                    enabled,
+                    hints.auto_shutdown,
+                    hints.idle_timeout_secs,
+                )
+                .await;
+        }
+        let mut used: std::collections::HashSet<u16> = std::collections::HashSet::new();
+        {
+            let inner = self.lock_inner();
+            for e in inner.registry.backends.values() {
+                used.insert(e.public_port);
+                used.insert(e.local_port);
+            }
+        }
+        let alloc = |used: &mut std::collections::HashSet<u16>,
+                     base: u16,
+                     what: &str|
+         -> AdminResult<u16> {
+            let mut p = base;
+            loop {
+                if !used.contains(&p) {
+                    used.insert(p);
+                    return Ok(p);
+                }
+                p = p
+                    .checked_add(1)
+                    .ok_or_else(|| AdminError::Conflict(format!("{what} port pool exhausted")))?;
+                if p >= base.saturating_add(10000) {
+                    return Err(AdminError::Conflict(format!(
+                        "{what} port pool exhausted from base {base}"
+                    )));
+                }
+            }
+        };
+        let public = alloc(&mut used, self.enroll.public_port_base, "public")?;
+        let (local, bind_field) = if self.enroll.loopback_bind {
+            let hint = hints.bind_port_hint;
+            if hint == 0 {
+                return Err(AdminError::Invalid(
+                    "bind_port_hint is required in loopback enroll mode".into(),
+                ));
+            }
+            if used.contains(&hint) {
+                return Err(AdminError::Conflict(format!(
+                    "bind port {hint} already used by another backend"
+                )));
+            }
+            used.insert(hint);
+            (hint, 0)
+        } else {
+            let b = alloc(&mut used, self.enroll.bind_port_base, "bind")?;
+            (b, b)
+        };
+        let version_name = self.enroll.version_name.clone().unwrap_or_else(|| {
+            match self.enroll.protocol_version {
+                776 => "26.2".into(),
+                p => p.to_string(),
+            }
+        });
+        let short: String = hints
+            .crafty_server_id
+            .chars()
+            .filter(|c| c.is_ascii_hexdigit())
+            .take(8)
+            .collect();
+        let local_id = {
+            let inner = self.lock_inner();
+            let mut candidate = format!("mc-{short}");
+            let mut n = 2;
+            while inner.registry.backends.contains_key(&candidate) {
+                candidate = format!("mc-{short}-{n}");
+                n += 1;
+            }
+            candidate
+        };
+        let cfg = BackendConfig {
+            id: local_id,
+            name: hints.name.trim().to_string(),
+            crafty_server_id: hints.crafty_server_id.clone(),
+            public_port: public,
+            local_port: local,
+            transfer_host: self.enroll.transfer_host.clone(),
+            server_dir: hints.server_dir.trim().to_string(),
+            loopback_bind: self.enroll.loopback_bind,
+            bind_port: bind_field,
+            protocol_version: self.enroll.protocol_version,
+            server_version_name: version_name,
+            max_players: 20,
+            motd: None,
+            wake_timeout_secs: 300,
+            idle_timeout_secs: hints.idle_timeout_secs.unwrap_or(300),
+            auto_shutdown: hints.auto_shutdown.unwrap_or(true),
+        };
+        tracing::info!(
+            backend = %cfg.id, crafty_server_id = %cfg.crafty_server_id,
+            public_port = public, local_port = local, bind_port = bind_field,
+            "auto-enrolling backend"
+        );
+        self.register_inner(cfg, enabled).await
     }
 
     pub async fn unregister(self: &Arc<Self>, key: &str) -> AdminResult<BackendStatus> {

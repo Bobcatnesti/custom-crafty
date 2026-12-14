@@ -134,6 +134,7 @@ async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
         global,
         state_path.clone(),
         state_dir,
+        cfg.enroll.clone(),
     );
     // Startup reconciliation (M5): restore journals for disabled backends,
     // then start every enabled backend (journal re-applied idempotently).

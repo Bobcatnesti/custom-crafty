@@ -26,16 +26,17 @@ index 2af2508..a007a36 100644
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..cdb2227
+index 0000000..3048649
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,321 @@
 +import json
 +import logging
 +import os
 +import urllib.error
 +import urllib.request
 +
++from app.classes.controllers.roles_controller import RolesController
 +from app.classes.models.server_permissions import EnumPermissionsServer
 +from app.classes.web.base_api_handler import BaseApiHandler
 +
@@ -49,6 +50,10 @@ index 0000000..cdb2227
 +# (frontdoor-admin-url.txt / frontdoor-admin-token.txt) — needed in Docker,
 +# where the `sudo -u crafty` launcher strips FRONTDOOR_* from the main
 +# process environment. Default URL: http://host.docker.internal:26565.
++# Auto-enroll (switch-on for an unregistered server) additionally uses
++# FRONTDOOR_ROLE_NAME (default "front door automation") and
++# FRONTDOOR_SERVER_DIR_PREFIX (host-side servers-dir prefix; falls back to
++# the record's in-container path when unset).
 +# Permission: CONFIG (this control lives on the server Config page, which
 +# itself requires CONFIG).
 +FRONT_DOOR_SCHEMA = {
@@ -118,6 +123,67 @@ index 0000000..cdb2227
 +        return None, None
 +
 +
++def _grant_frontdoor_role(server_id):
++    """Grant the Front Door automation role COMMANDS on this server.
++
++    Runs under the toggling user's session (they already passed the CONFIG
++    gate for this server and explicitly flipped the switch on). Preserves
++    every existing grant/mask on the role; only appends this server.
++    Returns True when the grant is in place."""
++    role_name = os.environ.get("FRONTDOOR_ROLE_NAME", "front door automation")
++    try:
++        # Case-insensitive search: role names may be stored title-case while
++        # get_roleid_by_name() is an exact match (verified live: stored
++        # "Front Door Automation" missed a lowercase query).
++        role_id = None
++        for entry in RolesController.get_all_roles() or []:
++            entry_name = entry.get("role_name") if isinstance(entry, dict) else getattr(entry, "role_name", None)
++            if entry_name and str(entry_name).casefold() == role_name.casefold():
++                role_id = entry.get("role_id") if isinstance(entry, dict) else getattr(entry, "role_id", None)
++                break
++        if not role_id:
++            role_id = RolesController.get_roleid_by_name(role_name) or RolesController.get_roleid_by_name(
++                role_name.lower()
++            )
++        if not role_id:
++            logger.warning("Front Door role %r not found; cannot auto-grant", role_name)
++            return False
++        existing = RolesController.get_server_ids_and_perms_from_role(role_id) or []
++        servers = []
++        found = False
++        for entry in existing:
++            sid = str(entry.get("server_id"))
++            servers.append(
++                {"server_id": sid, "permissions": str(entry.get("permissions") or "00000000")}
++            )
++            if sid == str(server_id):
++                found = True
++        if found:
++            return True
++        role = RolesController.get_role_with_servers(role_id) or {}
++        servers.append({"server_id": str(server_id), "permissions": "10000000"})
++        RolesController.update_role(
++            role_id,
++            None,
++            servers,
++            role.get("manager"),
++            role.get("mfa_required", False),
++        )
++        return True
++    except Exception as e:
++        logger.warning("Front Door role grant failed for %s: %s", server_id, e)
++        return False
++
++
++def _setting(svr, key, default=None):
++    settings = getattr(svr, "settings", None)
++    if isinstance(settings, dict):
++        return settings.get(key, default)
++    if settings is not None:
++        return getattr(settings, key, default)
++    return default
++
++
 +def _state_from(payload):
 +    return {
 +        "enabled": bool(payload.get("enabled", False)),
@@ -164,10 +230,15 @@ index 0000000..cdb2227
 +            data["available"] = True
 +            self.finish_json(200, {"status": "ok", "data": data})
 +            return
++        detail = (
++            "Front Door not enrolled for this server yet"
++            if status == 404
++            else "Front Door service unavailable"
++        )
 +        self.finish_json(200, {"status": "ok", "data": {
 +            "enabled": False, "auto_shutdown": False, "idle_timeout_secs": 300,
 +            "available": False,
-+            "detail": "Front Door service unavailable",
++            "detail": detail,
 +        }})
 +
 +    def post(self, server_id: str):
@@ -204,6 +275,74 @@ index 0000000..cdb2227
 +            out["available"] = True
 +            self.finish_json(200, {"status": "ok", "data": out})
 +            return
++        if status == 404:
++            # Not enrolled yet. Disabling is a no-op success; enabling
++            # auto-enrolls (role grant + Rust auto-register) so flipping
++            # the switch on a fresh server Just Works (D-018).
++            if not data["enabled"]:
++                self.controller.management.add_to_audit_log(
++                    user_id,
++                    "Front Door not enrolled for this server; disable is a no-op",
++                    server_id=server_id,
++                    source_ip=self.get_remote_ip(),
++                )
++                self.finish_json(200, {"status": "ok", "data": {
++                    "enabled": False,
++                    "auto_shutdown": data["auto_shutdown"],
++                    "idle_timeout_secs": data["idle_timeout_secs"],
++                    "available": True,
++                }})
++                return
++            svr = self.controller.servers.get_server_obj_optional(server_id)
++            if svr is not None and _grant_frontdoor_role(server_id):
++                # Env may be stripped by Docker's sudo launcher — fall back
++                # to the config-dir file (host-side servers-dir prefix).
++                prefix = (
++                    os.environ.get("FRONTDOOR_SERVER_DIR_PREFIX", "").rstrip("/")
++                    or _read_file_stripped(
++                        "/crafty/app/config/frontdoor-server-dir-prefix.txt"
++                    ).rstrip("/")
++                )
++                server_dir = (
++                    f"{prefix}/{server_id}"
++                    if prefix
++                    else str(_setting(svr, "path", "") or "")
++                )
++                try:
++                    bind_hint = int(_setting(svr, "server_port", 0) or 0)
++                except (TypeError, ValueError):
++                    bind_hint = 0
++                name = (
++                    getattr(svr, "name", None)
++                    or str(_setting(svr, "server_name", "") or "")
++                    or "Front Door Server"
++                )
++                status2, payload2 = _call_admin(
++                    "POST",
++                    "/backends/auto-register",
++                    {
++                        "crafty_server_id": str(server_id),
++                        "name": str(name),
++                        "server_dir": server_dir,
++                        "bind_port_hint": bind_hint,
++                        "enabled": True,
++                        "auto_shutdown": data["auto_shutdown"],
++                        "idle_timeout_secs": data["idle_timeout_secs"],
++                    },
++                )
++                if status2 in (200, 201) and isinstance(payload2, dict):
++                    self.controller.management.add_to_audit_log(
++                        user_id,
++                        f"auto-enrolled Front Door backend for server {server_id} "
++                        f"(public {payload2.get('public_port')}, local {payload2.get('local_port')}) and enabled it",
++                        server_id=server_id,
++                        source_ip=self.get_remote_ip(),
++                    )
++                    out = _state_from(payload2)
++                    out["available"] = True
++                    self.finish_json(200, {"status": "ok", "data": out})
++                    return
++                status = status2
 +        self.controller.management.add_to_audit_log(
 +            user_id,
 +            f"failed to apply Front Door settings (admin API status {status})",

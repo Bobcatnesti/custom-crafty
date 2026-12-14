@@ -138,7 +138,7 @@ pub struct RuntimeConfig {
 #[serde(deny_unknown_fields)]
 pub struct AdminConfig {
     /// Admin API bind address. `None` (the default) disables the admin API.
-    /// Non-loopback binds require `token_file` (enforced in validation).
+    /// A `token_file` is required for every bind (enforced in validation).
     #[serde(default)]
     pub bind: Option<String>,
     #[serde(default = "default_admin_port")]
@@ -163,6 +163,64 @@ impl Default for AdminConfig {
     }
 }
 
+/// Auto-enrollment defaults (D-018): when enabled, `POST /backends/auto-register`
+/// (called by the Crafty handler when a user flips the switch on for a server
+/// the Front Door has never seen) allocates ports and registers the backend
+/// from Crafty-record hints. Disabled by default.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnrollConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Host/IP written into Transfer packets for auto-enrolled backends
+    /// (must be reachable by players — LAN IP for LAN clients).
+    #[serde(default = "default_transfer_host")]
+    pub transfer_host: String,
+    /// Deployment shape: true = same-host (backend binds loopback on its
+    /// hinted port); false = Docker-published (a fresh bind port is allocated
+    /// and journaled into server.properties, expecting a matching host
+    /// loopback publish range such as 25600-25699 → 25600-25699).
+    #[serde(default = "default_true")]
+    pub loopback_bind: bool,
+    #[serde(default = "default_public_port_base")]
+    pub public_port_base: u16,
+    #[serde(default = "default_bind_port_base")]
+    pub bind_port_base: u16,
+    #[serde(default = "default_protocol_version")]
+    pub protocol_version: i32,
+    #[serde(default)]
+    pub version_name: Option<String>,
+}
+
+fn default_transfer_host() -> String {
+    "127.0.0.1".into()
+}
+
+fn default_public_port_base() -> u16 {
+    // Disjoint from the bind/local publish range below: the public listener
+    // binds on the host itself, so it must never collide with a Docker
+    // published port (which also binds the host port).
+    25700
+}
+
+fn default_bind_port_base() -> u16 {
+    25600
+}
+
+impl Default for EnrollConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            transfer_host: default_transfer_host(),
+            loopback_bind: true,
+            public_port_base: default_public_port_base(),
+            bind_port_base: default_bind_port_base(),
+            protocol_version: default_protocol_version(),
+            version_name: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrontDoorConfig {
@@ -170,6 +228,8 @@ pub struct FrontDoorConfig {
     pub runtime: RuntimeConfig,
     #[serde(default)]
     pub admin: AdminConfig,
+    #[serde(default)]
+    pub enroll: EnrollConfig,
     pub crafty: CraftyConfig,
     #[serde(default)]
     pub limits: LimitsConfig,
@@ -419,6 +479,26 @@ impl FrontDoorConfig {
                 bail!("admin.token_file must not be empty");
             }
         }
+        if self.enroll.enabled {
+            let th = &self.enroll.transfer_host;
+            if th.trim().is_empty()
+                || th.len() > 255
+                || th.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                bail!("enroll.transfer_host must be non-empty, <=255 chars, no whitespace/control");
+            }
+            if self.enroll.public_port_base == 0 || self.enroll.bind_port_base == 0 {
+                bail!("enroll port bases must be > 0");
+            }
+            if self.enroll.protocol_version <= 0 {
+                bail!("enroll.protocol_version must be > 0");
+            }
+            if let Some(v) = &self.enroll.version_name {
+                if v.trim().is_empty() {
+                    bail!("enroll.version_name must not be empty when set");
+                }
+            }
+        }
         if self.backends.is_empty() {
             bail!("at least one [[backends]] entry is required");
         }
@@ -601,6 +681,17 @@ transfer_host = "127.0.0.1"
         let cfg = FrontDoorConfig::from_toml_str(&docker).unwrap();
         assert!(!cfg.backends[0].loopback_bind);
         assert!(cfg.backends[1].loopback_bind);
+    }
+
+    #[test]
+    fn enroll_defaults_disabled() {
+        let cfg = FrontDoorConfig::from_toml_str(GOOD).unwrap();
+        assert!(!cfg.enroll.enabled);
+        assert_eq!(cfg.enroll.public_port_base, 25700);
+        assert_eq!(cfg.enroll.bind_port_base, 25600);
+        let on = format!("{GOOD}\n[enroll]\nenabled = true\ntransfer_host = \"192.168.1.10\"\nloopback_bind = false\n");
+        let cfg = FrontDoorConfig::from_toml_str(&on).unwrap();
+        assert!(cfg.enroll.enabled && !cfg.enroll.loopback_bind);
     }
 
     #[test]

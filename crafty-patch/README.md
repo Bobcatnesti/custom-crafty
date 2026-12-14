@@ -28,6 +28,15 @@ Apply: in a Crafty 4.11.1 checkout, `git -C <crafty-clone> apply <abs-path-to-th
 rebuild/redeploy Crafty (template/handler changes need a Crafty restart; there is no autoreload).
 Scope note: Minecraft Java and Bedrock only — this project does not touch other game types.
 
+Auto-enroll: flipping the switch **on** for a server the Front Door has never seen grants the
+automation role `COMMANDS` on it (preserving existing grants, audit-logged) and calls the Rust
+admin API's auto-register with hints from the Crafty record (name, `server_port`, and
+`server_dir` = `FRONTDOOR_SERVER_DIR_PREFIX` env or `frontdoor-server-dir-prefix.txt` in the
+config dir + server UUID). The Rust side allocates ports from its `[enroll]` bases
+(public disjoint from the bind/local Docker-publish range) and journals the allocated bind
+port into `server.properties`. Requires the role to exist (provisioner, once per instance)
+and `[enroll] enabled = true` on the Rust side.
+
 ## License
 
 This patch modifies GPL-3.0 Crafty code, so the patch — and any Crafty build containing it —

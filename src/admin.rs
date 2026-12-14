@@ -14,7 +14,7 @@
 //! - `POST /backends/{id-or-crafty-uuid}/unregister`
 
 use crate::config::BackendConfig;
-use crate::supervisor::{AdminError, Supervisor};
+use crate::supervisor::{AdminError, AutoEnrollHints, Supervisor};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::net::IpAddr;
@@ -29,6 +29,26 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EnableRequest {
+    enabled: bool,
+    #[serde(default)]
+    auto_shutdown: Option<bool>,
+    #[serde(default)]
+    idle_timeout_secs: Option<u64>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoRegisterRequest {
+    crafty_server_id: String,
+    name: String,
+    server_dir: String,
+    #[serde(default)]
+    bind_port_hint: u16,
+    #[serde(default = "default_true")]
     enabled: bool,
     #[serde(default)]
     auto_shutdown: Option<bool>,
@@ -315,6 +335,24 @@ async fn handle_conn(mut stream: TcpStream, sup: Arc<Supervisor>, token: Option<
                 let st = sup.register(body.config, body.enabled).await?;
                 Ok((201, serde_json::to_value(st).unwrap()))
             }
+            ("POST", ["backends", "auto-register"]) => {
+                let body: AutoRegisterRequest = serde_json::from_slice(&req.body)
+                    .map_err(|e| AdminError::Invalid(format!("invalid auto-register body: {e}")))?;
+                let st = sup
+                    .auto_register(
+                        AutoEnrollHints {
+                            crafty_server_id: body.crafty_server_id,
+                            name: body.name,
+                            server_dir: body.server_dir,
+                            bind_port_hint: body.bind_port_hint,
+                            auto_shutdown: body.auto_shutdown,
+                            idle_timeout_secs: body.idle_timeout_secs,
+                        },
+                        body.enabled,
+                    )
+                    .await?;
+                Ok((201, serde_json::to_value(st).unwrap()))
+            }
             ("POST", ["backends", key, "enable"]) => {
                 let body: EnableRequest = serde_json::from_slice(&req.body)
                     .map_err(|e| AdminError::Invalid(format!("invalid enable body: {e}")))?;
@@ -403,7 +441,7 @@ pub async fn run_admin(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{CraftyConfig, LimitsConfig};
+    use crate::config::{CraftyConfig, EnrollConfig, LimitsConfig};
     use crate::crafty::CraftyClient;
     use crate::registry::Registry;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -494,6 +532,10 @@ mod tests {
             Arc::new(Semaphore::new(100)),
             state_path.clone(),
             state_dir.clone(),
+            EnrollConfig {
+                enabled: true,
+                ..Default::default()
+            },
         );
         let public = free_port();
         let mut local = free_port();
@@ -662,5 +704,123 @@ mod tests {
 
         admin_task.abort();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn auto_register_allocates_in_loopback_and_docker_modes() {
+        async fn setup(enroll: EnrollConfig, tag: &str) -> (std::path::PathBuf, Arc<Supervisor>) {
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let base = std::env::temp_dir().join(format!(
+                "fd-autoreg-{}-{}-{}",
+                std::process::id(),
+                tag,
+                n
+            ));
+            let server_dir = base.join("server");
+            let state_dir = base.join("state");
+            std::fs::create_dir_all(&server_dir).unwrap();
+            std::fs::create_dir_all(&state_dir).unwrap();
+            std::fs::write(
+                server_dir.join("server.properties"),
+                "server-ip=0.0.0.0\nserver-port=1\n",
+            )
+            .unwrap();
+            let token_file = base.join("token");
+            std::fs::write(&token_file, "tok").unwrap();
+            let crafty = Arc::new(
+                CraftyClient::new(&CraftyConfig {
+                    base_url: "http://127.0.0.1:9".into(),
+                    token_file: token_file.display().to_string(),
+                    allow_insecure_tls: false,
+                })
+                .unwrap(),
+            );
+            let sup = Supervisor::new(
+                Registry::empty(),
+                crafty,
+                LimitsConfig::default(),
+                Arc::new(Semaphore::new(100)),
+                base.join("state.json"),
+                state_dir,
+                enroll,
+            );
+            (base, sup)
+        }
+        fn hints(server_dir: &std::path::Path, bind_hint: u16) -> AutoEnrollHints {
+            AutoEnrollHints {
+                crafty_server_id: "00000000-0000-4000-8000-000000000009".into(),
+                name: "T9".into(),
+                server_dir: server_dir.display().to_string(),
+                bind_port_hint: bind_hint,
+                auto_shutdown: None,
+                idle_timeout_secs: None,
+            }
+        }
+
+        // Loopback mode: public allocated from base, bind/local from hint.
+        let public_base = free_port();
+        let bind_hint = free_port();
+        let (base, sup) = setup(
+            EnrollConfig {
+                enabled: true,
+                loopback_bind: true,
+                public_port_base: public_base,
+                ..Default::default()
+            },
+            "loop",
+        )
+        .await;
+        let st = sup
+            .auto_register(hints(&base.join("server"), bind_hint), true)
+            .await
+            .unwrap();
+        assert_eq!(st.public_port, public_base);
+        assert_eq!(st.local_port, bind_hint);
+        assert_eq!(st.bind_port, bind_hint);
+        assert!(st.listening && st.registered_via_admin);
+        let props = std::fs::read_to_string(base.join("server").join("server.properties")).unwrap();
+        assert!(
+            props.contains(&format!("server-port={bind_hint}")),
+            "{props}"
+        );
+        // Idempotent: same Crafty UUID again returns the same backend.
+        let st2 = sup
+            .auto_register(hints(&base.join("server"), bind_hint), true)
+            .await
+            .unwrap();
+        assert_eq!(st2.id, st.id);
+        sup.unregister(&st.id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+
+        // Docker mode: bind/local allocated from bind base (hint ignored).
+        let public_base2 = free_port();
+        let bind_base2 = free_port();
+        let (base2, sup2) = setup(
+            EnrollConfig {
+                enabled: true,
+                loopback_bind: false,
+                public_port_base: public_base2,
+                bind_port_base: bind_base2,
+                ..Default::default()
+            },
+            "docker",
+        )
+        .await;
+        let st = sup2
+            .auto_register(hints(&base2.join("server"), 25565), true)
+            .await
+            .unwrap();
+        assert_eq!(st.public_port, public_base2);
+        assert_eq!(st.local_port, bind_base2);
+        assert_eq!(st.bind_port, bind_base2);
+        assert!(!st.loopback_bind);
+        sup2.unregister(&st.id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&base2);
+
+        // Disabled enroll config refuses.
+        let (_base3, sup3) = setup(EnrollConfig::default(), "off").await;
+        let dir3 = _base3.join("server");
+        assert!(sup3.auto_register(hints(&dir3, 25565), true).await.is_err());
+        let _ = std::fs::remove_dir_all(&_base3);
     }
 }

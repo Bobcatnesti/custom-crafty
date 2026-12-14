@@ -131,7 +131,9 @@ async def main_async():
         await asyncio.sleep(0.1)
     print("local SDP gathered, candidates:", pc.localDescription.sdp.count("a=candidate"), flush=True)
 
-    network_id = str(uuid.uuid4())
+    # NetworkID is currently a 64-bit unsigned integer rendered as a
+    # decimal string (Mojang NetherNet guide §9); BDS rejects other forms.
+    network_id = str(uuid.uuid4().int & ((1 << 64) - 1))
     status, answer_sdp = await asyncio.to_thread(
         http_join, "POST", f"/v1/join/{network_id}", pc.localDescription.sdp, "application/sdp"
     )

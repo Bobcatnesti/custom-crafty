@@ -140,6 +140,7 @@ Dig deeper:
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — dev environment, versions, restart commands
 - [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) — step-by-step maintenance recipes for small/local models (4B / 6 GB VRAM) and new humans; start with [AGENTS.md](AGENTS.md)
 - [docs/PORTABLE-PROMPT.md](docs/PORTABLE-PROMPT.md) — the same small-model prompt pack as an infrastructure-neutral template for any project
+- [docs/CONTINUATION.md](docs/CONTINUATION.md) — current resume point: done vs remaining work, live-state facts, audit sequence (read first after any break)
 - [docs/UPDATING.md](docs/UPDATING.md) — for future agents: what to do when Crafty/Minecraft updates break this
 - [crafty-patch/](crafty-patch/) — trial Crafty patch adding the Front Door switch to the server Config page
 - [references/minecraft-wiki/](references/minecraft-wiki/) — how the offline Minecraft Wiki archive is searched/retrieved

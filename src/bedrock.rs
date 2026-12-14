@@ -260,12 +260,42 @@ async fn http_exchange(host: &str, port: u16, request: &[u8]) -> Option<(u16, Ve
         _ => return None,
     }
     let text = String::from_utf8_lossy(&buf);
-    let (_, body) = text.split_once("\r\n\r\n")?;
+    let (head, body) = text.split_once("\r\n\r\n")?;
     let status: u16 = text
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())?;
-    Some((status, body.as_bytes().to_vec()))
+    let body_bytes = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(body.as_bytes())
+    } else {
+        body.as_bytes().to_vec()
+    };
+    Some((status, body_bytes))
+}
+
+/// Decode HTTP chunked transfer encoding (BDS signaling responses use it
+/// for SDP answers). Malformed tails stop decoding at the last good chunk.
+pub fn decode_chunked(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < data.len() {
+        let Some(eol) = data[pos..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size_str = String::from_utf8_lossy(&data[pos..pos + eol]);
+        let size_str = size_str.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_str, 16) else {
+            break;
+        };
+        pos += eol + 2;
+        if size == 0 {
+            break;
+        }
+        let end = (pos + size).min(data.len());
+        out.extend_from_slice(&data[pos..end]);
+        pos = end + 2; // skip trailing CRLF after chunk data
+    }
+    out
 }
 
 fn content_length(head: &str) -> usize {
@@ -670,6 +700,14 @@ mod tests {
         // Non-MCPE / short MOTDs are rejected.
         assert!(parse_pong_motd("hello;world").is_none());
         assert!(parse_pong_motd("MCPE;only-name").is_none());
+    }
+
+    #[test]
+    fn decode_chunked_handles_extensions_and_trailers() {
+        let raw = b"5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\nX-Trailer: x\r\n\r\n";
+        assert_eq!(decode_chunked(raw), b"hello world");
+        assert_eq!(decode_chunked(b"not chunked"), b"");
+        assert_eq!(decode_chunked(b""), b"");
     }
 
     #[tokio::test]

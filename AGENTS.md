@@ -7,6 +7,8 @@ transfers them in, and relays the connection. If asleep, it shows a
 "☾ Sleeping" server-list entry.
 
 ## Read this first, in this order
+0. `docs/CONTINUATION.md` — current resume point: what's done, what's
+   in flight, exact next steps. Read this first after any context loss.
 1. This file (whole thing — it is short on purpose).
 2. `docs/SMALL-MODEL-GUIDE.md` — recipes with exact commands. Read only the
    recipe for your current task.

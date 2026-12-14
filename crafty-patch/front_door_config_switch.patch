@@ -351,6 +351,74 @@ index 0000000..3048649
 +        )
 +        self.finish_json(503, {"status": "error", "error": "FRONTDOOR_UNAVAILABLE",
 +                               "error_data": "Front Door service unavailable"})
+diff --git a/app/frontend/templates/panel/credits.html b/app/frontend/templates/panel/credits.html
+index b0574c1..70cc8d7 100644
+--- a/app/frontend/templates/panel/credits.html
++++ b/app/frontend/templates/panel/credits.html
+@@ -324,6 +324,63 @@
+     </div>
+ 
+   </div>
++
++  <br />
++  <div class="card">
++    <div class="card-header header-sm">
++      <h4><i class="ph-bold ph-git-merge"></i> &nbsp;Front Door Patch</h4>
++    </div>
++    <div class="card-body">
++      <div class="row">
++        <div class="col-12 col-lg-6">
++          <div class="row no-gutters border rounded overflow-hidden flex-md-row mb-4 shadow-sm h-md-250 position-relative">
++            <div class="col-12 col-sm-auto col-lg-12 col-xl-auto px-4 pb-2 pt-4 px-lg-4 pb-lg-2 pt-lg-4 py-sm-4 pr-sm-2 pl-sm-4 py-xl-4 pr-xl-2 pl-xl-4">
++              <div class="user-avatar pl-2 pb-2">
++                <div alt="profil image" class="profile-img img-lg rounded-circle">
++                  <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
++                </div>
++              </div>
++              <div class="align-items-center">
++                <h4 class="font-weight-medium">Muse Ember 1.1</h4>
++              </div>
++            </div>
++            <div class="col px-4 pt-2 pb-4 px-lg-4 pt-lg-2 pb-lg-4 py-sm-4 pl-sm-2 pr-sm-4 py-xl-4 pr-xl-2 pl-xl-4 d-flex flex-column position-static">
++              <div name="tags" class="my-2 align-items-start">
++                <span class="btn btn-sm btn-info m-1">Front Door Patch</span>
++              </div>
++              <div name="blurb" class="m-2 align-items-start">
++                <h5><strong>Front Door Patch &mdash; AI Assistant</strong></h5>
++                <p>Implemented the Front Door patch and Rust service together with BOBCATNESTI.</p>
++              </div>
++            </div>
++          </div>
++        </div>
++        <div class="col-12 col-lg-6">
++          <div class="row no-gutters border rounded overflow-hidden flex-md-row mb-4 shadow-sm h-md-250 position-relative">
++            <div class="col-12 col-sm-auto col-lg-12 col-xl-auto px-4 pb-2 pt-4 px-lg-4 pb-lg-2 pt-lg-4 py-sm-4 pr-sm-2 pl-sm-4 py-xl-4 pr-xl-2 pl-xl-4">
++              <div class="user-avatar pl-2 pb-2">
++                <div alt="profil image" class="profile-img img-lg rounded-circle">
++                  <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
++                </div>
++              </div>
++              <div class="align-items-center">
++                <h4 class="font-weight-medium">BOBCATNESTI</h4>
++              </div>
++            </div>
++            <div class="col px-4 pt-2 pb-4 px-lg-4 pt-lg-2 pb-lg-4 py-sm-4 pl-sm-2 pr-sm-4 py-xl-4 pr-xl-2 pl-xl-4 d-flex flex-column position-static">
++              <div name="tags" class="my-2 align-items-start">
++                <span class="btn btn-sm btn-info m-1">Front Door Patch</span>
++              </div>
++              <div name="blurb" class="m-2 align-items-start">
++                <h5><strong>Front Door Patch &mdash; Creator</strong></h5>
++                <p>Created the Front Door patch project and directed its development.</p>
++              </div>
++            </div>
++          </div>
++        </div>
++      </div>
++    </div>
++  </div>
+ </div>
+ <!-- content-wrapper ends -->
+ 
 diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
 index 13dd24d..00df017 100644
 --- a/app/frontend/templates/panel/server_config.html

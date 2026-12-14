@@ -13,12 +13,15 @@ readiness is always Front Door's own status probe, as with real Crafty.
 Usage (Wyse, from repo root, after cargo build + JDK setup):
   python3 tools/matrix_run.py --version 1.20.4 --protocol 765 \
       --java ~/dev/mc-matrix/jdks/jdk17/bin/java
-Exit 0 + MATRIX_PASS on success, 1 + MATRIX_FAIL otherwise. Logs and the
-server world stay under ~/dev/mc-matrix/runs/<version>-<protocol>/.
+Exit 0 + MATRIX_PASS on success, 1 + MATRIX_FAIL otherwise. The run
+directory (server world + logs) is deleted afterwards (self-cleanup);
+pass --keep to retain it for debugging. Downloaded jars are cached
+SHA-1-verified under ~/dev/mc-matrix/jars/.
 """
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -150,6 +153,8 @@ def main():
     ap.add_argument("--profiles", default=str(ROOT / "profiles.json"))
     ap.add_argument("--bin", default=str(ROOT / "target/debug/frontdoor"))
     ap.add_argument("--runs-dir", default="")
+    ap.add_argument("--keep", action="store_true",
+                    help="keep the run directory (world/logs) afterwards; default cleans it up")
     args = ap.parse_args()
 
     # Fake-client module reads these at import time (dynamic profile load).
@@ -163,9 +168,11 @@ def main():
     run_dir = runs / f"{args.version}-{args.protocol}"
     server_dir = run_dir / "server"
     server_dir.mkdir(parents=True, exist_ok=True)
-    jar = run_dir / "server.jar"
-    # Always go through download_jar: it cache-checks by SHA-1, so a
-    # partial/corrupt jar from an interrupted run is re-downloaded.
+    # Shared jar cache (survives per-run cleanup; SHA-1 verified by
+    # download_jar, which also re-downloads partial/corrupt cache files).
+    jar_cache = runs.parent / "jars"
+    jar_cache.mkdir(parents=True, exist_ok=True)
+    jar = jar_cache / f"{args.version}.jar"
     pkg = ex.piston_package(args.version)
     ex.download_jar(pkg, jar)
     (server_dir / "server.properties").write_text(
@@ -261,6 +268,16 @@ auto_shutdown = true
                 proc.kill()
         java.stop()
         stub.shutdown()
+        try:
+            fd_log.close()
+        except Exception:
+            pass
+        # Self-cleanup: the test server (world, logs, Front Door state)
+        # created by this run is deleted afterwards. The shared jar cache
+        # and the batch results file live outside run_dir and remain.
+        if not args.keep:
+            shutil.rmtree(run_dir, ignore_errors=True)
+            print(f"cleaned up run dir {run_dir}", flush=True)
 
 
 if __name__ == "__main__":

@@ -76,9 +76,10 @@ In order (admin **session** for steps 1–4; step 4 retrieval also works with an
 6. Enrolling another backend later = `PATCH /roles/{id}` adding `{server_id, permissions}` — no new key.
 
 ## 4. Reapplying / rebasing the Crafty Config-switch patch
-Our patch ([crafty-patch/front_door_config_switch.patch](../crafty-patch/front_door_config_switch.patch), 3 files) will conflict eventually —
+Our patch ([crafty-patch/front_door_config_switch.patch](../crafty-patch/front_door_config_switch.patch), 4 files) will conflict eventually —
 that is expected. Files: new `…/servers/server/front_door.py`, route+import in
-`api_handlers.py`, switch block + JS in `templates/panel/server_config.html` (inside the form, above the Save buttons — D-013).
+`api_handlers.py`, switch block + JS in `templates/panel/server_config.html` (inside the form, above the Save buttons — D-013),
+and a static Front Door Patch credits card at the bottom of `templates/panel/credits.html`.
 1. In a fresh clone of the new Crafty tag: `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`
    (the patch lives in *this* repo, not in the Crafty clone — a bare relative path fails there).
 2. Resolve conflicts **by intent**, not by picking sides blindly: keep upstream changes, re-insert

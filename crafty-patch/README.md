@@ -9,7 +9,11 @@ development instance. It adds:
   if that POST fails the config stays saved and an alert explains the Front Door state was not saved),
 - a dedicated API handler `front_door.py` at `POST/GET /api/v2/servers/{id}/front-door/`
   (CONFIG permission, Minecraft Java/Bedrock types only, explicit audit log),
-- route registration in `api_handlers.py`.
+- route registration in `api_handlers.py`,
+- a **Front Door Patch credits card** at the bottom of the panel Credits page
+  (`panel/credits.html`, static entries for BOBCATNESTI and Muse Ember 1.1 —
+  static so they render regardless of the live-fetched staff data; added
+  2026-12-14 at the project owner's request).
 
 The handler **proxies to the Rust admin API** (M7, implemented 2026-12-13): GET/POST call
 `{FRONTDOOR_ADMIN_URL}/backends/{server_id}` (3s timeout) and map the result honestly —

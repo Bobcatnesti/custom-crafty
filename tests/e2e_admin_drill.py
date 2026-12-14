@@ -109,13 +109,19 @@ def stop_frontdoor(proc, sig=signal.SIGTERM):
 
 
 def status_sleeping():
+    # Sleeping status is backend-faithful now (same MOTD live/asleep), so
+    # asleep-ness comes from Front Door's own admin lifecycle view.
     c = Conn(PUBLIC_PORT)
     c.send_handshake(PUBLIC_PORT, 1)
     c.s.sendall(packet(0, b""))
     _pid, data = c.read_packet()
     text, _ = parse_str(data, 0)
     c.close()
-    return "Sleeping" in text, text
+    try:
+        status, body = admin("GET", f"/backends/{GC1_ID}")
+        return status == 200 and body.get("lifecycle") == "stopped", text
+    except Exception:
+        return False, text
 
 
 def tcp_ok():

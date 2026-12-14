@@ -712,7 +712,7 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: dir.display().to_string(),
             loopback_bind: true,
-            bind_port: 0,
+            bind_port: 0, public_udp_port: 0, local_udp_port: 0,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,
@@ -768,10 +768,9 @@ mod tests {
         let text = c.string(1_000_000).unwrap();
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["players"]["online"], 0);
-        assert!(v["description"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Sleeping"));
+        // Never pinged: description falls back to the backend's own name
+        // (no Front Door pitch text is invented for sleeping servers).
+        assert_eq!(v["description"]["text"], "Test");
         // Ping/pong echo.
         client
             .write_all(&frame(1, &123i64.to_be_bytes()))

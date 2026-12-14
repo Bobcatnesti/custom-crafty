@@ -81,6 +81,9 @@ class JavaServer:
         self.proc = None
         self.lock = threading.Lock()
 
+    def is_running(self):
+        return bool(self.proc and self.proc.poll() is None)
+
     def start(self):
         with self.lock:
             if self.proc and self.proc.poll() is None:
@@ -216,13 +219,18 @@ auto_shutdown = true
     threading.Thread(target=stub.serve_forever, daemon=True).start()
 
     def sleeping():
+        # Sleeping status is backend-faithful now (same MOTD live/asleep),
+        # so asleep-ness is the stub Java process state (plus proof that
+        # Front Door still answers status pings).
+        if java.is_running():
+            return False
         c = fc.Conn(args.public_port)
         c.send_handshake(args.public_port, 1)
         c.s.sendall(fc.packet(0, b""))
         _pid, data = c.read_packet()
-        text, _ = fc.parse_str(data, 0)
+        _text, _ = fc.parse_str(data, 0)
         c.close()
-        return "Sleeping" in text or "Starting up" in text
+        return True
 
     def wait_sleeping(timeout=90):
         deadline = time.time() + timeout

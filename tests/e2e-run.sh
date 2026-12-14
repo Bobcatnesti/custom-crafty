@@ -24,22 +24,28 @@ if [ ! -f "$CFG" ] && [ "$CFG" = "/tmp/frontdoor-e2e.toml" ] && [ -f "$ROOT/test
 fi
 
 check_stopped() {
-    # Ask the Front Door itself: a sleeping synthesis means the backend probe
-    # failed (stopped). (A raw TCP connect to a Docker-published backend port
-    # succeeds against docker-proxy even when the server process is gone.)
-    ROOT="$ROOT" python3 - <<'PY'
-import os, sys
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "tests"))
-from e2e_fake_client import Conn, packet, parse_str, varint, mcstr, PUBLIC_PORT
-import struct
-c = Conn(PUBLIC_PORT)
-c.send_handshake(PUBLIC_PORT, 1)
-c.s.sendall(packet(0, b""))
-pid, data = c.read_packet()
-text, _ = parse_str(data, 0)
-print("status description:", text[:160])
-c.close()
-sys.exit(0 if "Sleeping" in text else 1)
+    # Sleeping status is backend-faithful now (identical MOTD live/asleep),
+    # so ask Crafty directly whether the backend process is stopped.
+    # (Config gives base_url/token_file/crafty_server_id for the GC1 entry;
+    # a raw TCP connect to the Docker-published port succeeds against
+    # docker-proxy even when the server process is gone, so not that.)
+    CFG_PATH="$CFG" ROOT="$ROOT" python3 - <<'PY'
+import json, os, re, ssl, sys, urllib.request
+cfg = open(os.environ["CFG_PATH"]).read()
+def grab(key):
+    m = re.search(rf'^{key}\s*=\s*"([^"]+)"', cfg, re.M)
+    return m.group(1) if m else ""
+base = grab("base_url").rstrip("/")
+token = open(grab("token_file")).read().strip()
+sid = grab("crafty_server_id")
+req = urllib.request.Request(base + "/api/v2/servers/status/",
+                             headers={"Authorization": "Bearer " + token})
+ctx = ssl._create_unverified_context()
+with urllib.request.urlopen(req, context=ctx, timeout=10) as r:
+    data = json.loads(r.read().decode())
+running = next((x.get("running") for x in data.get("data") or [] if x.get("id") == sid), None)
+print(f"crafty running[{sid}] = {running}")
+sys.exit(0 if running is False else 1)
 PY
 }
 

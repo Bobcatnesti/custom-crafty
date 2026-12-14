@@ -168,7 +168,8 @@ def status_step(t0):
     text, _ = parse_str(data, 0)
     print("STATUS:", text[:300])
     compact = text.replace(" ", "")
-    # Sleeping semantics: online hardcoded 0; max = backend limit.
+    # Sleeping semantics: backend-faithful status (backend MOTD/max/version),
+    # online forced to the true 0 while down.
     assert '"online":0' in compact, text
     if EXPECT_MAX:
         assert f'"max":{EXPECT_MAX}' in compact, f"max mismatch: {text}"

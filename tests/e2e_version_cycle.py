@@ -49,13 +49,24 @@ def check(cond, label):
 
 
 def sleeping():
-    c = Conn(PUBLIC_PORT)
-    c.send_handshake(PUBLIC_PORT, 1)
-    c.s.sendall(packet(0, b""))
-    _pid, data = c.read_packet()
-    text, _ = parse_str(data, 0)
-    c.close()
-    return "Sleeping" in text
+    # Sleeping status is now backend-faithful (same MOTD live or asleep),
+    # so asleep-ness is asked from Crafty directly: running == False.
+    # (The status ping is still exercised by the fake client separately.)
+    import json as _json
+    import ssl as _ssl
+    import urllib.request as _urlreq
+
+    token = Path("/home/bobcat/dev/crafty4-isolated/frontdoor-key.txt").read_text().strip()
+    req = _urlreq.Request(
+        "https://192.168.1.244:8444/api/v2/servers/status/",
+        headers={"Authorization": "Bearer " + token},
+    )
+    with _urlreq.urlopen(req, context=_ssl._create_unverified_context(), timeout=10) as r:
+        data = _json.loads(r.read().decode())
+    for x in data.get("data") or []:
+        if x.get("id") == SERVER_ID:
+            return x.get("running") is False
+    return False
 
 
 def wait_sleeping(timeout=60):

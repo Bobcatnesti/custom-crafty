@@ -95,50 +95,47 @@ pub async fn ping_status(host: &str, port: u16, probe_protocol: i32) -> Result<S
     })
 }
 
-fn elapsed_mmss(since: Instant) -> String {
-    let s = since.elapsed().as_secs();
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
-/// Synthesize the sleeping/starting status JSON shown while a backend is down.
-/// Version identity precedence: last-seen ping JSON > ping-discovered
-/// (`discovered`) > configured seed (`protocol_version` /
-/// `server_version_name`, only when set) > profiles-table name > the
-/// protocol number itself. Never implies online players.
+/// Sleeping/starting status JSON shown while a backend is down.
+///
+/// Backend-faithful by design (user direction 2026-12-14): a sleeping
+/// server must look exactly like the same server running empty — the
+/// player should see no hint of a Front Door. So when a last-known ping
+/// exists, its JSON is reused verbatim (MOTD/description, favicon image,
+/// version, player cap, and any other fields the backend sent), with
+/// only `players.online` forced to the true current count (0: nobody can
+/// be connected to a down backend) and a missing `players.max` filled
+/// from the caller-resolved backend limit. An operator `motd` override
+/// in config still replaces the description. No "sleeping/starting"
+/// pitch text is invented. Before the first successful ping ever, a
+/// minimal status is synthesized from discovered/seed identity and the
+/// backend's own name.
 pub fn sleeping_status(
     cfg: &BackendConfig,
     last_seen: Option<&Value>,
     discovered: Option<&(i32, String)>,
-    starting_since: Option<Instant>,
+    _starting_since: Option<Instant>,
 ) -> String {
-    let description = if let Some(motd) = &cfg.motd {
-        motd.clone()
-    } else if let Some(since) = starting_since {
-        format!(
-            "\u{a7}e\u{23f3} Starting up\u{a7}r \u{a7}7({})\n\u{a7}7Join now and you'll get in when it's ready",
-            elapsed_mmss(since)
-        )
-    } else {
-        "\u{a7}6\u{263e} Sleeping\u{a7}r - join to start it\n\u{a7}7Starting takes about a minute"
-            .to_string()
-    };
+    if let Some(v) = last_seen {
+        if v.is_object() {
+            let mut status = v.clone();
+            if let Some(motd) = &cfg.motd {
+                status["description"] = json!({ "text": motd });
+            }
+            if !status["players"].is_object() {
+                status["players"] = json!({});
+            }
+            status["players"]["online"] = json!(0);
+            if status["players"]
+                .get("max")
+                .and_then(|m| m.as_u64())
+                .is_none()
+            {
+                status["players"]["max"] = json!(cfg.max_players);
+            }
+            return status.to_string();
+        }
+    }
 
-    // Ping-derived identity wins; config seeds are only a pre-first-ping
-    // fallback. `seen_protocol` stays None when no source knows yet.
-    let seen_name = last_seen.and_then(|v| {
-        v.get("version")
-            .and_then(|x| x.get("name"))
-            .and_then(|x| x.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-    });
-    let seen_protocol = last_seen.and_then(|v| {
-        v.get("version")
-            .and_then(|x| x.get("protocol"))
-            .and_then(|x| x.as_i64())
-            .and_then(|n| i32::try_from(n).ok())
-            .filter(|n| *n > 0)
-    });
     let (disc_protocol, disc_name) = match discovered {
         Some((p, n)) if *p > 0 => (Some(*p), Some(n.clone())),
         _ => (None, None),
@@ -147,12 +144,8 @@ pub fn sleeping_status(
         .protocol_version
         .and_then(crate::proto::profile_for)
         .map(|p| p.version_name.clone());
-    let protocol = seen_protocol
-        .or(disc_protocol)
-        .or(cfg.protocol_version)
-        .unwrap_or(0);
-    let version_name = seen_name
-        .or(disc_name)
+    let protocol = disc_protocol.or(cfg.protocol_version).unwrap_or(0);
+    let version_name = disc_name
         .or_else(|| cfg.server_version_name.clone())
         .or(profile_name)
         .filter(|s| !s.trim().is_empty())
@@ -160,37 +153,16 @@ pub fn sleeping_status(
             if protocol > 0 {
                 protocol.to_string()
             } else {
-                "Front Door".to_string()
+                cfg.name.clone()
             }
         });
-    let max_players = last_seen
-        .and_then(|v| {
-            v.get("players")
-                .and_then(|x| x.get("max"))
-                .and_then(|x| x.as_u64())
-        })
-        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
-        .unwrap_or(cfg.max_players);
-    let favicon = last_seen.and_then(|v| {
-        v.get("favicon")
-            .and_then(|x| x.as_str())
-            .map(|s| s.to_string())
-    });
-
-    // Sleeping/starting status semantics:
-    //   players.online = 0            (hardcoded — a down backend has no users)
-    //   players.max    = backend limit (last ping's players.max, else the
-    //                    backend-derived fallback the caller resolved from
-    //                    server.properties / config seed into cfg.max_players)
-    let mut status = json!({
+    let description = cfg.motd.clone().unwrap_or_else(|| cfg.name.clone());
+    json!({
         "version": { "name": version_name, "protocol": protocol },
-        "players": { "max": max_players, "online": 0 },
+        "players": { "max": cfg.max_players, "online": 0 },
         "description": { "text": description },
-    });
-    if let Some(icon) = favicon {
-        status["favicon"] = json!(icon);
-    }
-    status.to_string()
+    })
+    .to_string()
 }
 
 #[cfg(test)]
@@ -208,7 +180,7 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: String::new(),
             loopback_bind: true,
-            bind_port: 0,
+            bind_port: 0, public_udp_port: 0, local_udp_port: 0,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,
@@ -226,15 +198,16 @@ mod tests {
         assert_eq!(v["version"]["protocol"], 776);
         assert_eq!(v["players"]["online"], 0);
         assert_eq!(v["players"]["max"], 20);
-        assert!(v["description"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Sleeping"));
+        // Never pinged: no invented Front Door pitch text — the backend's
+        // own name is the description fallback.
+        assert_eq!(v["description"]["text"], "T");
 
         let seen: Value = serde_json::json!({
             "version": {"name": "26.2", "protocol": 776},
             "players": {"max": 5, "online": 3},
-            "favicon": "data:image/png;base64,AAAA"
+            "description": {"text": "Backend MOTD", "color": "gold"},
+            "favicon": "data:image/png;base64,AAAA",
+            "enforcesSecureChat": true
         });
         let s2 = sleeping_status(&cfg(), Some(&seen), None, Some(Instant::now()));
         let v2: Value = serde_json::from_str(&s2).unwrap();
@@ -243,10 +216,19 @@ mod tests {
         // last live ping reported online=3 above.
         assert_eq!(v2["players"]["online"], 0);
         assert_eq!(v2["favicon"], "data:image/png;base64,AAAA");
-        assert!(v2["description"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Starting up"));
+        // Backend-faithful: MOTD (verbatim component), version, and extra
+        // backend fields pass through untouched — no Front Door text.
+        assert_eq!(v2["description"]["text"], "Backend MOTD");
+        assert_eq!(v2["description"]["color"], "gold");
+        assert_eq!(v2["version"]["name"], "26.2");
+        assert_eq!(v2["enforcesSecureChat"], true);
+
+        // Operator motd override still wins over the backend description.
+        let mut custom = cfg();
+        custom.motd = Some("Operator MOTD".to_string());
+        let s2b = sleeping_status(&custom, Some(&seen), None, None);
+        let v2b: Value = serde_json::from_str(&s2b).unwrap();
+        assert_eq!(v2b["description"]["text"], "Operator MOTD");
 
         // Ping-discovered identity overrides the config seed (776/26.2).
         let discovered = (777, "26.3".to_string());
@@ -255,15 +237,17 @@ mod tests {
         assert_eq!(v3["version"]["protocol"], 777);
         assert_eq!(v3["version"]["name"], "26.3");
 
-        // No seed, no discovery, no last-seen: protocol 0 / generic name,
-        // never a fabricated version number.
+        // No seed, no discovery, no last-seen: protocol 0 and the
+        // backend's own name (never a fabricated version, never Front
+        // Door branding).
         let mut bare = cfg();
         bare.protocol_version = None;
         bare.server_version_name = None;
         let s4 = sleeping_status(&bare, None, None, None);
         let v4: Value = serde_json::from_str(&s4).unwrap();
         assert_eq!(v4["version"]["protocol"], 0);
-        assert_eq!(v4["version"]["name"], "Front Door");
+        assert_eq!(v4["version"]["name"], "T");
+        assert_eq!(v4["description"]["text"], "T");
     }
 
     #[tokio::test]

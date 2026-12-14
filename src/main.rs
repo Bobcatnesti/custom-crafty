@@ -8,6 +8,7 @@ mod crafty;
 mod listener;
 mod properties;
 mod proto;
+mod raknet;
 mod registry;
 mod status;
 mod supervisor;

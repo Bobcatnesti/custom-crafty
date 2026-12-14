@@ -12,7 +12,7 @@
 
 use anyhow::{Context, Result};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{oneshot, watch};
@@ -40,7 +40,7 @@ pub struct BedrockStatus {
     pub server_uid: String,
 }
 
-fn now_millis() -> i64 {
+pub(crate) fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -291,9 +291,12 @@ pub fn decode_chunked(data: &[u8]) -> Vec<u8> {
         if size == 0 {
             break;
         }
-        let end = (pos + size).min(data.len());
+        let Some(end) = pos.checked_add(size) else {
+            break;
+        };
+        let end = end.min(data.len());
         out.extend_from_slice(&data[pos..end]);
-        pos = end + 2; // skip trailing CRLF after chunk data
+        pos = end.saturating_add(2); // skip trailing CRLF after chunk data
     }
     out
 }
@@ -450,10 +453,21 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
     let path_only = path.split('?').next().unwrap_or(&path).to_string();
     match (method.as_str(), path_only.as_str()) {
         ("GET", "/v1/join") => {
-            if let Some((raw, _st)) = backend.probe_nethernet_raw().await {
+            // Wrong-server guardrail: a foreign server squatting on the
+            // local port must not be proxied as this backend's identity —
+            // fall through to the sleeping response instead. (Probe first:
+            // Crafty saying "stopped" alone is the normal asleep case.)
+            let probed = backend.probe_nethernet_raw().await;
+            let foreign =
+                probed.is_some() && backend.crafty_running().await == Some(false);
+            let live = if foreign { None } else { probed };
+            if let Some((raw, _st)) = live {
                 // Live: the backend's own server information, verbatim.
                 http_respond(&mut stream, 200, "OK", "application/json", &raw).await;
             } else {
+                if foreign {
+                    tracing::error!(backend = %backend.cfg.id, "{}", backend.port_conflict_msg());
+                }
                 // Asleep: wake in background + sleeping info (players 0).
                 let _wake = backend.ensure_waking();
                 let (name, protocol, version, max) = backend.bedrock_sleeping_identity().await;
@@ -492,6 +506,34 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                 )
                 .await;
                 return;
+            }
+            // Wrong-server guardrail: never relay a join into a foreign
+            // process squatting on this backend's port. Crafty's running
+            // flag can lag seconds behind a just-started backend (seen
+            // live: BDS answering while Crafty still said stopped), so
+            // re-check for a short grace window before refusing.
+            let mut guardrail_deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                match backend.crafty_running_fresh().await {
+                    Some(false) if Instant::now() < guardrail_deadline => {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                    Some(false) => {
+                        let msg = backend.port_conflict_msg();
+                        tracing::error!(backend = %backend.cfg.id, "{msg}");
+                        http_respond(
+                            &mut stream,
+                            503,
+                            "Service Unavailable",
+                            "text/plain",
+                            &msg,
+                        )
+                        .await;
+                        return;
+                    }
+                    _ => break,
+                }
+                let _ = &mut guardrail_deadline;
             }
             // Forward the SDP offer to the backend signaling endpoint.
             let relay_ip = stream
@@ -578,6 +620,7 @@ pub async fn run_bedrock_udp(
             return Err(anyhow::anyhow!("bedrock UDP listener failed to bind"));
         }
     };
+    let socket = Arc::new(socket);
     // NetherNet (26.50+) HTTP signaling shares the same public port
     // number over TCP (RakNet-era clients use UDP on the same number).
     match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port)).await {
@@ -585,14 +628,26 @@ pub async fn run_bedrock_udp(
             let b = backend.clone();
             let mut sd = shutdown.clone();
             tokio::spawn(async move {
+                // Bound concurrent signaling connections (slow-loris fodder).
+                let permits = Arc::new(tokio::sync::Semaphore::new(64));
                 loop {
                     tokio::select! {
                         _ = sd.changed() => return,
                         accepted = listener.accept() => {
                             match accepted {
                                 Ok((conn, _peer)) => {
-                                    let bb = b.clone();
-                                    tokio::spawn(handle_nethernet_http(conn, bb));
+                                    match permits.clone().try_acquire_owned() {
+                                        Ok(permit) => {
+                                            let bb = b.clone();
+                                            tokio::spawn(async move {
+                                                let _permit = permit;
+                                                handle_nethernet_http(conn, bb).await;
+                                            });
+                                        }
+                                        Err(_) => {
+                                            tracing::debug!(backend = %b.cfg.id, "bedrock HTTP signaling cap reached; dropping connection");
+                                        }
+                                    }
                                 }
                                 Err(e) => {
                                     tracing::warn!(backend = %b.cfg.id, error = %e, "bedrock HTTP accept error");
@@ -618,8 +673,18 @@ pub async fn run_bedrock_udp(
         port = backend.cfg.public_udp_port,
         "bedrock UDP listening"
     );
-    let mut buf = [0u8; 2048];
+    let mut buf = [0u8; 8192];
+    // Live RakNet sessions keyed by client address (demux target).
+    let mut sessions: std::collections::HashMap<
+        std::net::SocketAddr,
+        tokio::sync::mpsc::Sender<Vec<u8>>,
+    > = std::collections::HashMap::new();
+    // Bound session spawns: each session holds a backend socket + tasks.
+    const MAX_RAKNET_SESSIONS: usize = 32;
     loop {
+        // Reap sessions whose task has ended (channel closed) so entries
+        // (and address reuse) never leak for the listener's lifetime.
+        sessions.retain(|_, tx| !tx.is_closed());
         tokio::select! {
             _ = shutdown.changed() => {
                 tracing::info!(backend = %backend.cfg.id, "bedrock UDP shutdown requested");
@@ -645,15 +710,121 @@ pub async fn run_bedrock_udp(
                         }
                     }
                     Some(&ID_OPEN_CONNECTION_REQUEST_1) => {
-                        // Connection attempt: wake the backend (single-flight).
-                        // Completing the RakNet handshake + relay arrives with
-                        // the gameplay slice; for now the client retries once
-                        // the backend is up and the relay lands.
-                        tracing::info!(backend = %backend.cfg.id, peer = %src, "bedrock connection attempt; triggering wake");
-                        let _wake = backend.ensure_waking();
+                        // RakNet handshake step 1: answer Reply1 ourselves
+                        // and wake the backend; the terminate+originate
+                        // session spawns on OCR2 (see below). Fork OCR1
+                        // carries no address/MTU/guid fields (zeroes) —
+                        // magic+protocol validity is enough; negotiated
+                        // MTU derives from packet size, as BDS does.
+                        let magic_ok = data.len() >= 17 && data[1..17] == RAKNET_MAGIC;
+                        if magic_ok {
+                            let field_mtu = crate::raknet::parse_open_connection_request_1(data)
+                                .map(|(_, m, _)| m)
+                                .unwrap_or(0);
+                            let mtu = (data.len().max(field_mtu as usize)).clamp(576, 1400) as u16;
+                            // Wrong-server guardrail: something answers
+                            // on the local port but Crafty says THIS
+                            // backend is stopped -> foreign squatter.
+                            // Timeout-wrapped: this is the shared demux
+                            // loop and must never stall on a hung Crafty.
+                            let foreign = tokio::time::timeout(
+                                Duration::from_millis(500),
+                                async {
+                                    backend.probe_bedrock().await.is_some()
+                                        && backend.crafty_running().await == Some(false)
+                                },
+                            )
+                            .await
+                            .unwrap_or(false);
+                            if foreign {
+                                tracing::error!(backend = %backend.cfg.id, peer = %src, "{}", backend.port_conflict_msg());
+                                continue;
+                            }
+                            let reply = crate::raknet::build_open_connection_reply_1(guid as i64, mtu);
+                            let _ = socket.send_to(&reply, src).await;
+                            let _wake = backend.ensure_waking();
+                        } else {
+                            tracing::debug!(backend = %backend.cfg.id, peer = %src, "raknet OCR1 bad magic; triggering wake");
+                            let _wake = backend.ensure_waking();
+                        }
+                    }
+                    Some(&crate::raknet::ID_OPEN_CONNECTION_REQUEST_2) => {
+                        match crate::raknet::parse_open_connection_request_2(data) {
+                            Some((_addr, mtu, client_guid)) => {
+                                // Wrong-server guardrail (OCR2 can arrive
+                                // without OCR1): refuse foreign squatters,
+                                // and wake even if OCR1's wake was lost.
+                                let foreign = tokio::time::timeout(
+                                    Duration::from_millis(500),
+                                    async {
+                                        backend.probe_bedrock().await.is_some()
+                                            && backend.crafty_running().await == Some(false)
+                                    },
+                                )
+                                .await
+                                .unwrap_or(false);
+                                if foreign {
+                                    tracing::error!(backend = %backend.cfg.id, peer = %src, "{}", backend.port_conflict_msg());
+                                    continue;
+                                }
+                                if sessions.len() >= MAX_RAKNET_SESSIONS && !sessions.contains_key(&src) {
+                                    tracing::warn!(backend = %backend.cfg.id, peer = %src, "raknet session cap reached; dropping OCR2");
+                                    continue;
+                                }
+                                let _wake = backend.ensure_waking();
+                                let mtu_clamped = (mtu as usize).clamp(576, 1400);
+                                let reply = crate::raknet::build_open_connection_reply_2(
+                                    guid as i64, src, mtu_clamped as u16,
+                                );
+                                let _ = socket.send_to(&reply, src).await;
+                                if sessions.contains_key(&src) {
+                                    // Retransmitted OCR2 (Reply2 was lost):
+                                    // session already exists; do not respawn.
+                                    continue;
+                                }
+                                let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1024);
+                                sessions.insert(src, tx);
+                                let backend_addr = std::net::SocketAddr::from((
+                                    std::net::Ipv4Addr::LOCALHOST,
+                                    backend.cfg.effective_local_udp_port(),
+                                ));
+                                let cfg = crate::raknet::RakNetSessionConfig {
+                                    backend: backend.clone(),
+                                    client_addr: src,
+                                    client_guid,
+                                    client_mtu: mtu_clamped,
+                                    server_guid: guid as i64,
+                                    backend_addr,
+                                    client_inbox: rx,
+                                    public_socket: socket.clone(),
+                                };
+                                let sd = shutdown.clone();
+                                tokio::spawn(crate::raknet::run_raknet_session(cfg, sd));
+                                tracing::info!(backend = %backend.cfg.id, peer = %src, "raknet session spawned");
+                            }
+                            None => {
+                                tracing::debug!(backend = %backend.cfg.id, peer = %src, "raknet OCR2 parse failed");
+                            }
+                        }
                     }
                     _ => {
-                        tracing::debug!(backend = %backend.cfg.id, peer = %src, len = n, "bedrock UDP packet ignored (unsupported in slice 1)");
+                        // Datagrams for an established session: demux.
+                        match sessions.get(&src) {
+                            Some(tx) => {
+                                match tx.try_send(data.to_vec()) {
+                                    Ok(()) => {}
+                                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                                        tracing::debug!(backend = %backend.cfg.id, peer = %src, "raknet session inbox full; dropping datagram");
+                                    }
+                                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                                        sessions.remove(&src);
+                                    }
+                                }
+                            }
+                            None => {
+                                tracing::debug!(backend = %backend.cfg.id, peer = %src, len = n, "bedrock UDP packet ignored (no session)");
+                            }
+                        }
                     }
                 }
             }

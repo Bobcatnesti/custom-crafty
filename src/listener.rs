@@ -280,7 +280,18 @@ where
 
     if is_transfer_intent {
         // Arrived via our own Transfer packet (or a manual transfer): the
-        // backend is authoritative — relay transparently, never re-auth here.
+        // backend is authoritative — relay transparently, never re-auth
+        // here. Wrong-server guardrail still applies: intent is
+        // client-controlled, so a crafted transfer-intent handshake must
+        // not relay into a foreign squatter on the backend port.
+        if backend.probe_once().await.is_some()
+            && backend.crafty_running_fresh().await == Some(false)
+        {
+            let msg = backend.port_conflict_msg();
+            tracing::error!(backend = %backend.cfg.id, "{msg}");
+            let _ = login_disconnect(&mut stream, disc_id, &msg).await;
+            return Ok(());
+        }
         return relay(stream, first_bytes, backend).await;
     }
 
@@ -309,6 +320,15 @@ where
     // Already running: proxy transparently (backend enforces its own auth;
     // no wake is needed, so no spoofable wake gate is involved).
     if backend.probe_once().await.is_some() {
+        // Wrong-server guardrail: local port answers but Crafty says this
+        // backend is stopped — a foreign server owns the port. Refuse to
+        // relay into it; tell the player/admin instead.
+        if backend.crafty_running_fresh().await == Some(false) {
+            let msg = backend.port_conflict_msg();
+            tracing::error!(backend = %backend.cfg.id, player = %login.name, "{msg}");
+            let _ = login_disconnect(&mut stream, disc_id, &msg).await;
+            return Ok(());
+        }
         return relay(stream, first_bytes, backend).await;
     }
 
@@ -589,6 +609,22 @@ where
         };
         match wake_state {
             WakeState::Ready => {
+                // Wrong-server guardrail (belt-and-suspenders vs run_wake):
+                // never Transfer into a foreign process squatting on the
+                // backend port.
+                if backend.crafty_running_fresh().await == Some(false) {
+                    let msg = backend.port_conflict_msg();
+                    tracing::error!(backend = %backend.cfg.id, player = %player_name, "{msg}");
+                    writer
+                        .write_all(&frame(
+                            profile.config_disconnect,
+                            &nbt_string_component(&msg),
+                        ))
+                        .await
+                        .ok();
+                    writer.flush().await.ok();
+                    return Ok(());
+                }
                 // The wake-time probe has now discovered the backend's real
                 // protocol via status ping. If it differs from the client's
                 // (it was unknown when the hold began), a Transfer would land

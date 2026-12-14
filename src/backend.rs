@@ -70,6 +70,9 @@ struct Inner {
     bedrock_max: Option<u32>,
     bedrock_cache: Option<(Instant, crate::bedrock::BedrockStatus)>,
     bedrock_last_failure: Option<Instant>,
+    /// Last Crafty-reported running flag for this backend (wrong-server
+    /// guardrail cache; TTLs: true 5s, false 1s, unknown 2s).
+    crafty_running_cache: Option<(Instant, Option<bool>)>,
     active_connections: usize,
     waiting_connections: usize,
     last_activity: Instant,
@@ -186,6 +189,7 @@ impl BackendHandle {
                 bedrock_max: None,
                 bedrock_cache: None,
                 bedrock_last_failure: None,
+                crafty_running_cache: None,
                 active_connections: 0,
                 waiting_connections: 0,
                 last_activity: Instant::now(),
@@ -383,6 +387,71 @@ impl BackendHandle {
             .map(|p| (p, self.effective_version_name()))
     }
 
+    /// Whether Crafty itself reports this backend as running (cached;
+    /// TTLs: true 5s, false 1s, unknown 2s so a hung Crafty does not
+    /// stampede every caller). `None` = unknown (API unreachable /
+    /// server not in status list / stub Crafty) — callers fail open in
+    /// that case. `Some(false)` while the local port answers means a
+    /// *different* server is squatting on this backend's port:
+    /// relaying would join the wrong server.
+    pub async fn crafty_running(&self) -> Option<bool> {
+        {
+            let g = self.inner.lock().unwrap();
+            if let Some((at, v)) = &g.crafty_running_cache {
+                let ttl = match v {
+                    Some(true) => Duration::from_secs(5),
+                    Some(false) => Duration::from_secs(1),
+                    None => Duration::from_secs(2),
+                };
+                if at.elapsed() < ttl {
+                    return *v;
+                }
+            }
+        }
+        self.fetch_crafty_running().await
+    }
+
+    /// Like `crafty_running` but always re-fetches (still updates the
+    /// cache). Refusal paths use this so a just-started backend is not
+    /// refused on a stale cached `Some(false)` (and vice versa).
+    pub async fn crafty_running_fresh(&self) -> Option<bool> {
+        self.fetch_crafty_running().await
+    }
+
+    async fn fetch_crafty_running(&self) -> Option<bool> {
+        let r = match self
+            .crafty
+            .server_status(&self.cfg.crafty_server_id)
+            .await
+        {
+            Ok(Some(st)) => Some(st.running),
+            _ => None,
+        };
+        let mut g = self.inner.lock().unwrap();
+        g.crafty_running_cache = Some((Instant::now(), r));
+        r
+    }
+
+    /// The local port a foreign squatter would be occupying for this
+    /// backend (Bedrock UDP port for Bedrock backends, else local_port).
+    pub fn conflict_port(&self) -> u16 {
+        let udp = self.cfg.effective_local_udp_port();
+        if udp > 0 {
+            udp
+        } else {
+            self.cfg.local_port
+        }
+    }
+
+    /// Player/admin-facing explanation for the wrong-server guardrail.
+    pub fn port_conflict_msg(&self) -> String {
+        format!(
+            "PORT_IN_USE: another server is using this backend's port (localhost:{}); \
+             Front Door will not relay into a foreign server — tell the admin to free that port",
+            self.conflict_port()
+        )
+    }
+
     /// Protocol number to claim in our status-probe handshake: the
     /// backend's known protocol, else any profile's, else 0 (vanilla
     /// status answers with its own version regardless).
@@ -420,6 +489,18 @@ impl BackendHandle {
         let mut st = crate::bedrock::ping_nethernet("127.0.0.1", self.cfg.local_port).await;
         if st.is_none() {
             st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
+        }
+        // Same identity guardrail as probe_once: a foreign answerer must
+        // not overwrite trusted Bedrock discovery/last-seen state.
+        if st.is_some() && self.crafty_running().await == Some(false) {
+            tracing::warn!(
+                backend = %self.cfg.id,
+                "bedrock probe answered but Crafty reports backend stopped; not committing discovery (possible foreign squatter)"
+            );
+            // Throttle re-probes (2s negative cache) without touching
+            // previously committed discovery state.
+            self.inner.lock().unwrap().bedrock_last_failure = Some(Instant::now());
+            return st;
         }
         self.update_bedrock_discovery(st.as_ref());
         st
@@ -551,6 +632,20 @@ impl BackendHandle {
         }
         match ping_status("127.0.0.1", self.cfg.local_port, self.probe_protocol()).await {
             Ok(info) => {
+                // Wrong-server guardrail (identity side): if Crafty says
+                // this backend is stopped while something answers, the
+                // answerer may be a foreign squatter — do NOT commit its
+                // identity/protocol/last-seen as ours (callers still get
+                // the raw info to make their own refusal decision).
+                if self.crafty_running().await == Some(false) {
+                    tracing::warn!(
+                        backend = %self.cfg.id,
+                        protocol = info.protocol,
+                        version = %info.version_name,
+                        "probe answered but Crafty reports backend stopped; not committing discovery (possible foreign squatter)"
+                    );
+                    return Some(info);
+                }
                 // The backend's own reported protocol/name are authoritative
                 // (they override any config seed). A protocol with no
                 // profiles-file row yet gets one auto-created in the
@@ -747,8 +842,18 @@ impl BackendHandle {
         }
         // Already running? (e.g. started manually in Crafty UI)
         if self.probe_once().await.is_some() {
-            self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
-            return;
+            // Wrong-server guardrail: if Crafty says THIS backend is not
+            // running, the answering process is a foreign squatter on the
+            // local port — do not mark Ready (poll loop will deadline-fail
+            // with PORT_IN_USE after the grace window).
+            if self.crafty_running_fresh().await != Some(false) {
+                self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
+                return;
+            }
+            tracing::warn!(
+                backend = %self.cfg.id,
+                "local port answers but Crafty reports this backend stopped; possible foreign server on the port"
+            );
         }
         // Bounded start attempts (M6): permanent HTTP errors (403/404/other
         // 4xx = misprovisioning) fail fast with an actionable message;
@@ -821,6 +926,13 @@ impl BackendHandle {
             }
         }
         let deadline = Instant::now() + Duration::from_secs(self.cfg.wake_timeout_secs);
+        let mut conflict_since: Option<Instant> = None;
+        // Once a foreign-squatter verdict was seen during this wake,
+        // require two consecutive answering+running polls before Ready
+        // (Crafty's running flag can flip true while our process is
+        // still dying on the occupied port and the squatter answers).
+        let mut conflict_seen = false;
+        let mut ready_streak = 0u32;
         loop {
             if !self.epoch_current(epoch) {
                 self.finish_wake(
@@ -830,9 +942,46 @@ impl BackendHandle {
                 );
                 return;
             }
-            if self.probe_once().await.is_some() {
-                self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
-                return;
+            // Readiness: Java status ping, plus Bedrock probe for Bedrock
+            // backends (their wake must not depend on the Java probe).
+            let answering = self.probe_once().await.is_some()
+                || (self.cfg.public_udp_port > 0 && self.probe_bedrock().await.is_some());
+            if answering {
+                match self.crafty_running().await {
+                    Some(false) => {
+                        // Foreign squatter (or Crafty status lag right after
+                        // start): grace window, then fail loudly.
+                        conflict_seen = true;
+                        ready_streak = 0;
+                        let since = *conflict_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() > Duration::from_secs(30) {
+                            let msg = self.port_conflict_msg();
+                            tracing::error!(backend = %self.cfg.id, "{msg}");
+                            self.finish_wake(
+                                &wake,
+                                WakeState::Failed(msg.clone()),
+                                LifecycleState::Error(msg),
+                            );
+                            return;
+                        }
+                    }
+                    _ => {
+                        if conflict_seen {
+                            ready_streak += 1;
+                            if ready_streak < 2 {
+                                // keep polling (loop tail sleeps)
+                            } else {
+                                self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
+                                return;
+                            }
+                        } else {
+                            self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
+                            return;
+                        }
+                    }
+                }
+            } else {
+                conflict_since = None;
             }
             if Instant::now() >= deadline {
                 let msg = format!(

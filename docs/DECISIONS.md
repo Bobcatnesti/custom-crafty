@@ -152,6 +152,13 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Tradeoffs:** Two enrolled backends in one Front Door cannot share the same public (bind-IP, port) pair — sequential servers that reuse a Crafty port must be enabled one at a time in Front Door. Host loopback publishes for record ports are the operator's compose responsibility (documented range/offset publishes).
 - **Revisit if:** Crafty gains dynamic published-port management from the API (then local targets could be allocated without compose ranges).
 
+## D-024 — Port conflicts fail loudly and politely (PORT_IN_USE warning everywhere)
+- **Date:** 2026-12-14 (user direction: warn both the player/admin user and Crafty admin when Front Door is turned on but the port is already taken; Front Door must not start that backend instead)
+- **Selected:** Listener bind failures classified as `AddrInUse` (io::Error chain preserved through ready channels) produce a distinct `PORT_IN_USE: backend <id> <public|Bedrock> port <ip:port> is already in use by another process; Front Door will not start this backend — free that port … or choose another public port` message: ERROR-logged, returned as HTTP 409 Conflict from the Rust admin API, recorded as the backend's `start_error` (surfaced in admin status), mapped by the Crafty handler to `409 FRONTDOOR_PORT_IN_USE` with the warning as `error_data` (shown in the Config-page save alert) plus an audit-log entry, and shown persistently as the switch detail on later Config-page loads. The backend stays unstarted (runtime torn down); no other backend is affected.
+- **Reason:** Silent or generic failures ("service unavailable") send operators hunting; a port collision is the most common enrollment failure (Docker publishes, other Front Doors, same-host servers) and the fix is always at the human's feet (free the port or pick another).
+- **Tradeoffs:** Classification relies on io::ErrorKind::AddrInUse (+ message fallback); some exotic bind failures (permission, missing address) remain generic Internal errors with the underlying OS message attached.
+- **Revisit if:** Crafty gains a port-registry (then pre-flight checks could warn before bind attempts).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

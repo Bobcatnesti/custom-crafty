@@ -26,10 +26,10 @@ index 2af2508..a007a36 100644
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..3048649
+index 0000000..84190eb
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,353 @@
 +import json
 +import logging
 +import os
@@ -121,6 +121,17 @@ index 0000000..3048649
 +    except Exception as e:  # URLError, timeout, JSON errors, ...
 +        logger.warning("Front Door admin call %s %s failed: %s", method, path, e)
 +        return None, None
++
++
++def _rust_error(payload):
++    """Extract the human-readable error text from a Rust admin payload."""
++    if not isinstance(payload, dict):
++        return ""
++    for key in ("error", "error_data", "message", "detail"):
++        v = payload.get(key)
++        if isinstance(v, str) and v.strip():
++            return v.strip()
++    return ""
 +
 +
 +def _grant_frontdoor_role(server_id):
@@ -228,6 +239,11 @@ index 0000000..3048649
 +        if status == 200 and isinstance(payload, dict):
 +            data = _state_from(payload)
 +            data["available"] = True
++            if payload.get("start_error"):
++                # Backend is enrolled but its listener failed to start
++                # (e.g. port already in use): warn, don't pretend healthy.
++                data["available"] = False
++                data["detail"] = str(payload["start_error"])
 +            self.finish_json(200, {"status": "ok", "data": data})
 +            return
 +        detail = (
@@ -343,6 +359,22 @@ index 0000000..3048649
 +                    self.finish_json(200, {"status": "ok", "data": out})
 +                    return
 +                status = status2
++                payload = payload2
++        err_text = _rust_error(payload)
++        if status == 409:
++            warn = err_text or (
++                "That port is already in use by another process. "
++                "Front Door will not start this backend — free the port or choose another."
++            )
++            self.controller.management.add_to_audit_log(
++                user_id,
++                f"Front Door NOT started for server {server_id}: {warn}",
++                server_id=server_id,
++                source_ip=self.get_remote_ip(),
++            )
++            self.finish_json(409, {"status": "error", "error": "FRONTDOOR_PORT_IN_USE",
++                                   "error_data": warn})
++            return
 +        self.controller.management.add_to_audit_log(
 +            user_id,
 +            f"failed to apply Front Door settings (admin API status {status})",

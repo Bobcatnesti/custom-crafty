@@ -527,22 +527,27 @@ pub async fn run_bedrock_udp(
     mut shutdown: watch::Receiver<bool>,
     ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
-    let bind_result =
-        UdpSocket::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port))
+    let socket = match UdpSocket::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port))
         .await
         .with_context(|| {
             format!(
                 "binding backend {} Bedrock UDP port {}",
                 backend.cfg.id, backend.cfg.public_udp_port
             )
-        });
-    if let Some(tx) = ready {
-        let _ = tx.send(match &bind_result {
-            Ok(_) => Ok(()),
-            Err(e) => Err(anyhow::anyhow!("{e:#}")),
-        });
-    }
-    let socket = bind_result?;
+        }) {
+        Ok(s) => {
+            if let Some(tx) = ready {
+                let _ = tx.send(Ok(()));
+            }
+            s
+        }
+        Err(e) => {
+            if let Some(tx) = ready {
+                let _ = tx.send(Err(e));
+            }
+            return Err(anyhow::anyhow!("bedrock UDP listener failed to bind"));
+        }
+    };
     // NetherNet (26.50+) HTTP signaling shares the same public port
     // number over TCP (RakNet-era clients use UDP on the same number).
     match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port)).await {

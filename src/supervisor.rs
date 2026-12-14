@@ -90,6 +90,8 @@ pub struct BackendStatus {
     /// Effective UDP port reaching the Bedrock backend (0 = disabled).
     pub local_udp_port: u16,
     pub registered_via_admin: bool,
+    /// Last listener start failure (e.g. PORT_IN_USE), if any.
+    pub start_error: Option<String>,
 }
 
 struct Runtime {
@@ -103,6 +105,9 @@ struct Runtime {
 struct Inner {
     registry: Registry,
     runtimes: BTreeMap<String, Runtime>,
+    /// Last listener start failure per backend (e.g. PORT_IN_USE),
+    /// surfaced via admin status so Crafty UI can warn the operator.
+    start_errors: BTreeMap<String, String>,
 }
 
 /// Hints for auto-enrollment of a Crafty server the Front Door has never
@@ -174,6 +179,7 @@ impl Supervisor {
             inner: Mutex::new(Inner {
                 registry,
                 runtimes: BTreeMap::new(),
+                start_errors: BTreeMap::new(),
             }),
             enroll,
             mutation: tokio::sync::Mutex::new(()),
@@ -209,6 +215,7 @@ impl Supervisor {
             public_udp_port: eff.public_udp_port,
             local_udp_port: eff.effective_local_udp_port(),
             registered_via_admin: entry.registered_via_admin,
+            start_error: inner.start_errors.get(id).cloned(),
         })
     }
 
@@ -301,15 +308,18 @@ impl Supervisor {
             shutdown_rx,
             Some(ready_tx),
         ));
+        let (udp_ready_tx, udp_ready_rx) = oneshot::channel();
+        let mut udp_ready_rx = Some(udp_ready_rx);
         let udp_task = if handle.cfg.public_udp_port > 0 {
             let udp_shutdown = shutdown_tx.subscribe();
             let h = handle.clone();
             Some(tokio::spawn(crate::bedrock::run_bedrock_udp(
                 h,
                 udp_shutdown,
-                None,
+                Some(udp_ready_tx),
             )))
         } else {
+            udp_ready_rx = None;
             None
         };
         {
@@ -326,14 +336,66 @@ impl Supervisor {
         }
         // Surface an immediate bind failure instead of reporting success:
         // the listener signals readiness only after a successful bind.
+        fn port_in_use(e: &anyhow::Error) -> bool {
+            e.chain().any(|c| {
+                c.downcast_ref::<std::io::Error>()
+                    .map(|io| io.kind() == std::io::ErrorKind::AddrInUse)
+                    .unwrap_or(false)
+            }) || format!("{e:#}").contains("Address already in use")
+        }
         let ready = tokio::time::timeout(Duration::from_secs(5), ready_rx).await;
-        let start_err: Option<String> = match ready {
+        // (message, is_addr_in_use, is_udp)
+        let mut start_err: Option<(String, bool, bool)> = match ready {
             Ok(Ok(Ok(()))) => None,
-            Ok(Ok(Err(e))) => Some(format!("{e:#}")),
-            Ok(Err(_)) => Some("listener exited before signalling readiness".into()),
-            Err(_) => Some("listener did not signal readiness within 5s".into()),
+            Ok(Ok(Err(e))) => Some((format!("{e:#}"), port_in_use(&e), false)),
+            Ok(Err(_)) => Some(("listener exited before signalling readiness".into(), false, false)),
+            Err(_) => Some(("listener did not signal readiness within 5s".into(), false, false)),
         };
-        if let Some(err) = start_err {
+        if start_err.is_none() {
+            if let Some(rx) = udp_ready_rx.take() {
+                match tokio::time::timeout(Duration::from_secs(5), rx).await {
+                    Ok(Ok(Ok(()))) => {}
+                    Ok(Ok(Err(e))) => {
+                        start_err = Some((format!("{e:#}"), port_in_use(&e), true))
+                    }
+                    Ok(Err(_)) => {
+                        start_err =
+                            Some(("bedrock listener exited before signalling readiness".into(), false, true))
+                    }
+                    Err(_) => {
+                        start_err =
+                            Some(("bedrock listener did not signal readiness within 5s".into(), false, true))
+                    }
+                }
+            }
+        }
+        if let Some((err, in_use, is_udp)) = start_err {
+            // Record the failure for admin status / Crafty warning display.
+            let recorded = if in_use {
+                let (ip, port) = if is_udp {
+                    (
+                        handle.cfg.effective_public_bind(),
+                        handle.cfg.public_udp_port,
+                    )
+                } else {
+                    (
+                        handle.cfg.effective_public_bind(),
+                        handle.cfg.public_port,
+                    )
+                };
+                let what = if is_udp { "Bedrock" } else { "public" };
+                format!(
+                    "PORT_IN_USE: backend {id} {what} port {ip}:{port} is already in use by another process; \
+                     Front Door will not start this backend — free that port (stop the conflicting listener) \
+                     or choose another public port"
+                )
+            } else {
+                format!("backend {id} failed to start listening: {err}")
+            };
+            {
+                let mut inner = self.lock_inner();
+                inner.start_errors.insert(id.to_string(), recorded.clone());
+            }
             let rt = {
                 let mut inner = self.lock_inner();
                 inner.runtimes.remove(id)
@@ -346,9 +408,16 @@ impl Supervisor {
                 }
                 let _ = (&mut rt.task).await;
             }
-            return Err(AdminError::Internal(format!(
-                "backend {id} failed to start listening: {err}"
-            )));
+            if in_use {
+                tracing::error!(backend = %id, "{recorded}");
+                return Err(AdminError::Conflict(recorded));
+            }
+            return Err(AdminError::Internal(recorded));
+        }
+        // Started cleanly: clear any previous start failure.
+        {
+            let mut inner = self.lock_inner();
+            inner.start_errors.remove(id);
         }
         // Only arm the startup idle check once the listener is proven up.
         handle.schedule_startup_idle_check();
@@ -366,6 +435,7 @@ impl Supervisor {
         };
         let rt = {
             let mut inner = self.lock_inner();
+            inner.start_errors.remove(id);
             inner.runtimes.remove(id)
         };
         if let Some(mut rt) = rt {

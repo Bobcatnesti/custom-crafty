@@ -26,21 +26,29 @@ pub async fn run_listener(
     mut shutdown: watch::Receiver<bool>,
     ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
-    let bind_result = TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_port))
+    // Preserve the io::Error chain in the ready signal so callers can
+    // classify AddrInUse (PORT_IN_USE warning) instead of stringifying.
+    let listener = match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_port))
         .await
         .with_context(|| {
             format!(
                 "binding backend {} public port {}",
                 backend.cfg.id, backend.cfg.public_port
             )
-        });
-    if let Some(tx) = ready {
-        let _ = tx.send(match &bind_result {
-            Ok(_) => Ok(()),
-            Err(e) => Err(anyhow::anyhow!("{e:#}")),
-        });
-    }
-    let listener = bind_result?;
+        }) {
+        Ok(l) => {
+            if let Some(tx) = ready {
+                let _ = tx.send(Ok(()));
+            }
+            l
+        }
+        Err(e) => {
+            if let Some(tx) = ready {
+                let _ = tx.send(Err(e));
+            }
+            return Err(anyhow::anyhow!("listener failed to bind"));
+        }
+    };
     tracing::info!(backend = %backend.cfg.id, port = backend.cfg.public_port, "listening");
     loop {
         tokio::select! {

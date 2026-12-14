@@ -782,7 +782,6 @@ impl Supervisor {
                 }
             }
         };
-        let public = alloc(&mut used, self.enroll.public_port_base, "public")?;
         let (local, bind_field) = if self.enroll.loopback_bind {
             let hint = hints.bind_port_hint;
             if hint == 0 {
@@ -800,6 +799,20 @@ impl Supervisor {
         } else {
             let b = alloc(&mut used, self.enroll.bind_port_base, "bind")?;
             (b, b)
+        };
+        // Public port: with a specific public_bind IP, players type the
+        // server's own (allocated bind) port number — no collision with
+        // loopback publishes. Without it, legacy disjoint public pool.
+        let public = if self.enroll.public_bind.is_some() {
+            let p = if self.enroll.loopback_bind {
+                local
+            } else {
+                bind_field
+            };
+            used.insert(p);
+            p
+        } else {
+            alloc(&mut used, self.enroll.public_port_base, "public")?
         };
         // Protocol identity is discovered by status ping; the enroll
         // seeds (when set) only label sleeping status pre-discovery.
@@ -829,7 +842,7 @@ impl Supervisor {
             transfer_host: self.enroll.transfer_host.clone(),
             server_dir: hints.server_dir.trim().to_string(),
             loopback_bind: self.enroll.loopback_bind,
-            bind_port: bind_field, public_udp_port: 0, local_udp_port: 0,
+            bind_port: bind_field, public_udp_port: 0, local_udp_port: 0, public_bind: self.enroll.public_bind.clone(),
             protocol_version: self.enroll.protocol_version,
             server_version_name: version_name,
             max_players: 20,

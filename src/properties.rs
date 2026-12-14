@@ -412,7 +412,7 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: server_dir.display().to_string(),
             loopback_bind: true,
-            bind_port: 0, public_udp_port: 0, local_udp_port: 0,
+            bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,

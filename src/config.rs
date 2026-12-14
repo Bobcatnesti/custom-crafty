@@ -87,6 +87,14 @@ pub struct BackendConfig {
     /// set this to the host-published UDP port.
     #[serde(default)]
     pub local_udp_port: u16,
+    /// Optional specific IP for the public listeners (TCP Java +
+    /// Bedrock UDP/TCP) instead of 0.0.0.0. Binding only the LAN IP
+    /// (e.g. "192.168.1.244") avoids colliding with Docker's loopback
+    /// publishes on the same port number, so `public_port` can equal
+    /// the backend's own port (`<device IP>:25600 -> localhost:25600`).
+    /// None = 0.0.0.0 (all interfaces).
+    #[serde(default)]
+    pub public_bind: Option<String>,
     /// Optional seed for this backend's Minecraft protocol version.
     /// Normally left unset: the backend's real protocol + version name
     /// are discovered from its own status ping (`version.protocol` /
@@ -196,6 +204,12 @@ pub struct EnrollConfig {
     pub public_port_base: u16,
     #[serde(default = "default_bind_port_base")]
     pub bind_port_base: u16,
+    /// Optional specific IP for auto-enrolled public listeners. When set,
+    /// the public port equals the allocated bind port (players type the
+    /// server's own port number on this IP; no host bind collision with
+    /// loopback publishes). Unset = legacy disjoint public pool.
+    #[serde(default)]
+    pub public_bind: Option<String>,
     /// Optional protocol seed for auto-enrolled backends (normally unset:
     /// discovered by status ping after the backend first runs).
     #[serde(default)]
@@ -227,6 +241,7 @@ impl Default for EnrollConfig {
             loopback_bind: true,
             public_port_base: default_public_port_base(),
             bind_port_base: default_bind_port_base(),
+            public_bind: None,
             protocol_version: None,
             version_name: None,
         }
@@ -323,6 +338,23 @@ impl BackendConfig {
         }
     }
 
+    /// IP the public listeners bind (0.0.0.0 unless `public_bind` is set
+    /// to a specific address).
+    pub fn effective_public_bind(&self) -> IpAddr {
+        self.public_bind
+            .as_deref()
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+    }
+
+    /// True when bound to one specific non-loopback address (the
+    /// `<device IP>:<port>` shape), which does not collide with
+    /// loopback-only Docker publishes on the same port number.
+    pub fn public_bind_specific(&self) -> bool {
+        let ip = self.effective_public_bind();
+        !ip.is_unspecified() && !ip.is_loopback()
+    }
+
     /// Effective UDP port reaching the Bedrock backend (0 = disabled).
     pub fn effective_local_udp_port(&self) -> u16 {
         if self.public_udp_port == 0 {
@@ -342,8 +374,10 @@ impl BackendConfig {
 pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
     let mut ids: HashSet<&str> = HashSet::new();
     let mut crafty_ids: HashSet<&str> = HashSet::new();
-    let mut ports: HashSet<u16> = HashSet::new();
-    let mut udp_ports: HashSet<u16> = HashSet::new();
+    let mut publics: HashSet<(IpAddr, u16)> = HashSet::new();
+    let mut locals: HashSet<u16> = HashSet::new();
+    let mut udp_publics: HashSet<(IpAddr, u16)> = HashSet::new();
+    let mut udp_locals: HashSet<u16> = HashSet::new();
     let mut dirs: HashSet<String> = HashSet::new();
     for b in backends {
         validate_backend(b)?;
@@ -360,26 +394,49 @@ pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
         if !crafty_ids.insert(&b.crafty_server_id) {
             bail!("duplicate crafty_server_id {}", b.crafty_server_id);
         }
-        if !ports.insert(b.public_port) {
+        if !publics.insert((b.effective_public_bind(), b.public_port)) {
             bail!("duplicate/conflicting public_port {}", b.public_port);
         }
-        if !ports.insert(b.local_port) {
+        if !locals.insert(b.local_port) {
             bail!("duplicate/conflicting local_port {}", b.local_port);
         }
         // UDP (Bedrock) port space is separate from TCP, but must be
         // internally consistent: public listener vs local targets.
         if b.public_udp_port > 0 {
-            if !udp_ports.insert(b.public_udp_port) {
+            if !udp_publics.insert((b.effective_public_bind(), b.public_udp_port)) {
                 bail!("duplicate/conflicting public_udp_port {}", b.public_udp_port);
             }
             let local_udp = b.effective_local_udp_port();
-            if !udp_ports.insert(local_udp) {
+            if !udp_locals.insert(local_udp) {
                 bail!("duplicate/conflicting local_udp_port {}", local_udp);
             }
         }
         let dir = b.server_dir.trim().trim_end_matches('/');
         if !dir.is_empty() && !dirs.insert(dir.to_string()) {
             bail!("duplicate server_dir {dir:?} (backend {})", b.id);
+        }
+    }
+    // Cross-check public vs local numbers: equal numbers are only safe
+    // when the public listener binds one specific non-loopback address
+    // (the <device IP>:P -> localhost:P shape), which cannot collide
+    // with loopback-only Docker publishes on the same port number.
+    for b in backends {
+        if !b.public_bind_specific() {
+            for o in backends {
+                if b.public_port == o.local_port {
+                    bail!(
+                        "public_port {} of backend {} conflicts with local_port of backend {} \
+                         (set public_bind to a specific LAN IP to allow <IP>:{} -> localhost:{})",
+                        b.public_port, b.id, o.id, b.public_port, b.public_port
+                    );
+                }
+                if b.public_udp_port > 0 && b.public_udp_port == o.effective_local_udp_port() {
+                    bail!(
+                        "public_udp_port {} of backend {} conflicts with local_udp_port of backend {}",
+                        b.public_udp_port, b.id, o.id
+                    );
+                }
+            }
         }
     }
     Ok(())
@@ -416,8 +473,21 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
     if b.public_port == 0 || b.local_port == 0 {
         bail!("backend {}: ports must be > 0", b.id);
     }
-    if b.public_port == b.local_port {
-        bail!("backend {}: public_port and local_port must differ", b.id);
+    if let Some(pb) = &b.public_bind {
+        if pb.trim().is_empty() || pb.trim().parse::<IpAddr>().is_err() {
+            bail!(
+                "backend {}: public_bind {:?} must be a valid IP address (or unset for 0.0.0.0)",
+                b.id,
+                pb
+            );
+        }
+    }
+    if b.public_port == b.local_port && !b.public_bind_specific() {
+        bail!(
+            "backend {}: public_port and local_port must differ \
+             (or set public_bind to one specific LAN IP to allow <IP>:{} -> localhost:{})",
+            b.id, b.public_port, b.public_port
+        );
     }
     if b.local_udp_port > 0 && b.public_udp_port == 0 {
         bail!(
@@ -426,7 +496,10 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
             b.id
         );
     }
-    if b.public_udp_port > 0 && b.public_udp_port == b.effective_local_udp_port() {
+    if b.public_udp_port > 0
+        && b.public_udp_port == b.effective_local_udp_port()
+        && !b.public_bind_specific()
+    {
         // Same-host Bedrock: Front Door public UDP and the backend's own
         // UDP bind would collide on one host. (effective defaults to
         // public when local_udp_port=0, so this only fires on explicit
@@ -567,6 +640,11 @@ impl FrontDoorConfig {
             }
             if self.enroll.public_port_base == 0 || self.enroll.bind_port_base == 0 {
                 bail!("enroll port bases must be > 0");
+            }
+            if let Some(pb) = &self.enroll.public_bind {
+                if pb.trim().is_empty() || pb.trim().parse::<IpAddr>().is_err() {
+                    bail!("enroll.public_bind must be a valid IP address (or unset)");
+                }
             }
             if let Some(p) = self.enroll.protocol_version {
                 if p <= 0 {
@@ -802,6 +880,30 @@ transfer_host = "127.0.0.1"
         let on = format!("{GOOD}\n[enroll]\nenabled = true\ntransfer_host = \"192.168.1.10\"\nloopback_bind = false\n");
         let cfg = FrontDoorConfig::from_toml_str(&on).unwrap();
         assert!(cfg.enroll.enabled && !cfg.enroll.loopback_bind);
+    }
+
+    #[test]
+    fn public_bind_specific_ip_allows_same_public_and_local_port() {
+        // <device IP>:25600 -> localhost:25600 shape: specific LAN bind
+        // does not collide with the loopback publish on the same number.
+        let same_num = GOOD.replacen(
+            "public_port = 25565",
+            "public_port = 25566\npublic_bind = \"192.168.1.244\"",
+            1,
+        );
+        let cfg = FrontDoorConfig::from_toml_str(&same_num).unwrap();
+        assert_eq!(cfg.backends[0].effective_public_bind().to_string(), "192.168.1.244");
+        assert!(cfg.backends[0].public_bind_specific());
+        // Without the specific bind, public == local is rejected.
+        let no_bind = GOOD.replacen("public_port = 25565", "public_port = 25566", 1);
+        assert!(FrontDoorConfig::from_toml_str(&no_bind).is_err());
+        // Invalid IP rejected.
+        let bad_ip = GOOD.replacen(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\npublic_bind = \"not-an-ip\"",
+            1,
+        );
+        assert!(FrontDoorConfig::from_toml_str(&bad_ip).is_err());
     }
 
     #[test]

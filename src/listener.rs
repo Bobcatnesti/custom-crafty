@@ -26,7 +26,7 @@ pub async fn run_listener(
     mut shutdown: watch::Receiver<bool>,
     ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
-    let bind_result = TcpListener::bind(("0.0.0.0", backend.cfg.public_port))
+    let bind_result = TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_port))
         .await
         .with_context(|| {
             format!(
@@ -712,7 +712,7 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: dir.display().to_string(),
             loopback_bind: true,
-            bind_port: 0, public_udp_port: 0, local_udp_port: 0,
+            bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,

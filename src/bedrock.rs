@@ -527,7 +527,8 @@ pub async fn run_bedrock_udp(
     mut shutdown: watch::Receiver<bool>,
     ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
-    let bind_result = UdpSocket::bind(("0.0.0.0", backend.cfg.public_udp_port))
+    let bind_result =
+        UdpSocket::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port))
         .await
         .with_context(|| {
             format!(
@@ -544,7 +545,7 @@ pub async fn run_bedrock_udp(
     let socket = bind_result?;
     // NetherNet (26.50+) HTTP signaling shares the same public port
     // number over TCP (RakNet-era clients use UDP on the same number).
-    match TcpListener::bind(("0.0.0.0", backend.cfg.public_udp_port)).await {
+    match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port)).await {
         Ok(listener) => {
             let b = backend.clone();
             let mut sd = shutdown.clone();

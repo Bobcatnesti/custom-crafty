@@ -138,6 +138,13 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Tradeoffs:** Two relay implementations to maintain; NetherNet media relaying needs candidate rewriting (identity assertions are fingerprint-bound, so transparent DTLS passthrough via rewritten candidates — not termination — is required). Crafty-container BDS requires `loopback_bind=false` (blank `server-ip`) plus published TCP+UDP ports.
 - **Revisit if:** Mojang removes RakNet compatibility from clients entirely (then drop the UDP path) or ships a signaling change (treat like a Java protocol bump: probe + template update).
 
+## D-022 — Public listeners can bind one specific IP (`public_bind`); public port defaults to the server's own port
+- **Date:** 2026-12-14 (user direction: `<device IP>:25600 -> localhost:25600`, players must type the server's own port)
+- **Selected:** Optional per-backend `public_bind` (single IP; unset = 0.0.0.0). When set to a specific non-loopback address (e.g. the LAN IP), public and local ports may be numerically equal — the specific-IP bind cannot collide with loopback-only Docker publishes on the same number, giving the literal mapping `<device IP>:P -> 127.0.0.1:P -> container:P`. Validation allows public==local only in that shape (same for Bedrock UDP). Auto-enroll gains `[enroll] public_bind`: when set, the allocated bind port is also the public port (instead of the disjoint 25700+ pool); unset keeps the legacy disjoint-pool behavior (D-018) for compat.
+- **Reason:** The disjoint pools existed only to avoid host bind collisions with loopback publishes. Binding the LAN IP specifically removes the collision while preserving the player-facing port the user chose when creating the server in Crafty — no invented 25700-style numbers in the player experience.
+- **Tradeoffs:** Two backends can no longer be distinguished by port alone if they share bind IP + number (validation still rejects real socket collisions). Operators must know their LAN IP; DHCP changes require updating the config/registration.
+- **Revisit if:** multi-homed hosts need per-backend interface selection beyond one IP (field already per-backend).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

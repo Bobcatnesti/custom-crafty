@@ -102,5 +102,6 @@ Crafty compatibility may only be claimed from tests against the pinned real inst
 | Minecraft Java | 1.20.1 (763), 1.19.4 (762), 1.19.2 (760), 1.19 (759) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; optional-UUID LoginStart handled via presence bytes), 2026-12-14 |
 | Minecraft Java | 1.18.2 (758), 1.17.1 (756), 1.16.5 (754), 1.16 (735), 1.15.2 (578) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; 754 via neighbor-verified row), 2026-12-14 |
 | Minecraft Java | 1.14.4 (498), 1.13 (393), 1.12.2 (340), 1.12 (335) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow), 2026-12-14 |
-| Minecraft Java | 1.10.2 (210), 1.9 (107), 1.8.9 (47) | IN PROGRESS | Final chunk queued (prefetch pipelining landed); rows present (candidate/`auto_generated` until live-verified) |
+| Minecraft Java | 1.10.2 (210), 1.9 (107), 1.8.9 (47) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; download pipelining), 2026-12-14 — **downward representative matrix complete: 21/21 PASS** |
+| Minecraft Java | other release protocols (27 between representatives) | CANDIDATE | Rows generated (minecraft-data/jar/neighbor-equal, `auto_generated: true`); era covered by representative evidence above, not individually live-run — runtime auto-provisioning is the fallback |
 | Minecraft Bedrock | — | UNSUPPORTED (later track) | Designed-for only; patch switch renders for Bedrock type but no protocol support yet |

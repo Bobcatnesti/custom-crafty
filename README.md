@@ -138,6 +138,7 @@ Dig deeper:
 - [docs/MILESTONES.md](docs/MILESTONES.md) — milestone plan & gates (G-C1 passed: real minimized 26.2 lifecycle)
 - [docs/WIKI-RESEARCH.md](docs/WIKI-RESEARCH.md) — what the offline wiki does/doesn't prove for the protocol work
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — dev environment, versions, restart commands
+- [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) — step-by-step maintenance recipes for small/local models (4B / 6 GB VRAM) and new humans; start with [AGENTS.md](AGENTS.md)
 - [docs/UPDATING.md](docs/UPDATING.md) — for future agents: what to do when Crafty/Minecraft updates break this
 - [crafty-patch/](crafty-patch/) — trial Crafty patch adding the Front Door switch to the server Config page
 - [references/minecraft-wiki/](references/minecraft-wiki/) — how the offline Minecraft Wiki archive is searched/retrieved

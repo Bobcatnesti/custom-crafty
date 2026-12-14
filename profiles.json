@@ -203,7 +203,7 @@
     {
       "protocol": 335,
       "version_name": "1.12",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -253,7 +253,7 @@
     {
       "protocol": 340,
       "version_name": "1.12.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -278,7 +278,7 @@
     {
       "protocol": 393,
       "version_name": "1.13",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -453,7 +453,7 @@
     {
       "protocol": 498,
       "version_name": "1.14.4",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -528,7 +528,7 @@
     {
       "protocol": 578,
       "version_name": "1.15.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -553,7 +553,7 @@
     {
       "protocol": 735,
       "version_name": "1.16",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -653,7 +653,7 @@
     {
       "protocol": 754,
       "version_name": "1.16.5",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -703,7 +703,7 @@
     {
       "protocol": 756,
       "version_name": "1.17.1",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -753,7 +753,7 @@
     {
       "protocol": 758,
       "version_name": "1.18.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -778,7 +778,7 @@
     {
       "protocol": 759,
       "version_name": "1.19",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -803,7 +803,7 @@
     {
       "protocol": 760,
       "version_name": "1.19.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -853,7 +853,7 @@
     {
       "protocol": 762,
       "version_name": "1.19.4",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -878,7 +878,7 @@
     {
       "protocol": 763,
       "version_name": "1.20.1",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -903,7 +903,7 @@
     {
       "protocol": 764,
       "version_name": "1.20.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -928,7 +928,7 @@
     {
       "protocol": 765,
       "version_name": "1.20.4",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -953,7 +953,7 @@
     {
       "protocol": 766,
       "version_name": "1.20.6",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -978,7 +978,7 @@
     {
       "protocol": 767,
       "version_name": "1.21.1",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -1153,7 +1153,7 @@
     {
       "protocol": 774,
       "version_name": "1.21.11",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,
@@ -1178,7 +1178,7 @@
     {
       "protocol": 775,
       "version_name": "26.1.2",
-      "auto_generated": true,
+      "auto_generated": false,
       "handshake_intention": 0,
       "status_response": 0,
       "status_ping": 1,

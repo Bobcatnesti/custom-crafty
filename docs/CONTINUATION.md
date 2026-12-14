@@ -1,7 +1,9 @@
 # CONTINUATION — resume point (read this first after any compaction)
 
-Last updated: 2026-12-14 (during Bedrock slice 2). If this file and the
-chat disagree, this file + `docs/ARCHITECTURE.md` compatibility table win.
+Last updated: 2026-12-14 (all planned phases complete incl. final audit;
+next work = Crafty patch backport > M9 hardening > M10 packaging).
+If this file and the chat disagree, this file +
+`docs/ARCHITECTURE.md` compatibility table win.
 
 ## Objective (unchanged)
 Finish Front Door: shared Rust/Tokio process fronting many Minecraft
@@ -48,12 +50,19 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 59–60 unit tests pass, clippy clean.
 
 ### Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`)
-- `BDS-Minimal` Crafty server id `a16a5e9b-88f6-4629-8b24-5866e96d04e3`,
-  BDS 1.26.66.1 (protocol 2225), dir
-  `~/dev/crafty4-isolated/data/servers/a16a5e9b-.../`, command
-  `./bedrock_server` (NOT `LD_LIBRARY_PATH=. …` — Crafty execs argv lists,
-  that breaks; verified). Zip staged at `data/import/upload/` (Crafty
-  *consumes* the upload archive on import — re-copy before recreating).
+- `BDS-Minimal` Crafty server id `787ec382-61c0-43e1-bdd5-14df752d7441`
+  (recreated 2026-12-14; old `a16a5e9b…` deleted), BDS 1.26.66.1
+  (protocol 2225), dir
+  `~/dev/crafty4-isolated/data/servers/787ec382-…/`, command currently
+  `timeout 999999 ./bedrock_server` (wrapper did NOT cure startup
+  flakiness; plain `./bedrock_server` also worked after Crafty restart.
+  NOT `LD_LIBRARY_PATH=. …` — Crafty execs argv lists, that breaks;
+  verified). Zip staged at `data/import/upload/` (Crafty *consumes* the
+  upload archive on import — re-copy before recreating;
+  `~/dev/crafty4-isolated/data/import/bedrock-server-1.26.66.1.zip` is the
+  durable copy). Current `/tmp/bds-server.json` on Wyse holds the new id.
+  `server.properties` has `online-mode=false` (verified as-shipped in
+  this fixture; see SDP diagnosis below).
 - Compose publishes: `127.0.0.1:19132:19132/udp` + `/tcp`,
   `127.0.0.1:25575:25575/tcp`, GC1 `25566`, test_by_user `25570->25565`,
   M8-era `25568/25569`, range `25600-25699/tcp`. Recreate loses the patch:
@@ -90,34 +99,138 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 - Mojang `networkId` = decimal u64 string (guide §9). Dashed UUID → BDS
   `400 Expected /v1/join/{networkId}`.
 - BDS SDP answers use **chunked** HTTP encoding; `http_exchange` decodes
-  it (unit-tested). Still-open anomaly: one live run returned a 4-byte
-  body `37` through Front Door (relays=0) — diagnose before claiming
-  session proof: raw-probe direct vs via-Front-Door byte dumps.
+  it (unit-tested).
+- **SDP `37` anomaly (2026-12-14, direct evidence):** direct-to-BDS POST
+  (bypassing Front Door) returns `200 Content-Length: 2 body=b'37'` for
+  EVERY non-empty body tried — valid aiortc offers (UDP/TCP candidates,
+  1–3 fingerprints, rtcp-mux, loopback candidates, single-channel,
+  Chrome-shaped handcrafted), garbage text, and all `a=identity`
+  envelope variants (dummy/JWT-dummy assertions, several domains).
+  Endpoint staging proven: bad nid format → `400 Expected
+  /v1/join/{networkId}`; nid `0` → `400 Invalid networkId`; empty body →
+  `400 Missing SDP offer in request body`; any non-empty body → `200`
+  + `37`. Fixture was already `online-mode=false` (identity hypothesis
+  in that form dead). Binary strings (`/tmp/bds-strings.txt` on Wyse,
+  2.6M lines): BDS uses stock libwebrtc (`SdpOfferAnswerHandler`, trickle
+  ICE) + JSON-RPC signaling service (`sendJsonRpcSignal` →
+  `Async<ESessionError>` — `37` is very likely an ESessionError code
+  returned as body with HTTP 200). Identity: `a=identity:` = base64 JSON
+  envelope `{"idp":{"domain","protocol"},"assertion"}` (src-deps
+  `NetherNet/src/IdentityAssertion.cpp`), checked against SDP
+  fingerprint. Last fake-client shot in flight: properly self-signed
+  ES384/RS256 JWT assertions (x5c + fingerprint claim, Bedrock-shaped
+  claims). If still `37`, gate = Mojang-chain verification and/or
+  signaling-service peer registration (fake nid not registered) →
+  fake-client session proof impossible without a real signed-in
+  Bedrock client; Front Door's transparent proxy remains correct by
+  design for real clients. Do NOT claim session proof until BDS
+  returns a real SDP answer (body starting `v=0`).
+- Crafty command consumer can **wedge**: after external `pkill`s of a
+  managed BDS process, start POSTs returned `{"status":"ok"}` + audit-log
+  lines but nothing launched (no "Launching Server" log, no process).
+  Fix that worked: `docker restart crafty4-isolated`, re-copy the 4 patch
+  files from the clone, restart again; BDS then bound within 10s.
+- BDS stdin matters: held-open stdin pipe stalls BDS pre-bind (10+ min);
+  stdin `/dev/null` (EOF) or delayed-EOF `(sleep 20; cat) | …` binds in
+  ~10–20s (container A/B test). Crafty's own pipe behavior is
+  inconsistent (sometimes fast, sometimes never) — retry logic in tests
+  is load-bearing; a clean Crafty restart also resets it.
 - Wyse egress to minecraft.net/PyPI stalls intermittently (curl HTTP/2
   INTERNAL_ERROR, 0-byte hangs). Workarounds that worked: laptop download
   + scp; `curl --http1.1`; pip retries. HEAD requests often succeed while
-  GET bodies stall.
+  GET bodies stall. **2026-12-14 update:** curl (schannel on laptop,
+  OpenSSL on Wyse) now gets connection-reset at first body byte from the
+  Azure CDN (`bedrockdedicatedserver` → blob storage) on BOTH machines,
+  while **Python urllib with a browser User-Agent downloads fine**
+  (TLS-fingerprint throttling). Use a small Python downloader with
+  Range-resume for BDS zips; verify Content-Length (1.21.44.01 =
+  57,830,534 bytes).
 
 ## Remaining plan (in order, acceptance criteria)
-1. **SDP diagnosis finish:** raw byte dumps direct vs via Front Door;
-   fix any proxy mangling (chunked, headers, body framing).
-   Done when: valid aiortc offer → BDS 200 SDP answer relayed intact.
-2. **WebRTC session proof:** `tests/e2e_bedrock_webrtc.py` → channels
-   open through relays → framed `RequestNetworkSettings (0xC1, BE i32
-   protocol)` → `NetworkSettings (0x8F)` received → `BEDROCK_WEBRTC_PASS`.
-   If BDS demands `a=identity`: implement offline-acceptable assertion
-   path for `online-mode=false` per Mojang guide §5 (missing assertion
-   is a server-policy decision) or document rejection with evidence.
-3. **Wrong-server guardrail:** before wake-ready/relay, verify Crafty
-   says *this* UUID is running (cache 5s, fail-open on unknown/stub).
-   If local port answers but Crafty says stopped → refuse relay/wake,
-   player disconnect with PORT_IN_USE reason, admin warning. Prevents
-   joining the wrong same-port server (scenarios analyzed 2026-12-14).
-4. **RakNet-era relay (≤26.59):** terminate+originate RakNet proxy;
-   old BDS in Crafty + fake RakNet client live cycle.
-5. **Cleanup:** unregister stale `real-test` Front Door entry; handler
-   auto-enroll (allocate mode) PATCHes Crafty record port to allocated
-   bind so panel monitoring never goes stale again.
+1. **SDP diagnosis — DONE 2026-12-14:** BDS itself returns `200` +
+   body `37` (ESessionError numeric) to *any* non-empty POST
+   /v1/join/{nid} from an unauthenticated fake client — valid/garbage/
+   Chrome-shaped SDP, all identity-envelope and self-signed-JWT
+   variants, all nids (evidence in Bedrock gotchas below). Front Door
+   relayed it faithfully (200, relays=0); no proxy mangling found
+   (chunked decoding unit-tested). No fix needed/possible client-side.
+2. **WebRTC session proof — BLOCKED with evidence:** fake-client proof
+   (`BEDROCK_WEBRTC_PASS`) requires a Mojang-signed identity assertion
+   and/or signaling-service-registered networkId, which a fake client
+   cannot mint. Front Door's transparent SDP+ICE relay is correct by
+   design for real signed-in Bedrock clients (they generate their own
+   offer/identity; FD only rewrites answer candidates to relays).
+   Remaining proof = real Bedrock client/device run. Keep Bedrock
+   table row PARTIAL with this evidence; do not claim session proof
+   from mocks.
+3. **Wrong-server guardrail — DONE + live-verified 2026-12-14
+   (uncommitted):** `BackendHandle::crafty_running()` (5s cache,
+   fail-open on unknown/stub) + `port_conflict_msg()`. Wired into: Java
+   already-running relay refuse, pre-Transfer re-check, `run_wake`
+   ready gating with 30s grace then PORT_IN_USE fail, Bedrock GET
+   `/v1/join` live-proxy suppression, SDP POST refuse (503), RakNet
+   OCR1 refuse. Bedrock wake readiness now polls Bedrock probe too.
+   Live proof: `tests/e2e_decoy_guardrail.py` → `DECOY_GUARDRAIL_PASS`
+   (fake squatter answered probes only; player got PORT_IN_USE
+   disconnect; 0 relayed bytes; GC1 stopped in Crafty throughout).
+   Docs: D-025 to write at commit time. NOTE: full-suite
+   `auto_register_allocates...` unit test flaked once under parallel
+   load (passes standalone) — pre-existing `free_port()` bind race,
+   harden during audit if it recurs.
+4. **RakNet-era relay — CODE DONE 2026-12-14 (uncommitted), live
+   debugging:** new `src/raknet.rs` terminate+originate proxy (67 unit
+   tests pass, clippy clean). Listener in `run_bedrock_udp`. First live
+   run: fake client ↔ FD handshake OK, wake+discovery OK, but FD→BDS
+   originate stalled at OCR2. Root cause found via the PyPI `raknet`
+   library (known-good client, installed user-local on Wyse; removal:
+   `pip uninstall --user raknet`) + in-container AF_PACKET captures:
+   **Bedrock's RakNet fork deviates from stock SL3** —
+   OCR1 = `[05][magic][proto=11][all-zero padding to MTU]` (no
+   addr/mtu/guid fields; BDS derives negotiated MTU from packet size:
+   Reply1 mtu = min(len+28, 1400); wrong proto byte → `0x19`
+   IncompatibleProtocolVersion `[19][expected=11][magic]`);
+   OCR2 = `[07][magic16][addr][mtu BE][guid BE]` (34 bytes; magic
+   INCLUDED, unlike stock SL3);
+   SystemAddress IPv4 bytes are **bitwise-inverted** (~127.0.0.1 =
+   `80 ff ff fe`), port BE; OCR2/NIC address slots carry the **server**
+   address (as the connecting side knows it), internal slots mostly
+   `04 ffffffff 0000` (=0.0.0.0:0 inverted);
+   post-Reply2 the client sends a reliable **ConnectionRequest
+   (0x09)** `[09][guid][time][00]` then NIC (0x13) reliable-ordered;
+   datagram byte0 = 0x84 in the lib (ours 0x80 TBD);
+   ACK format confirmed `[C0][count u16 BE][01|00 records u24LE]`.
+   Fixture: `BDS-Old-RakNet` `b843dc26-8007-407e-a285-a41be0c2fad2`
+   in isolated Crafty, BDS 1.21.44.01 protocol **748**, properties
+   online-mode=false, port 19132 (published UDP).
+   **LIVE PASS 2026-12-14:** `BEDROCK_RAKNET_PASS` — fake fork-format
+   client → FD → BDS, NetworkSettings (0x8F) relayed back. Extra fork
+   details learned: ACK kinds swapped vs stock SL3 (0x01=single,
+   0x00=range); pre-NetworkSettings Bedrock batches are
+   **uncompressed** (FE+varint-len+packet; compressed batch →
+   DisconnectPacket reason 98); fake client must auto-Pong
+   ConnectedPing; Reply2 = `[08][magic][guid][clientAddr fork][mtu]
+   [00]`; Accepted = `[10][external][0000][internalx20][time][guid]`
+   (166 B); NIC = 164 B with 20 internal slots; data datagram byte
+   0x84. FD builders/parsers aligned; 69 unit tests pass. Remaining
+   check: lib client → FD connect-only (validates FD-as-server
+   Reply2/Accepted against known-good client).
+5. **Cleanup — DONE 2026-12-14:** stale `real-test` Front Door entry
+   removed (admin unregister fails with 500 when the server dir is
+   missing — journal restore cannot run; removed via state-file edit +
+   journal file deletion instead, verified clean startup; possible FD
+   follow-up: tolerate missing dir on unregister). Handler auto-enroll
+   now syncs Crafty's record port to the allocated bind port
+   (`_sync_record_port`, best-effort/no-op in crafty mode) — live-verified
+   on test3 (record 25565 → 25600, audit-logged).
+   **Final audit sequence COMPLETED 2026-12-14:** dynamic sweep +
+   cross-validation all PASS (decoy guardrail, GC1 776 cycle, Bedrock
+   slice-1, RakNet live, lib-client→FD; 69 unit tests, clippy clean);
+   static audit (independent subagent pass) findings C1–C14/S1–S10
+   fixed (ACK expansion cap, session caps/reaping, client-liveness
+   split, transfer-intent guardrail, OCR2 guardrail+wake, demux
+   timeouts, split/ordering caps, unacked cap, chunked-overflow guard,
+   probe identity gating, ready-streak, SDP grace window — the last
+   from a slice-1 false-refusal on Crafty status lag seen live).
 6. **Optional:** live-run the 27 non-representative candidate protocols.
 7. **Then:** Crafty patch backport to older 4.x (per-version live-tested),
    M9 hardening/load, M10 packaging/release.

@@ -159,6 +159,28 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Tradeoffs:** Classification relies on io::ErrorKind::AddrInUse (+ message fallback); some exotic bind failures (permission, missing address) remain generic Internal errors with the underlying OS message attached.
 - **Revisit if:** Crafty gains a port-registry (then pre-flight checks could warn before bind attempts).
 
+## D-025 — Wrong-server guardrail: relay only when Crafty says THIS backend is running
+- **Date:** 2026-12-14 (user scenario: two Crafty servers both configured for port 5000 in one container, Front Door on/off × powered on/off in all combinations)
+- **Selected:** Before trusting a live local-port answer, Front Door checks Crafty's own status for the backend UUID (5s cache; fail-open when Crafty status is unknown/unreachable, so stub-Crafty matrix tests keep working). Gates: Java already-running relay, pre-Transfer re-check during hold, wake-ready marking (30s grace for status lag after start, then `PORT_IN_USE` failure), Bedrock NetherNet live-status proxy suppression + SDP POST refusal (503), RakNet OCR1 refusal (no Reply1). Refusals disconnect the player with `PORT_IN_USE: another server is using this backend's port (localhost:<local>); Front Door will not relay into a foreign server — tell the admin to free that port` and ERROR-log it. `BackendHandle::crafty_running()` + `port_conflict_msg()` centralize the check.
+- **Reason:** D-024 guards Front Door's *public listener* collisions, but a different (Front-Door-off or sibling) server squatting on the *backend* port answers probes exactly like the real backend — without this check Front Door silently relays players into the wrong server (or version-rejects mismatched clients) and never wakes the intended one.
+- **Tradeoffs:** One extra Crafty status-list call per 5s per backend on join paths (cached). A backend started by hand in the Crafty UI may flip status with a few seconds' lag — the wake path's 30s grace absorbs it; the already-running fast path can refuse for up to the cache TTL in the worst instant after a manual start (player retries and succeeds).
+- **Evidence:** `tests/e2e_decoy_guardrail.py` live PASS (fake squatter answered probes only; player got PORT_IN_USE disconnect; zero relayed bytes; Crafty reported the backend stopped throughout).
+- **Revisit if:** Crafty status polling becomes expensive at scale (then push-based status or shorter TTL tuning).
+
+## D-026 — Bedrock RakNet fork wire formats (deviations from stock SL3, capture-verified)
+- **Date:** 2026-12-14 (live packet captures against BDS 1.21.44.01, protocol 748, plus interop with the `raknet` PyPI reference client)
+- **Selected:** Implement the formats BDS actually speaks, recorded here so future work never re-derives them:
+  - OCR1 (0x05) is stateless: `[id][magic][protocol=11][zero padding to MTU]` — no address/MTU/guid fields. BDS derives negotiated MTU from packet size: Reply1 mtu = min(packet_len + 28, 1400). Wrong protocol byte → `0x19` IncompatibleProtocolVersion `[19][expected 11][magic]`.
+  - OCR2 (0x07) includes the magic (stock SL3 omits it): `[id][magic][serverAddress][mtu BE][guid BE]` (34 B). The address is the *server* address as the connecting side knows it.
+  - SystemAddress IPv4 bytes are **bitwise-inverted** (`~127.0.0.1 = 80 ff ff fe`), port BE. Reply2 (0x08) = `[id][magic][serverGuid][clientAddress as observed][mtu][00]`; Reply1 (0x06) = `[id][magic][serverGuid][00][mtu]`.
+  - Post-Reply2 flow: ConnectionRequest (0x09, reliable, `[09][guid][time][00]`) → ConnectionRequestAccepted (0x10, reliable-ordered, `[10][external][00 00][internal×20][time][guid]`, 166 B) and NewIncomingConnection (0x13, reliable-ordered, same 20-slot layout without the 2 pad bytes, 164 B; slot0 = server addr, slot1 = client local addr, rest 0.0.0.0:0 fork-encoded).
+  - ACK/NACK record kinds are **swapped vs stock SL3**: 0x01 = single sequence, 0x00 = range (count u16 BE, u24 LE sequences — that part is standard).
+  - Data datagrams use first byte 0x84 (both BDS and the reference client).
+  - Pre-NetworkSettings Bedrock batches are **uncompressed** (`FE` + varint-len + packet); a compressed batch draws a DisconnectPacket. After NetworkSettings, negotiated compression applies (handled transparently by the relay — payloads are opaque).
+- **Reason:** Stock-SL3 implementations (our first cut) handshake OCR1 fine (stateless) but BDS silently drops OCR2 — every deviation above was isolated by direct-to-BDS probes and in-container packet captures, then confirmed by full interop: reference `raknet` client connects through Front Door, and the fake fork-format client completes RequestNetworkSettings → NetworkSettings through the relay (`BEDROCK_RAKNET_PASS`, BDS 1.21.44.01 in Crafty).
+- **Tradeoffs:** Parsers tolerate the stock forms too where harmless (OCR2 without magic, classic datagram byte) so generic RakNet peers still work; builders always emit fork format. If Mojang changes the fork again, treat like a protocol bump (probe + update this record).
+- **Revisit if:** a future BDS changes handshake bytes (re-capture; the capture recipe is in `docs/ENVIRONMENT.md`).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

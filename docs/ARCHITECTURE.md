@@ -78,6 +78,14 @@ Accessible in the configured browser: <https://docs.craftycontrol.com/pages/deve
 | R7 | Transfer-back loop / properties-file races | Medium | Transfer loops back through the Front Door (D-003) with RUNNING⇒opaque-relay rule; properties edits journaled with identity + startup reconciliation, supervisor mutations serialized (M5/D-016) |
 | R8 | Official OpenAPI spec incomplete/stale for some endpoints (API keys, `/servers/status/`, create status code, GET-server schema) | Medium | Pinned source + live instance are authoritative; docs used for orientation/cross-check only (see cross-check section) |
 
+## Bedrock track (design — implementation after the Java matrix)
+Bedrock is RakNet/UDP, not TCP: no global profiles file in the Java sense (RakNet framing is version-stable; game packets after login are opaque). Planned shape, mirroring the Java semantics (D-020):
+- **Optional per-backend `public_udp_port`** (+ `local_udp_port`, defaulting to the backend's published UDP port): supervisor spawns a UDP task beside the TCP listener when set. Crafty Bedrock servers already carry these in their record hints.
+- **Status:** Unconnected Ping (0x01) → Pong (0x1c) with synthesized MOTD (`MCPE;<name>;<game protocol>;<version>;<online>;<max>;…`) — sleeping: `online=0` hardcoded, `max` = backend limit (live pong `players.max` → `server.properties` → seed), never wakes. Backend discovery = our own Unconnected Ping to its UDP port (same ping-derived identity pattern as Java; game protocol number cached in the BackendHandle).
+- **Wake:** an Open Connection Request (or a Login game packet after RakNet session setup) while asleep triggers the same single-flight Crafty wake; the player is disconnected with a "starting, reconnect in a minute" message where the protocol allows, else the handshake simply goes unanswered until the backend is up and the player retries — the Bedrock analogue of the pre-config Java fallback (there is no hold/Transfer state to park a Bedrock client in before login).
+- **Running relay:** terminate the client's RakNet session and originate a separate RakNet session to the backend, forwarding game-packet payloads (the UDP analogue of the Java opaque relay; backend auth stays authoritative).
+- **Verification bar:** real Bedrock Dedicated Server (downloaded BDS, online-mode=false) on the Wyse sequentially + a RakNet fake client for status/wake stages; a real Bedrock client (phone/console/emulator) is the final proof and may remain outstanding — rows stay PARTIAL until then.
+
 ## What "compatibility" means now
 Crafty compatibility may only be claimed from tests against the pinned real instance (v4.11.1, digest in D-002). Mock greens are labelled as mock-only. Source modifications (UI patch) are developed against the cloned pinned source and tested on this instance before any other deployment.
 
@@ -89,5 +97,8 @@ Crafty compatibility may only be claimed from tests against the pinned real inst
 | Minecraft Java | 26.2 (protocol 776) | TESTED (fake + real client) | Real minimized server end-to-end (hold/Transfer/relay/idle-stop), Docker + host Crafty; Prism real-client login proven (offline account) |
 | Minecraft Java | 26.3 (777) | TESTED (fake client) | Jar-report-derived profile (Transfer=12); live cycle on real minimized server in Crafty |
 | Minecraft Java | 26.4 (778) | TESTED (fake client, offline path) | Jar-report-derived profile; new `key` handshake packet — online-mode takeover explicitly unsupported until implemented |
-| Minecraft Java | 26.1 and older (→1.8) | UNTESTED | M8 downward phase, per protocol number (D-019) |
+| Minecraft Java | 26.1 (775), 1.21.11 (774), 1.21.1 (767), 1.20.6 (766) | TESTED (fake client) | Live matrix cycles on real jars (transfer flow), 2026-12-14 |
+| Minecraft Java | 1.20.4 (765), 1.20.2 (764) | TESTED (fake client) | Live matrix cycles (config-no-transfer reconnect flow), 2026-12-14 |
+| Minecraft Java | 1.20.1 (763), 1.19.4 (762), 1.19.2 (760), 1.19 (759) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; optional-UUID LoginStart handled via presence bytes), 2026-12-14 |
+| Minecraft Java | 1.18.2 and older (→1.8) | IN PROGRESS | Rows present for every release protocol (candidate/`auto_generated` until live-verified); matrix running era by era |
 | Minecraft Bedrock | — | UNSUPPORTED (later track) | Designed-for only; patch switch renders for Bedrock type but no protocol support yet |

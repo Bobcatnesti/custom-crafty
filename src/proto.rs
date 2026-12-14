@@ -50,7 +50,17 @@ pub struct ProtocolProfile {
     pub config_transfer: i32,
     pub has_config_phase: bool,
     pub supports_transfer: bool,
+    /// Mandatory UUID after the name in Login Start (1.20.2+). The
+    /// 1.19.3–1.20.1 optional-UUID form is intentionally parsed as
+    /// name-only (trailing bytes ignored; offline identity derived).
     pub login_start_has_uuid: bool,
+    /// Number of optional fields after the name in Login Start that a
+    /// client sends as presence bytes (0x00) when absent (1.19 era:
+    /// 759=1 signature, 760=2 signature+UUID, 761-763=1 UUID). Listener
+    /// parsing ignores trailing bytes; fabricated logins send that many
+    /// 0x00 presence bytes so real backends parse cleanly.
+    #[serde(default)]
+    pub login_start_optional_fields: i32,
     pub login_success_session_id: bool,
     pub encryption_should_authenticate: bool,
 }
@@ -91,6 +101,7 @@ fn universal_profile(protocol: i32, version_name: &str) -> ProtocolProfile {
         has_config_phase: true,
         supports_transfer: false,
         login_start_has_uuid: true,
+        login_start_optional_fields: 0,
         login_success_session_id: false,
         encryption_should_authenticate: true,
     }
@@ -135,6 +146,18 @@ fn validate_profile(p: &ProtocolProfile) -> Result<()> {
         if id < -1 {
             bail!("profile {}: {name} must be >= -1, got {id}", p.protocol);
         }
+    }
+    if p.login_start_optional_fields < 0 {
+        bail!(
+            "profile {}: login_start_optional_fields must be >= 0",
+            p.protocol
+        );
+    }
+    if p.login_start_has_uuid && p.login_start_optional_fields > 0 {
+        bail!(
+            "profile {}: login_start_has_uuid (mandatory) and login_start_optional_fields are mutually exclusive",
+            p.protocol
+        );
     }
     Ok(())
 }
@@ -406,9 +429,18 @@ pub fn md_profile_from_value(version: &str, protocol: i32, doc: &Value) -> Optio
     let status_ping = pid(&status_s, &["ping", "ping_request"]).unwrap_or(1);
 
     let start_fields = fields_of(doc, "login", "toServer", "packet_login_start");
-    let login_start_has_uuid = start_fields
+    // Mandatory UUID field only: the 1.19.3-1.20.1 optional-UUID form
+    // (`["option", "UUID"]` with a presence byte) is parsed as name-only
+    // by the listener (trailing optional bytes are ignored; identity is
+    // offline-derived), so it must NOT set this flag.
+    let login_start_has_uuid = start_fields.iter().any(|(n, t)| {
+        (n.to_lowercase().contains("uuid") || t.to_lowercase().contains("uuid"))
+            && !t.to_lowercase().contains("option")
+    });
+    let login_start_optional_fields = start_fields
         .iter()
-        .any(|(n, t)| n.to_lowercase().contains("uuid") || t.contains("uuid"));
+        .filter(|(_, t)| t.to_lowercase().contains("option"))
+        .count() as i32;
     let success_fields = fields_of(doc, "login", "toClient", "packet_success");
     let login_success_session_id = success_fields
         .iter()
@@ -441,6 +473,7 @@ pub fn md_profile_from_value(version: &str, protocol: i32, doc: &Value) -> Optio
         has_config_phase: has_config,
         supports_transfer: transfer.is_some(),
         login_start_has_uuid,
+        login_start_optional_fields,
         login_success_session_id,
         encryption_should_authenticate,
     })
@@ -838,6 +871,7 @@ mod tests {
             has_config_phase: true,
             supports_transfer: true,
             login_start_has_uuid: true,
+            login_start_optional_fields: 0,
             login_success_session_id: true,
             encryption_should_authenticate: true,
         }
@@ -1026,6 +1060,19 @@ mod tests {
         assert!(row.login_start_has_uuid);
         assert!(row.login_success_session_id);
         assert!(row.encryption_should_authenticate);
+
+        // Optional-UUID era variant (1.19.3-1.20.1): not mandatory, one
+        // optional field (presence byte) instead.
+        let mut doc_opt = doc.clone();
+        doc_opt["login"]["toServer"]["types"]["packet_login_start"] = serde_json::json!(
+            ["container", [
+                {"name": "username", "type": "string"},
+                {"name": "playerUUID", "type": ["option", "UUID"]}
+            ]]
+        );
+        let row_opt = md_profile_from_value("1.20.1", 763, &doc_opt).unwrap();
+        assert!(!row_opt.login_start_has_uuid);
+        assert_eq!(row_opt.login_start_optional_fields, 1);
 
         // No identifiable login success packet -> None (caller derives).
         let broken = serde_json::json!({

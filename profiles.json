@@ -22,7 +22,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 107,
@@ -46,7 +47,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 108,
@@ -70,7 +72,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 109,
@@ -94,7 +97,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 110,
@@ -118,7 +122,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 210,
@@ -142,7 +147,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 315,
@@ -166,7 +172,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 316,
@@ -190,7 +197,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 335,
@@ -214,7 +222,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 338,
@@ -238,7 +247,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 340,
@@ -262,7 +272,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 393,
@@ -286,7 +297,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 401,
@@ -310,7 +322,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 404,
@@ -334,7 +347,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 477,
@@ -358,7 +372,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 480,
@@ -382,7 +397,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 485,
@@ -406,7 +422,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 490,
@@ -430,7 +447,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 498,
@@ -454,7 +472,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 573,
@@ -478,7 +497,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 575,
@@ -502,7 +522,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 578,
@@ -526,7 +547,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 735,
@@ -550,7 +572,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 736,
@@ -574,7 +597,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 751,
@@ -598,7 +622,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 753,
@@ -622,7 +647,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 754,
@@ -646,7 +672,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 755,
@@ -670,7 +697,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 756,
@@ -694,7 +722,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 757,
@@ -718,7 +747,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 758,
@@ -742,7 +772,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 759,
@@ -766,7 +797,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 1
     },
     {
       "protocol": 760,
@@ -788,9 +820,10 @@
       "config_transfer": -1,
       "has_config_phase": false,
       "supports_transfer": false,
-      "login_start_has_uuid": true,
+      "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 2
     },
     {
       "protocol": 761,
@@ -812,9 +845,10 @@
       "config_transfer": -1,
       "has_config_phase": false,
       "supports_transfer": false,
-      "login_start_has_uuid": true,
+      "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 1
     },
     {
       "protocol": 762,
@@ -836,9 +870,10 @@
       "config_transfer": -1,
       "has_config_phase": false,
       "supports_transfer": false,
-      "login_start_has_uuid": true,
+      "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 1
     },
     {
       "protocol": 763,
@@ -860,9 +895,10 @@
       "config_transfer": -1,
       "has_config_phase": false,
       "supports_transfer": false,
-      "login_start_has_uuid": true,
+      "login_start_has_uuid": false,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 1
     },
     {
       "protocol": 764,
@@ -886,7 +922,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 765,
@@ -910,7 +947,8 @@
       "supports_transfer": false,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 766,
@@ -934,7 +972,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 767,
@@ -958,7 +997,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 768,
@@ -982,7 +1022,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 769,
@@ -1006,7 +1047,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 770,
@@ -1030,7 +1072,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 771,
@@ -1054,7 +1097,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 772,
@@ -1078,7 +1122,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 773,
@@ -1102,7 +1147,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 774,
@@ -1126,7 +1172,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 775,
@@ -1150,7 +1197,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": false,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 776,
@@ -1173,7 +1221,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": true,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 777,
@@ -1196,7 +1245,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": true,
-      "encryption_should_authenticate": true
+      "encryption_should_authenticate": true,
+      "login_start_optional_fields": 0
     },
     {
       "protocol": 778,
@@ -1219,7 +1269,8 @@
       "supports_transfer": true,
       "login_start_has_uuid": true,
       "login_success_session_id": true,
-      "encryption_should_authenticate": false
+      "encryption_should_authenticate": false,
+      "login_start_optional_fields": 0
     }
   ]
 }

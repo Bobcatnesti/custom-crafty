@@ -72,8 +72,9 @@ def minimized_props(version, protocol, local_port):
 
 
 class JavaServer:
-    def __init__(self, java_bin, jar, cwd, log_path):
+    def __init__(self, java_bin, jar, cwd, log_path, heap_mb=512):
         self.java_bin, self.jar, self.cwd, self.log_path = java_bin, jar, cwd, log_path
+        self.heap_mb = heap_mb
         self.proc = None
         self.lock = threading.Lock()
 
@@ -83,7 +84,7 @@ class JavaServer:
                 return
             log = open(self.log_path, "ab")
             self.proc = subprocess.Popen(
-                [self.java_bin, "-Xms256M", "-Xmx512M", "-jar", str(self.jar), "nogui"],
+                [self.java_bin, f"-Xms256M", f"-Xmx{self.heap_mb}M", "-jar", str(self.jar), "nogui"],
                 cwd=str(self.cwd), stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
             )
             print(f"stub: java started pid={self.proc.pid}", flush=True)
@@ -143,9 +144,9 @@ def main():
     ap.add_argument("--version", required=True)
     ap.add_argument("--protocol", type=int, required=True)
     ap.add_argument("--java", required=True)
-    ap.add_argument("--public-port", type=int, default=25657)
-    ap.add_argument("--local-port", type=int, default=25658)
-    ap.add_argument("--stub-port", type=int, default=25659)
+    ap.add_argument("--public-port", type=int, default=26057)
+    ap.add_argument("--local-port", type=int, default=26058)
+    ap.add_argument("--stub-port", type=int, default=26059)
     ap.add_argument("--profiles", default=str(ROOT / "profiles.json"))
     ap.add_argument("--bin", default=str(ROOT / "target/debug/frontdoor"))
     ap.add_argument("--runs-dir", default="")
@@ -163,9 +164,10 @@ def main():
     server_dir = run_dir / "server"
     server_dir.mkdir(parents=True, exist_ok=True)
     jar = run_dir / "server.jar"
-    if not jar.is_file():
-        pkg = ex.piston_package(args.version)
-        ex.download_jar(pkg, jar)
+    # Always go through download_jar: it cache-checks by SHA-1, so a
+    # partial/corrupt jar from an interrupted run is re-downloaded.
+    pkg = ex.piston_package(args.version)
+    ex.download_jar(pkg, jar)
     (server_dir / "server.properties").write_text(
         minimized_props(args.version, args.protocol, args.local_port))
     (server_dir / "eula.txt").write_bytes(b"eula=true")  # no trailing newline (Crafty quirk parity)
@@ -200,7 +202,9 @@ idle_timeout_secs = 15
 auto_shutdown = true
 ''')
 
-    java = JavaServer(args.java, jar, server_dir, run_dir / "java.log")
+    # 1.18+ worldgen OOMs at 512M on the Wyse (observed live); scale heap by era.
+    heap_mb = 1024 if args.protocol >= 757 else 768 if args.protocol >= 393 else 512
+    java = JavaServer(args.java, jar, server_dir, run_dir / "java.log", heap_mb=heap_mb)
     stub = ThreadingHTTPServer(("127.0.0.1", args.stub_port), make_handler(java))
     threading.Thread(target=stub.serve_forever, daemon=True).start()
 

@@ -85,3 +85,42 @@ field descriptors in the extracted server jars:
   until the new key handshake is implemented from jar class analysis.
 Live fake-client cycles passed on both (26.3 and 26.4 minimized servers in real Crafty;
 see MILESTONES M8). Online-mode paths remain unit-tested only.
+
+## Cross-check against the supplied wiki ZIM (2026-12-14)
+Source: `minecraft.wiki_en_all_full_2026-11.zim` (SHA-256 `108094d7…`), articles
+"Java Edition protocol" + "Java Edition protocol/Packets" (retrieved via
+`references/minecraft-wiki/scripts/wiki.py`). **The Packets article documents
+26.3 / protocol 777 only** (its own ID tables carry the warning that IDs are
+valid only for the documented version) — it cannot verify any other protocol's
+row; those rest on jar data reports (1.13+/26.x), minecraft-data (older), and
+live matrix cycles.
+777 cross-check (wiki table vs `profiles.json` row 777): **exact match on the
+entire implemented subset** — handshake intention 0; Status Response 0 /
+Pong 1 / Status Request 0 / Ping Request 1; login Disconnect 0 / Encryption
+Request (`hello`) 1 / Login Success (`login_finished`) 2; serverbound Login
+Start (`hello`) 0 / Encryption Response (`key`) 1 / Login Acknowledged 3;
+Configuration Disconnect 2 / Keep Alive 4 / Transfer 12; serverbound config
+Keep Alive 4 (same numeric id — our echo path). Field layouts also match:
+Encryption Request = Server ID String + Public Key/Verify Token prefixed
+bytes + Should Authenticate Boolean; Login Success = Game Profile + Session
+ID UUID; Login Start = Name String(16) + Player UUID; Transfer = Host String
++ Port VarInt; Keep Alive = Long; login Disconnect reason = JSON String,
+Configuration Disconnect reason = Text Component (NBT).
+No discrepancies found for 777. (The wiki's per-version ID list for other
+versions is external — Burger, linked from the article; not used as evidence
+here, consistent with D-001/D-011: jar/minecraft-data + live cycles per protocol.)
+
+## Login Start formats by era (minecraft-data + live backend crashes, 2026-12-14)
+- ≤1.18.2 (≤758): Name only.
+- 1.19 (759): Name + optional signature block (presence byte + Long timestamp
+  + prefixed public key/signature).
+- 1.19.2 (760): Name + optional signature + optional playerUUID.
+- 1.19.3–1.20.1 (761–763): Name + optional playerUUID (presence byte + UUID).
+- ≥1.20.2 (764+): Name + mandatory Player UUID.
+Live evidence: sending a bare UUID to 762/763 backends crashed their Netty
+decoder (presence byte consumed as UUID[0]=nonzero, then truncated UUID);
+sending Name only crashed them on the missing presence byte. Front Door
+therefore parses all optional eras as Name-only (trailing bytes ignored,
+identity offline-derived) and fabricated logins send one 0x00 presence byte
+per optional field (`login_start_optional_fields` in profiles.json:
+759=1, 760=2, 761–763=1). Mandatory era (764+) verified live end-to-end.

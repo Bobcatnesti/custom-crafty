@@ -25,7 +25,7 @@ REPRESENTATIVES = [775, 774, 767, 766, 765, 764, 763, 762, 759, 758, 756,
 
 
 def jdk_for(protocol):
-    if protocol >= 776:
+    if protocol >= 775:  # 26.1+ needs Java 25 (class file 69)
         return 25
     if protocol >= 766:
         return 21

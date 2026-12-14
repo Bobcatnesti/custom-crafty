@@ -22,17 +22,23 @@ import zipfile
 from pathlib import Path
 
 
+def _fetch_json(url, attempts=3):
+    last = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return json.load(urllib.request.urlopen(url, timeout=30))
+        except Exception as e:
+            last = e
+            print(f"fetch {url} attempt {attempt} failed: {e}", file=sys.stderr)
+    raise SystemExit(f"fetch failed after {attempts} attempts: {url}: {last}")
+
+
 def piston_package(version):
-    man = json.load(
-        urllib.request.urlopen(
-            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", timeout=30
-        )
-    )
+    man = _fetch_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
     entry = next((v for v in man["versions"] if v["id"] == version), None)
     if not entry:
         raise SystemExit(f"version {version!r} not in piston manifest")
-    pkg = json.load(urllib.request.urlopen(entry["url"], timeout=30))
-    return pkg
+    return _fetch_json(entry["url"])
 
 
 def download_jar(pkg, dest):
@@ -40,12 +46,33 @@ def download_jar(pkg, dest):
     if dest.is_file() and hashlib.sha1(dest.read_bytes()).hexdigest() == srv["sha1"]:
         print(f"cached {dest}", file=sys.stderr)
         return
-    print(f"downloading {srv['url']} ({srv['size']} bytes) ...", file=sys.stderr)
-    urllib.request.urlretrieve(srv["url"], dest)
-    got = hashlib.sha1(dest.read_bytes()).hexdigest()
-    if got != srv["sha1"]:
-        raise SystemExit(f"sha1 mismatch: got {got}, want {srv['sha1']}")
-    print(f"sha1 OK {got}", file=sys.stderr)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".tmp")
+    last = None
+    for attempt in range(1, 4):
+        try:
+            print(f"downloading {srv['url']} ({srv['size']} bytes, attempt {attempt}) ...", file=sys.stderr)
+            # urlretrieve has no timeout and can hang forever on a stalled
+            # connection (observed live); stream with an inactivity timeout
+            # to a temp file and only rename verified bytes into place.
+            with urllib.request.urlopen(srv["url"], timeout=60) as r, open(tmp, "wb") as f:
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+            got = hashlib.sha1(tmp.read_bytes()).hexdigest()
+            if got != srv["sha1"]:
+                raise SystemExit(f"sha1 mismatch: got {got}, want {srv['sha1']}")
+            tmp.replace(dest)
+            print(f"sha1 OK {got}", file=sys.stderr)
+            return
+        except SystemExit:
+            raise
+        except Exception as e:
+            last = e
+            print(f"download attempt {attempt} failed: {e}", file=sys.stderr)
+    raise SystemExit(f"jar download failed after 3 attempts: {last}")
 
 
 def class_fields(data):
@@ -200,8 +227,17 @@ def md_profile(version, workdir):
         "flags": {
             "has_config_phase": has_config,
             "supports_transfer": transfer is not None,
-            "login_start_has_uuid": has_field("login", "toServer", "packet_login_start", "uuid")
-            or has_type("login", "toServer", "packet_login_start", "uuid"),
+            # Mandatory UUID only: 1.19.3-1.20.1 has an OPTIONAL uuid
+            # (["option", "UUID"] + presence byte) parsed name-only downstream.
+            "login_start_has_uuid": any(
+                ("uuid" in (name or "").lower() or "uuid" in typ.lower())
+                and "option" not in typ.lower()
+                for name, typ in fields_of("login", "toServer", "packet_login_start")
+            ),
+            "login_start_optional_fields": sum(
+                1 for _, typ in fields_of("login", "toServer", "packet_login_start")
+                if "option" in typ.lower()
+            ),
             "login_success_session_id": has_field("login", "toClient", "packet_success", "session"),
             "encryption_should_authenticate": has_field("login", "toClient", "packet_encryption_begin", "shouldAuthenticate"),
         },
@@ -347,6 +383,10 @@ def extract_profile(version, jar_path, java_bin, workdir):
             "has_config_phase": has_config,
             "supports_transfer": transfer is not None,
             "login_start_has_uuid": flag_profile_id(),
+            "login_start_optional_fields": (
+                sum(1 for _, desc in hello_sb if desc == "Ljava/util/Optional;")
+                if hello_sb is not None else 0
+            ),
             "login_success_session_id": flag_session_id(),
             "encryption_should_authenticate": flag_should_auth(),
         },
@@ -387,6 +427,7 @@ def json_row(profile, protocol):
         "has_config_phase": bool(fl["has_config_phase"]),
         "supports_transfer": bool(fl["supports_transfer"]),
         "login_start_has_uuid": bool(fl["login_start_has_uuid"]),
+        "login_start_optional_fields": int(fl.get("login_start_optional_fields", 0)),
         "login_success_session_id": bool(fl["login_success_session_id"]),
         "encryption_should_authenticate": bool(fl["encryption_should_authenticate"]),
     }

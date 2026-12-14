@@ -149,8 +149,13 @@ def offline_uuid_bytes(name):
 
 def login_start_payload(name):
     payload = mcstr(name)
-    if IDS.get("login_start_has_uuid", True):
+    if IDS.get("login_start_has_uuid", False):
         payload += offline_uuid_bytes(name)
+    else:
+        # Optional-field eras (1.19-1.20.1): send a 0x00 presence byte per
+        # optional field (signature and/or playerUUID) so the backend
+        # parses the packet cleanly — sending nothing crashes it.
+        payload += b"\x00" * int(IDS.get("login_start_optional_fields", 0))
     return payload
 
 
@@ -256,7 +261,7 @@ def main():
         print("LOGIN DISCONNECT:", text[:200])
         assert "starting" in text.lower(), text
         c.close()
-        deadline = time.time() + 300
+        deadline = time.time() + 180
         while time.time() < deadline:
             time.sleep(5)
             c2 = Conn(PUBLIC_PORT)

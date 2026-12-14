@@ -117,6 +117,13 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Tradeoffs:** Auto-enrolled backends default to the `[enroll]` protocol (776 today) — a server running another version enrolls, listens, and shows sleeping status correctly, but wake-hold needs that version's M8 profile. Docker mode expects the operator to pre-publish the bind range in compose (one-time). Auto-enroll is opt-in on the Rust side (`[enroll] enabled`), so a Front Door without deployment config keeps returning honest unavailable instead of guessing ports.
 - **Revisit if:** Crafty gains a creation-wizard hook worth using for enroll-at-creation, or port-pool allocation needs to become dynamic against the host's actual listeners.
 
+## D-019 — Version coverage order: upward 26.2→26.4 first, then downward 26.1→1.8
+- **Date:** 2026-12-13 (user direction)
+- **Selected:** Finish the 26.x line upward first (26.3, then 26.4 — same era, profile-only delta), then descend from 26.1 down to 1.8 **per protocol number** (one representative release per protocol number, labeled by evidence; patch releases sharing a protocol inherit the representative's row). 1.8 (protocol 47) is the floor.
+- **Reason:** Upward steps are cheapest (identical layouts, ID-only deltas) and complete the current-version support window users actually run today; the downward matrix is the long tail and needs the automated runner (itzg images + stub-Crafty) because Crafty's single modern JDK cannot run old eras. Per-protocol testing bounds the matrix to ~40 rows instead of 100+ patch releases with identical wire layouts.
+- **Tradeoffs:** Patch releases with layout-affecting changes *within* a protocol number are impossible by definition (protocol number changes with any wire change), so per-protocol evidence is sound; snapshot versions between releases remain out of scope unless specifically requested.
+- **Revisit if:** a specific patch release in wide use diverges (it would carry a new protocol number by definition, landing as its own row).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

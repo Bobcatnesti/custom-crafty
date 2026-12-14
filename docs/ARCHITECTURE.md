@@ -83,6 +83,8 @@ Crafty compatibility may only be claimed from tests against the pinned real inst
 | Crafty Controller (base platform) | 4.11.1 (pinned) | TESTED | Isolated live instance: API lifecycle (G-C1), UI lifecycle in Edge, provisioner + front-door drills |
 | Crafty UI patch (Config-page switch) | 4.11.1 | TESTED (trial) | Browser-verified render/Save/Cancel/audit on isolated instance; handler proxy to Rust is M7 (pending) |
 | Rust Front Door ↔ Crafty 4.11.1 API | 4.11.1 | TESTED | Live wake/stop via scoped key; admin API + drills green |
-| Minecraft Java | 26.2 (protocol 776) | TESTED (fake client) | Real minimized server end-to-end (hold/Transfer/relay/idle-stop), Docker + host Crafty; real launcher client pending |
-| Minecraft Java | all other versions | UNTESTED | M8 expansion, one version at a time (D-011) |
+| Minecraft Java | 26.2 (protocol 776) | TESTED (fake + real client) | Real minimized server end-to-end (hold/Transfer/relay/idle-stop), Docker + host Crafty; Prism real-client login proven (offline account) |
+| Minecraft Java | 26.3 (777) | TESTED (fake client) | Jar-report-derived profile (Transfer=12); live cycle on real minimized server in Crafty |
+| Minecraft Java | 26.4 (778) | TESTED (fake client, offline path) | Jar-report-derived profile; new `key` handshake packet — online-mode takeover explicitly unsupported until implemented |
+| Minecraft Java | 26.1 and older (→1.8) | UNTESTED | M8 downward phase, per protocol number (D-019) |
 | Minecraft Bedrock | — | UNSUPPORTED (later track) | Designed-for only; patch switch renders for Bedrock type but no protocol support yet |

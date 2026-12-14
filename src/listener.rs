@@ -129,11 +129,15 @@ struct LoginStart {
     uuid: [u8; 16],
 }
 
-fn parse_login_start(pkt: &Packet) -> Result<LoginStart> {
+fn parse_login_start(pkt: &Packet, profile: &crate::proto::ProtocolProfile) -> Result<LoginStart> {
     let mut c = Cursor::new(&pkt.data);
     let name = c.string(16).context("parsing login start name")?;
-    // 1.20.2+ Login Start carries a UUID. Older formats differ (M8).
-    let uuid = c.uuid_bytes().context("parsing login start uuid")?;
+    // 1.20.2+ Login Start carries a UUID; older formats are name-only.
+    let uuid = if profile.login_start_has_uuid {
+        c.uuid_bytes().context("parsing login start uuid")?
+    } else {
+        [0u8; 16]
+    };
     Ok(LoginStart { name, uuid })
 }
 
@@ -239,6 +243,11 @@ where
     if ls_pkt.id != crate::proto::p776::LOGIN_HELLO {
         return Ok(());
     }
+    // Per-protocol template for this connection (client protocol); unknown
+    // protocols fall back to the 776 profile for universal packets and are
+    // handled by the mismatch fallback below.
+    let profile = crate::proto::profile_for(hs.protocol)
+        .unwrap_or_else(|| crate::proto::profile_for(776).unwrap());
     let mut first_bytes = hs.raw.clone();
     first_bytes.extend_from_slice(&ls_pkt.raw);
 
@@ -248,7 +257,7 @@ where
         return relay(stream, first_bytes, backend).await;
     }
 
-    let login = match parse_login_start(&ls_pkt) {
+    let login = match parse_login_start(&ls_pkt, profile) {
         Ok(l) => l,
         Err(e) => {
             login_disconnect(&mut stream, "Invalid login packet.")
@@ -321,7 +330,9 @@ where
                     return Ok(());
                 }
             };
-            match perform_online_auth(&mut stream, &login.name, peer_ip, prevent_proxy).await {
+            match perform_online_auth(&mut stream, &login.name, peer_ip, prevent_proxy, profile)
+                .await
+            {
                 Err(e) => {
                     tracing::info!(backend = %backend.cfg.id, player = %login.name, error = %e, "online auth failed");
                     let _ = login_disconnect(&mut stream, "Authentication failed.").await;
@@ -373,7 +384,12 @@ where
 
     // Unsupported protocol while asleep: wake in the background, then tell the
     // player to reconnect (reconnect fallback). We cannot hold their client.
-    if hs.protocol != backend.cfg.protocol_version {
+    // Same fallback when the backend's own protocol has no profile or no
+    // configuration phase to hold in (pre-config eras, M8).
+    let backend_profile = crate::proto::profile_for(backend.cfg.protocol_version);
+    if hs.protocol != backend.cfg.protocol_version
+        || !matches!(backend_profile, Some(p) if p.has_config_phase)
+    {
         let _wake = backend.ensure_waking();
         let _ = login_disconnect(
             &mut stream,
@@ -392,6 +408,7 @@ where
     // never be missed, then carry the receiver through the ack wait.
     let wake_rx = wake.subscribe_once();
     let held = HeldPlayer {
+        profile,
         profile_uuid: identity_uuid,
         player_name: identity_name,
         wake,
@@ -424,6 +441,7 @@ impl Drop for AbortOnDrop {
 /// A player admitted and waiting in Configuration state. The guards keep
 /// active/waiting accounting correct for the whole hold.
 struct HeldPlayer {
+    profile: &'static crate::proto::ProtocolProfile,
     profile_uuid: [u8; 16],
     player_name: String,
     wake: Arc<Wake>,
@@ -439,6 +457,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let HeldPlayer {
+        profile,
         profile_uuid,
         player_name,
         wake,
@@ -447,13 +466,16 @@ where
         _active,
         _waiting,
     } = held;
-    // Login Success: GameProfile(uuid, name, properties=[]) + SessionId (26.2 format, jar-verified).
+    // Login Success: GameProfile(uuid, name, properties=[]) + SessionId
+    // where the era carries one (776/777 jar-verified; pre-session eras omit it).
     let mut payload = profile_uuid.to_vec();
     payload.extend(mc_string(&player_name));
     payload.extend(crate::proto::varint_bytes(0));
-    payload.extend(uuid::Uuid::new_v4().as_bytes());
+    if profile.login_success_session_id {
+        payload.extend(uuid::Uuid::new_v4().as_bytes());
+    }
     writer
-        .write_all(&frame(crate::proto::p776::LOGIN_SUCCESS, &payload))
+        .write_all(&frame(profile.login_success, &payload))
         .await
         .context("sending login success")?;
 
@@ -468,7 +490,7 @@ where
         let pkt = tokio::time::timeout(Duration::from_secs(10), read_packet(&mut reader, 4096))
             .await
             .context("timed out reading login acknowledged")??;
-        if pkt.id == crate::proto::p776::LOGIN_ACKNOWLEDGED {
+        if pkt.id == profile.login_acknowledged {
             break;
         }
         // Ignore other login-state packets (cookie responses etc.).
@@ -504,21 +526,35 @@ where
         };
         match wake_state {
             WakeState::Ready => {
-                let mut p = mc_string(&backend.cfg.transfer_host);
-                p.extend(crate::proto::varint_bytes(backend.cfg.public_port as i32));
-                writer
-                    .write_all(&frame(crate::proto::p776::CONFIG_TRANSFER, &p))
-                    .await
-                    .context("sending transfer")?;
-                writer.flush().await.ok();
-                // Give the client a moment to act on the transfer (observed client quirk).
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                if profile.supports_transfer {
+                    let mut p = mc_string(&backend.cfg.transfer_host);
+                    p.extend(crate::proto::varint_bytes(backend.cfg.public_port as i32));
+                    writer
+                        .write_all(&frame(profile.config_transfer, &p))
+                        .await
+                        .context("sending transfer")?;
+                    writer.flush().await.ok();
+                    // Give the client a moment to act on the transfer (observed client quirk).
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                } else {
+                    // Pre-transfer eras (config phase without Transfer):
+                    // the backend is ready — ask the player to reconnect,
+                    // which lands via the transparent relay.
+                    writer
+                        .write_all(&frame(
+                            profile.config_disconnect,
+                            &nbt_string_component("The server is ready! Please reconnect."),
+                        ))
+                        .await
+                        .ok();
+                    writer.flush().await.ok();
+                }
                 return Ok(());
             }
             WakeState::Failed(reason) => {
                 writer
                     .write_all(&frame(
-                        crate::proto::p776::CONFIG_DISCONNECT,
+                        profile.config_disconnect,
                         &nbt_string_component(&reason),
                     ))
                     .await
@@ -535,7 +571,7 @@ where
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0);
                 writer
-                    .write_all(&frame(crate::proto::p776::CONFIG_KEEP_ALIVE, &id_ms.to_be_bytes()))
+                    .write_all(&frame(profile.config_keep_alive, &id_ms.to_be_bytes()))
                     .await
                     .context("sending config keep-alive")?;
             }
@@ -543,7 +579,7 @@ where
                 tracing::warn!(backend = %backend.cfg.id, player = %player_name, "hold deadline exceeded, disconnecting held player");
                 writer
                     .write_all(&frame(
-                        crate::proto::p776::CONFIG_DISCONNECT,
+                        profile.config_disconnect,
                         &nbt_string_component("Timed out waiting for the server to start. Please reconnect."),
                     ))
                     .await

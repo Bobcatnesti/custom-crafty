@@ -14,8 +14,21 @@ import time
 
 HOST = "127.0.0.1"
 PUBLIC_PORT = int(os.environ.get("FRONTDOOR_PUBLIC_PORT", "25567"))
-PROTO = 776
+PROTO = int(os.environ.get("FRONTDOOR_PROTOCOL", "776"))
 NAME = "TestPlayer"
+
+# Per-protocol template (mirrors src/proto.rs PROFILES): packet IDs and
+# era layout flags per supported protocol. Add a row + Rust row together.
+PROFILES = {
+    776: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=11,
+             config_disconnect=2, login_start_has_uuid=True),
+    777: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=12,
+             config_disconnect=2, login_start_has_uuid=True),
+    778: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=12,
+             config_disconnect=2, login_start_has_uuid=True),
+}
+assert PROTO in PROFILES, f"unsupported FRONTDOOR_PROTOCOL={PROTO}; profiles: {sorted(PROFILES)}"
+IDS = PROFILES[PROTO]
 
 
 def varint(v):
@@ -59,15 +72,18 @@ class Conn:
     def read_varint(self):
         n = 0
         shift = 0
-        while True:
+        for _ in range(5):
             b = self.read_exact(1)[0]
             n |= (b & 0x7F) << shift
             shift += 7
             if not (b & 0x80):
                 return n
+        raise ValueError("varint too long")
 
     def read_packet(self):
         ln = self.read_varint()
+        if ln < 1 or ln > 4_000_000:
+            raise ValueError(f"implausible packet length {ln}")
         body = self.read_exact(ln)
         pos = 0
         shift = 0
@@ -113,7 +129,10 @@ def offline_uuid_bytes(name):
 
 
 def login_start_payload(name):
-    return mcstr(name) + offline_uuid_bytes(name)
+    payload = mcstr(name)
+    if IDS["login_start_has_uuid"]:
+        payload += offline_uuid_bytes(name)
+    return payload
 
 
 def main():
@@ -139,7 +158,7 @@ def main():
     c.s.sendall(packet(0, login_start_payload(NAME)))
     pid, data = c.read_packet()
     print(f"LOGIN first packet id={pid} at {time.time()-t0:.1f}s")
-    assert pid == 2, f"expected Login Success (2), got {pid}: {data[:200]!r}"
+    assert pid == IDS["login_success"], f"expected Login Success ({IDS['login_success']}), got {pid}: {data[:200]!r}"
     pos = 16
     nm, pos = parse_str(data, pos)
     assert nm == NAME, nm
@@ -153,19 +172,19 @@ def main():
         if not (b & 0x80):
             break
     print("Login Success profile:", nm, "props:", props, "remaining bytes:", len(data) - pos)
-    c.s.sendall(packet(3, b""))  # Login Acknowledged
+    c.s.sendall(packet(IDS["login_ack"], b""))  # Login Acknowledged
 
     transferred = None
     keepalives = 0
     c.s.settimeout(240)
     while time.time() - t0 < 240:
         pid, data = c.read_packet()
-        if pid == 4:  # config keep alive
+        if pid == IDS["config_keepalive"]:  # config keep alive
             keepalives += 1
-            c.s.sendall(packet(4, data))
+            c.s.sendall(packet(IDS["config_keepalive"], data))
             print(f"  keepalive #{keepalives} echoed")
             continue
-        if pid == 11:  # transfer (776)
+        if pid == IDS["config_transfer"]:  # transfer
             host, pos2 = parse_str(data, 0)
             shift = 0
             port = 0
@@ -179,7 +198,7 @@ def main():
             transferred = (host, port)
             print(f"TRANSFER to {host}:{port} after {time.time()-t0:.1f}s keepalives={keepalives}")
             break
-        if pid == 2:
+        if pid == IDS["config_disconnect"]:
             raise AssertionError(f"unexpected disconnect packet in config: {data[:200]!r}")
         print(f"  config packet id={pid} len={len(data)}")
     assert transferred, "no transfer received"
@@ -193,16 +212,16 @@ def main():
     c2.s.sendall(packet(0, login_start_payload(NAME)))
     pid, data = c2.read_packet()
     print(f"BACKEND first packet id={pid} len={len(data)} at {time.time()-t0:.1f}s")
-    assert pid == 2, f"expected backend Login Success (2), got {pid}: {data[:200]!r}"
-    c2.s.sendall(packet(3, b""))
+    assert pid == IDS["login_success"], f"expected backend Login Success ({IDS['login_success']}), got {pid}: {data[:200]!r}"
+    c2.s.sendall(packet(IDS["login_ack"], b""))
     c2.s.settimeout(20)
     seen = []
     try:
         for _ in range(4):
             pid, data = c2.read_packet()
             seen.append(pid)
-            if pid == 4:
-                c2.s.sendall(packet(4, data))
+            if pid == IDS["config_keepalive"]:
+                c2.s.sendall(packet(IDS["config_keepalive"], data))
     except Exception as e:
         print("backend config read ended:", e)
     print("BACKEND config packet ids seen:", seen)

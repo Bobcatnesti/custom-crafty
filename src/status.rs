@@ -39,7 +39,9 @@ pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result
     )
     .await
     .context("status read timeout")??;
-    if pkt.id != crate::proto::p776::STATUS_RESPONSE {
+    let profile = crate::proto::profile_for(protocol_version)
+        .unwrap_or_else(|| crate::proto::profile_for(776).unwrap());
+    if pkt.id != profile.status_response {
         anyhow::bail!("unexpected status packet id {}", pkt.id);
     }
     let mut cur = Cursor::new(&pkt.data);

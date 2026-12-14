@@ -64,4 +64,24 @@ Field layouts jar-verified: LoginFinished = GameProfile + **sessionId UUID** (pr
 EncryptionRequest = serverId String + publicKey/challenge prefixed bytes + shouldAuthenticate bool;
 Transfer = host String + port **VarInt**; KeepAlive = Long id.
 Live E2E (fake client + real GC1 backend) passed on this table (see MILESTONES M3);
-a real launcher client test remains the final proof for fabricated-login acceptance.
+a real launcher client test (Prism 26.2, offline account) later passed the same fabricated-login
+flow end-to-end (see ENVIRONMENT.md).
+
+## 26.3 / protocol 777 + 26.4 / protocol 778 — jar-derived (2026-12-13)
+Derived with `tools/extract_profile.py` from each jar's own data report
+(26.3 jar SHA-1 `33680f5f…`, 26.4 jar SHA-1 `61082a6d…`, both generated on the Wyse via
+`net.minecraft.data.Main --reports`), field layouts spot-checked by parsing packet class
+field descriptors in the extracted server jars:
+- **777 vs 776:** only Configuration Transfer moves (11→12; one packet inserted before it,
+  dialogs shift +1: clear 18 / show 19 / conduct 20). LoginFinished still GameProfile +
+  sessionId; Transfer still host String + port VarInt; KeepAlive still Long.
+- **778 vs 777:** IDs identical for our subset **except the login encryption handshake
+  changed**: the clientbound `hello` (Encryption Request) packet is gone, replaced by a
+  `key` packet (id 1, `ClientboundKeyPacket`) plus new `setup_compression` (3, formerly
+  login_compression) and `apply_options` (6) packets; serverbound adds `options_applied` (5).
+  LoginFinished layout unchanged (GameProfile + sessionId, class-verified). Offline
+  fabricated login is unaffected (no encryption round-trip); online-mode takeover for 778
+  is explicitly unsupported in code (`login_encryption_request = -1` sentinel → clear bail)
+  until the new key handshake is implemented from jar class analysis.
+Live fake-client cycles passed on both (26.3 and 26.4 minimized servers in real Crafty;
+see MILESTONES M8). Online-mode paths remain unit-tested only.

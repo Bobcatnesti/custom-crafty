@@ -85,10 +85,17 @@ pub async fn perform_online_auth<S>(
     username: &str,
     peer_ip: Option<IpAddr>,
     prevent_proxy_connections: bool,
+    profile: &crate::proto::ProtocolProfile,
 ) -> Result<(AuthenticatedProfile, [u8; 16])>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    if profile.login_encryption_request < 0 {
+        bail!(
+            "online-mode encryption handshake changed in protocol {} (no hello packet); not yet supported",
+            profile.protocol
+        );
+    }
     // Vanilla servers generate one RSA keypair at startup and reuse it;
     // regenerating per login would let unauthenticated attempts burn CPU.
     let (private_key, public_der) = server_keypair()?;
@@ -97,8 +104,10 @@ where
     let mut payload = mc_string("");
     payload.extend(prefixed_bytes(&public_der));
     payload.extend(prefixed_bytes(&verify_token));
-    payload.push(1); // should_authenticate = true
-    let req = frame(crate::proto::p776::LOGIN_ENCRYPTION_REQUEST, &payload);
+    if profile.encryption_should_authenticate {
+        payload.push(1); // should_authenticate = true (1.20.5+ field)
+    }
+    let req = frame(profile.login_encryption_request, &payload);
     stream
         .write_all(&req)
         .await
@@ -110,7 +119,7 @@ where
     )
     .await
     .context("timed out waiting for encryption response")??;
-    if resp.id != crate::proto::p776::LOGIN_KEY {
+    if resp.id != profile.login_key {
         bail!(
             "unexpected packet id {} while expecting encryption response",
             resp.id

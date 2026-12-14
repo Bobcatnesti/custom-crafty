@@ -225,23 +225,34 @@ def main():
         print(f"key exists: name={key.get('name')} id={key_id}")
 
     if os.path.exists(args.token_out) and not args.overwrite_token:
-        # Verify the existing file really holds this key's current bearer
-        # instead of reporting success for a stale leftover.
-        s, r = call("GET", f"/api/v2/users/{fd_uid}/key/{key_id}/", token=admin)
-        bearer_now = r.get("data")
-        if not bearer_now:
-            print("bearer retrieval failed:", s, r, file=sys.stderr)
-            return 1
+        # Verify the existing file holds a *working* bearer for this
+        # deployment instead of reporting success for a stale leftover.
+        # (Crafty mints a fresh JWT on each retrieval, so byte-equality
+        # against a re-fetched bearer is expected to differ — validate by
+        # using the file token against the API instead.)
         try:
             existing = open(args.token_out).read().strip()
         except OSError as e:
             print(f"cannot read existing token file: {e}", file=sys.stderr)
             return 1
-        if existing == bearer_now.strip():
-            print(f"token file matches current key (left unchanged): {args.token_out}")
+        if not existing:
+            print(f"CHECK FAIL: token file {args.token_out} is empty", file=sys.stderr)
+            return 3
+        s2, r2 = call("GET", "/api/v2/servers/", token=existing)
+        visible = (
+            {str(x.get("server_id")) for x in (r2.get("data") or [])}
+            if s2 == 200
+            else set()
+        )
+        if s2 == 200 and visible.intersection(args.server_id):
+            print(
+                f"token file validated against API (len {len(existing)}; "
+                f"sees {sorted(visible)[:3]}...) — left unchanged: {args.token_out}"
+            )
             return 0
         print(
-            f"CHECK FAIL: token file {args.token_out} does not match the current key; "
+            f"CHECK FAIL: token file {args.token_out} is not a working bearer for "
+            f"{args.server_id} (HTTP {s2}, visible={sorted(visible)}); "
             "re-run with --overwrite-token to replace it",
             file=sys.stderr,
         )

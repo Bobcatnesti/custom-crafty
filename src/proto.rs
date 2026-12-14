@@ -34,6 +34,181 @@ pub mod p776 {
     pub const CONFIG_KEEP_ALIVE_SB: i32 = 4; // serverbound
 }
 
+/// Packet IDs for Minecraft 26.3 / protocol 777, derived from the vanilla
+/// 26.3 server jar's own data-generation report (jar SHA-1
+/// `33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c`, generated on the Wyse with
+/// `net.minecraft.data.Main --reports`). Identical to 776 except
+/// Configuration Transfer 12 (776: 11 — a packet inserted before it) and
+/// the dialog/code-of-conduct IDs shifting by one (unused). Field layouts
+/// jar-class-verified unchanged: LoginFinished = GameProfile + sessionId,
+/// Transfer = host String + port VarInt (class-file field inspection).
+#[allow(dead_code)]
+pub mod p777 {
+    pub const HANDSHAKE_INTENTION: i32 = 0;
+    pub const STATUS_RESPONSE: i32 = 0;
+    pub const STATUS_PONG: i32 = 1;
+    pub const STATUS_REQUEST: i32 = 0;
+    pub const STATUS_PING: i32 = 1;
+
+    pub const LOGIN_DISCONNECT: i32 = 0;
+    pub const LOGIN_ENCRYPTION_REQUEST: i32 = 1; // "hello"
+    pub const LOGIN_SUCCESS: i32 = 2; // "login_finished"
+    pub const LOGIN_COMPRESSION: i32 = 3;
+    pub const LOGIN_HELLO: i32 = 0; // Login Start (serverbound)
+    pub const LOGIN_KEY: i32 = 1; // Encryption Response (serverbound)
+    pub const LOGIN_ACKNOWLEDGED: i32 = 3; // serverbound
+
+    pub const CONFIG_DISCONNECT: i32 = 2;
+    pub const CONFIG_FINISH: i32 = 3;
+    pub const CONFIG_KEEP_ALIVE: i32 = 4;
+    pub const CONFIG_TRANSFER: i32 = 12;
+    pub const CONFIG_SHOW_DIALOG: i32 = 19;
+    pub const CONFIG_CLIENT_INFORMATION: i32 = 0; // serverbound
+    pub const CONFIG_FINISH_ACK: i32 = 3; // Acknowledge Finish Configuration (serverbound)
+    pub const CONFIG_KEEP_ALIVE_SB: i32 = 4; // serverbound
+}
+
+/// Packet IDs for Minecraft 26.4 / protocol 778, derived from the vanilla
+/// 26.4 server jar's own data-generation report (jar SHA-1
+/// `61082a6d523bb729ae1e775a0c3c74bdee576c27`, tools/extract_profile.py).
+/// 26.4 replaced the login `hello` (Encryption Request) packet with a
+/// `key` packet (clientbound id 1) — the online-mode handshake changed, so
+/// LOGIN_ENCRYPTION_REQUEST is the -1 sentinel (offline fabricated login
+/// is unaffected; online takeover bails explicitly). Transfer stays 12;
+/// LoginFinished still carries GameProfile + sessionId (jar-class-verified).
+#[allow(dead_code)]
+pub mod p778 {
+    pub const HANDSHAKE_INTENTION: i32 = 0;
+    pub const STATUS_RESPONSE: i32 = 0;
+    pub const STATUS_PONG: i32 = 1;
+    pub const STATUS_REQUEST: i32 = 0;
+    pub const STATUS_PING: i32 = 1;
+
+    pub const LOGIN_DISCONNECT: i32 = 0;
+    pub const LOGIN_ENCRYPTION_REQUEST: i32 = -1; // absent in 26.4 (key packet instead)
+    pub const LOGIN_SUCCESS: i32 = 2; // "login_finished"
+    pub const LOGIN_COMPRESSION: i32 = 3; // "setup_compression" in 26.4
+    pub const LOGIN_HELLO: i32 = 0; // Login Start (serverbound)
+    pub const LOGIN_KEY: i32 = 1; // Key Response (serverbound)
+    pub const LOGIN_ACKNOWLEDGED: i32 = 3; // serverbound
+
+    pub const CONFIG_DISCONNECT: i32 = 2;
+    pub const CONFIG_FINISH: i32 = 3;
+    pub const CONFIG_KEEP_ALIVE: i32 = 4;
+    pub const CONFIG_TRANSFER: i32 = 12;
+    pub const CONFIG_SHOW_DIALOG: i32 = 19;
+    pub const CONFIG_CLIENT_INFORMATION: i32 = 0; // serverbound
+    pub const CONFIG_FINISH_ACK: i32 = 3; // Acknowledge Finish Configuration (serverbound)
+    pub const CONFIG_KEEP_ALIVE_SB: i32 = 4; // serverbound
+}
+
+/// Per-protocol template (D-012 bare minimum + era layout flags).
+/// One row per supported protocol — adding a version means adding a row
+/// (IDs from that version's jar data report, flags from its packet class
+/// layouts; see tools/extract_profile.py), never copying another row's
+/// numbers. Unknown protocols have no profile and take the
+/// wake-then-reconnect fallback instead of the hold path.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProtocolProfile {
+    pub protocol: i32,
+    pub version_name: &'static str,
+    pub status_response: i32,
+    pub status_ping: i32,
+    pub status_pong: i32,
+    pub status_request: i32,
+    pub login_disconnect: i32,
+    pub login_encryption_request: i32,
+    pub login_success: i32,
+    pub login_hello: i32,
+    pub login_key: i32,
+    pub login_acknowledged: i32,
+    pub config_disconnect: i32,
+    pub config_keep_alive: i32,
+    pub config_transfer: i32,
+    /// Era flags (layout differences beyond IDs):
+    pub has_config_phase: bool,
+    pub supports_transfer: bool,
+    pub login_start_has_uuid: bool,
+    pub login_success_session_id: bool,
+    pub encryption_should_authenticate: bool,
+}
+
+const P776: ProtocolProfile = ProtocolProfile {
+    protocol: 776,
+    version_name: "26.2",
+    status_response: p776::STATUS_RESPONSE,
+    status_ping: p776::STATUS_PING,
+    status_pong: p776::STATUS_PONG,
+    status_request: p776::STATUS_REQUEST,
+    login_disconnect: p776::LOGIN_DISCONNECT,
+    login_encryption_request: p776::LOGIN_ENCRYPTION_REQUEST,
+    login_success: p776::LOGIN_SUCCESS,
+    login_hello: p776::LOGIN_HELLO,
+    login_key: p776::LOGIN_KEY,
+    login_acknowledged: p776::LOGIN_ACKNOWLEDGED,
+    config_disconnect: p776::CONFIG_DISCONNECT,
+    config_keep_alive: p776::CONFIG_KEEP_ALIVE,
+    config_transfer: p776::CONFIG_TRANSFER,
+    has_config_phase: true,
+    supports_transfer: true,
+    login_start_has_uuid: true,
+    login_success_session_id: true,
+    encryption_should_authenticate: true,
+};
+
+const P777: ProtocolProfile = ProtocolProfile {
+    protocol: 777,
+    version_name: "26.3",
+    status_response: p777::STATUS_RESPONSE,
+    status_ping: p777::STATUS_PING,
+    status_pong: p777::STATUS_PONG,
+    status_request: p777::STATUS_REQUEST,
+    login_disconnect: p777::LOGIN_DISCONNECT,
+    login_encryption_request: p777::LOGIN_ENCRYPTION_REQUEST,
+    login_success: p777::LOGIN_SUCCESS,
+    login_hello: p777::LOGIN_HELLO,
+    login_key: p777::LOGIN_KEY,
+    login_acknowledged: p777::LOGIN_ACKNOWLEDGED,
+    config_disconnect: p777::CONFIG_DISCONNECT,
+    config_keep_alive: p777::CONFIG_KEEP_ALIVE,
+    config_transfer: p777::CONFIG_TRANSFER,
+    has_config_phase: true,
+    supports_transfer: true,
+    login_start_has_uuid: true,
+    login_success_session_id: true,
+    encryption_should_authenticate: true,
+};
+
+const P778: ProtocolProfile = ProtocolProfile {
+    protocol: 778,
+    version_name: "26.4",
+    status_response: p778::STATUS_RESPONSE,
+    status_ping: p778::STATUS_PING,
+    status_pong: p778::STATUS_PONG,
+    status_request: p778::STATUS_REQUEST,
+    login_disconnect: p778::LOGIN_DISCONNECT,
+    login_encryption_request: p778::LOGIN_ENCRYPTION_REQUEST,
+    login_success: p778::LOGIN_SUCCESS,
+    login_hello: p778::LOGIN_HELLO,
+    login_key: p778::LOGIN_KEY,
+    login_acknowledged: p778::LOGIN_ACKNOWLEDGED,
+    config_disconnect: p778::CONFIG_DISCONNECT,
+    config_keep_alive: p778::CONFIG_KEEP_ALIVE,
+    config_transfer: p778::CONFIG_TRANSFER,
+    has_config_phase: true,
+    supports_transfer: true,
+    login_start_has_uuid: true,
+    login_success_session_id: true,
+    encryption_should_authenticate: false,
+};
+
+/// The template table: one row per supported protocol.
+pub const PROFILES: &[ProtocolProfile] = &[P776, P777, P778];
+
+pub fn profile_for(protocol: i32) -> Option<&'static ProtocolProfile> {
+    PROFILES.iter().find(|p| p.protocol == protocol)
+}
+
 pub fn encode_varint(value: i32, out: &mut Vec<u8>) {
     // Logical shift on the unsigned view: arithmetic >> on negatives never reaches 0.
     let mut v = value as u32;

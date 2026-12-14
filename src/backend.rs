@@ -422,10 +422,74 @@ impl BackendHandle {
             self.finish_wake(&wake, WakeState::Ready, LifecycleState::Running);
             return;
         }
-        match self.crafty.start_server(&self.cfg.crafty_server_id).await {
-            Ok(()) => tracing::info!(backend = %self.cfg.id, "Crafty start_server queued"),
-            Err(e) => {
-                tracing::warn!(backend = %self.cfg.id, error = %e, "Crafty start_server failed; polling readiness anyway")
+        // Bounded start attempts (M6): permanent HTTP errors (403/404/other
+        // 4xx = misprovisioning) fail fast with an actionable message;
+        // transient failures (network, timeout, 5xx) retry up to 3 attempts
+        // with backoff, then fall through to readiness polling (the start
+        // may have queued server-side despite the response error).
+        const MAX_START_ATTEMPTS: usize = 3;
+        let mut attempt = 0usize;
+        loop {
+            if !self.epoch_current(epoch) {
+                self.finish_wake(
+                    &wake,
+                    WakeState::Failed("Backend was disabled while starting".into()),
+                    LifecycleState::Stopped,
+                );
+                return;
+            }
+            attempt += 1;
+            match self.crafty.start_server(&self.cfg.crafty_server_id).await {
+                Ok(()) => {
+                    tracing::info!(backend = %self.cfg.id, "Crafty start_server queued");
+                    break;
+                }
+                Err(e) => {
+                    let status = crate::crafty::api_status(&e);
+                    match status {
+                        Some(403) | Some(404) => {
+                            let msg = format!(
+                                "Crafty refused to start the server (HTTP {}): \
+                                 check the frontdoor role/key provisioning for this backend",
+                                status.unwrap()
+                            );
+                            tracing::error!(backend = %self.cfg.id, error = %e, "start_server permanently refused");
+                            self.finish_wake(
+                                &wake,
+                                WakeState::Failed(msg.clone()),
+                                LifecycleState::Error(msg),
+                            );
+                            return;
+                        }
+                        Some(s) if (400..500).contains(&s) => {
+                            let msg = format!(
+                                "Crafty rejected start_server (HTTP {s}): not retrying a permanent error"
+                            );
+                            tracing::error!(backend = %self.cfg.id, error = %e, "start_server rejected");
+                            self.finish_wake(
+                                &wake,
+                                WakeState::Failed(msg.clone()),
+                                LifecycleState::Error(msg),
+                            );
+                            return;
+                        }
+                        _ => {
+                            if attempt >= MAX_START_ATTEMPTS {
+                                tracing::warn!(
+                                    backend = %self.cfg.id, error = %e, attempts = attempt,
+                                    "Crafty start_server failed after retries; polling readiness anyway"
+                                );
+                                break;
+                            }
+                            let backoff = Duration::from_secs(if attempt == 1 { 1 } else { 2 });
+                            tracing::warn!(
+                                backend = %self.cfg.id, error = %e, attempt,
+                                "Crafty start_server transient failure; retrying"
+                            );
+                            tokio::time::sleep(backoff).await;
+                        }
+                    }
+                }
             }
         }
         let deadline = Instant::now() + Duration::from_secs(self.cfg.wake_timeout_secs);
@@ -578,6 +642,10 @@ mod tests {
     use std::sync::Arc;
 
     fn handle(wake_timeout_secs: u64) -> Arc<BackendHandle> {
+        handle_with_url("http://127.0.0.1:9", wake_timeout_secs)
+    }
+
+    fn handle_with_url(base_url: &str, wake_timeout_secs: u64) -> Arc<BackendHandle> {
         // Unique dir per call: tests run in parallel and share a process, so a
         // pid-only dir lets one test's token write race another's read (empty
         // token -> CraftyClient::new fails intermittently).
@@ -590,7 +658,7 @@ mod tests {
         std::fs::write(&token, "tok").unwrap();
         let crafty = Arc::new(
             CraftyClient::new(&CraftyConfig {
-                base_url: "http://127.0.0.1:9".into(),
+                base_url: base_url.into(),
                 token_file: token.display().to_string(),
                 allow_insecure_tls: false,
             })
@@ -641,6 +709,87 @@ mod tests {
             "stale Ready wake must not be reused while Stopped"
         );
         assert!(matches!(w.snapshot(), WakeState::Pending));
+    }
+
+    /// Fake Crafty HTTP server answering every request with `status`.
+    async fn serve_crafty_always(status: u16, hits: Arc<std::sync::atomic::AtomicUsize>) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let _ = sock.read(&mut buf).await;
+                    let reason = match status {
+                        403 => "Forbidden",
+                        500 => "Internal Server Error",
+                        _ => "Status",
+                    };
+                    let body = r#"{"status":"error"}"#;
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        port
+    }
+
+    async fn wait_terminal(wake: &Wake, secs: u64) -> WakeState {
+        let mut rx = wake.subscribe_once();
+        tokio::time::timeout(Duration::from_secs(secs), async {
+            loop {
+                let state = { rx.borrow().clone() };
+                match state {
+                    WakeState::Pending => {
+                        let _ = rx.changed().await;
+                    }
+                    s => return s,
+                }
+            }
+        })
+        .await
+        .expect("wake did not reach a terminal state in time")
+    }
+
+    #[tokio::test]
+    async fn wake_fails_fast_on_403_without_retry() {
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let port = serve_crafty_always(403, hits.clone()).await;
+        let h = handle_with_url(&format!("http://127.0.0.1:{port}"), 300);
+        let w = h.ensure_waking();
+        let state = wait_terminal(&w, 5).await;
+        match state {
+            WakeState::Failed(msg) => {
+                assert!(msg.contains("403"), "msg: {msg}");
+                assert!(msg.contains("provisioning"), "msg: {msg}");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(h.lifecycle_label(), "error");
+    }
+
+    #[tokio::test]
+    async fn wake_retries_transient_500_three_times_then_times_out() {
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let port = serve_crafty_always(500, hits.clone()).await;
+        let h = handle_with_url(&format!("http://127.0.0.1:{port}"), 1);
+        let w = h.ensure_waking();
+        let state = wait_terminal(&w, 15).await;
+        match state {
+            WakeState::Failed(msg) => assert!(msg.contains("Timed out"), "msg: {msg}"),
+            other => panic!("expected Failed timeout, got {other:?}"),
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 3);
     }
 
     #[test]

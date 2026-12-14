@@ -15,6 +15,33 @@ pub struct ServerStatus {
     pub max: u64,
 }
 
+/// Typed HTTP error from Crafty so callers can distinguish permanent
+/// misprovisioning (403/404) from transient failures (network/5xx) —
+/// the M6 wake-retry policy depends on it.
+#[derive(Debug)]
+pub struct CraftyApiError {
+    pub status: u16,
+    pub path: String,
+    pub body: String,
+}
+
+impl std::fmt::Display for CraftyApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Crafty request {} returned HTTP {}: {}",
+            self.path, self.status, self.body
+        )
+    }
+}
+
+impl std::error::Error for CraftyApiError {}
+
+/// Extract the HTTP status from an anyhow error, if it is a CraftyApiError.
+pub fn api_status(err: &anyhow::Error) -> Option<u16> {
+    err.downcast_ref::<CraftyApiError>().map(|e| e.status)
+}
+
 pub struct CraftyClient {
     base_url: String,
     token: String,
@@ -82,10 +109,12 @@ impl CraftyClient {
         }
         let text = String::from_utf8_lossy(&bytes).to_string();
         if !status.is_success() {
-            bail!(
-                "Crafty request {path} returned HTTP {status}: {}",
-                truncate(&text, 300)
-            );
+            return Err(CraftyApiError {
+                status: status.as_u16(),
+                path: path.to_string(),
+                body: truncate(&text, 300),
+            }
+            .into());
         }
         let v: Value = serde_json::from_str(&text)
             .with_context(|| format!("parsing Crafty response for {path}"))?;
@@ -186,6 +215,13 @@ mod tests {
     async fn serve_once(
         response_body: &'static str,
     ) -> (u16, Arc<Mutex<String>>, tokio::task::JoinHandle<()>) {
+        serve_with_status(200, response_body).await
+    }
+
+    async fn serve_with_status(
+        status: u16,
+        response_body: &'static str,
+    ) -> (u16, Arc<Mutex<String>>, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let captured = Arc::new(Mutex::new(String::new()));
@@ -195,8 +231,15 @@ mod tests {
             let mut buf = vec![0u8; 8192];
             let n = sock.read(&mut buf).await.unwrap_or(0);
             *cap.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).to_string();
+            let reason = match status {
+                200 => "OK",
+                403 => "Forbidden",
+                404 => "Not Found",
+                500 => "Internal Server Error",
+                _ => "Status",
+            };
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 response_body.len(),
                 response_body
             );
@@ -274,6 +317,21 @@ mod tests {
         assert!(st.running);
         assert_eq!(st.version.as_deref(), Some("26.2"));
         assert_eq!((st.online, st.max), (3, 20));
+        handle.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn http_error_status_is_typed() {
+        let dir = std::env::temp_dir().join(format!("fd-crafty-err-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token_path = dir.join("token");
+        std::fs::write(&token_path, "tok").unwrap();
+        let (port, _cap, handle) = serve_with_status(403, r#"{"status":"error"}"#).await;
+        let client = test_client(port, &token_path);
+        let err = client.start_server("srv-1").await.unwrap_err();
+        assert_eq!(api_status(&err), Some(403));
+        assert!(err.to_string().contains("403"), "{err}");
         handle.await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

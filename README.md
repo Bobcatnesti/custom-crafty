@@ -121,7 +121,7 @@ automatically (wake on join, sleep when idle), with no per-player or per-join ma
 Implementation is underway (M1–M5, 2026-12-13): the Rust Front Door skeleton, status handling,
 26.2 lifecycle/hold/transfer, admission (offline live-tested; online-mode Mojang path
 unit-tested only, live-account test pending), dynamic admin API and journaled properties pass
-41 unit tests, cargo-audit (clean), and live end-to-end runs against real Minecraft 26.2 servers
+44 unit tests, cargo-audit (clean), and live end-to-end runs against real Minecraft 26.2 servers
 (two wake cycles + idle-stop regressions, admin enable/disable/crash drills, a dynamically
 registered second backend, and a real Prism 26.2 client login over the LAN — all green;
 online-mode live-account test still pending). The environment is fully verified

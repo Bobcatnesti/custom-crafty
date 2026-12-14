@@ -137,8 +137,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
   `127.0.0.1:<local port>` (2 s cadence, per-backend wake timeout) — only that probe proves readiness
   (G-C1 measured Crafty stats lagging the process; `GET /servers/status/` is diagnostics only and is
   not in the wake path). Stop likewise: probe until the port stops answering.
-- Idempotency observed: start-while-running → 200, no duplicate. Retry policy (M6-pending): bounded, per-backend timeout;
-  a persistent 403 means misprovisioning (role/key masks) — surface it, don't hammer. (Current client: one start attempt, then readiness polling to the wake timeout; failures surface in logs.)
+- Idempotency observed: start-while-running → 200, no duplicate. Retry policy (implemented, M6): typed HTTP errors distinguish permanent from transient — 403/404 (and other 4xx) fail the wake fast with a provisioning-actionable message and are never retried; transient failures (network/timeout/5xx) retry `start_server` up to 3 attempts with 1s/2s backoff, then readiness polling continues to the per-backend wake timeout (the start may have queued server-side despite the response error).
 - Enrollment of an additional backend = add it to the fd user's role (`PATCH /roles/{id}`) — no new key needed.
 
 ## Appendix — complete upstream route catalogue (v4.11.1)

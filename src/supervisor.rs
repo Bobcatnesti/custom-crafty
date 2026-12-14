@@ -85,6 +85,10 @@ pub struct BackendStatus {
     pub loopback_bind: bool,
     /// Effective properties `server-port` (bind_port if set, else local_port).
     pub bind_port: u16,
+    /// Bedrock UDP listener port (0 = disabled).
+    pub public_udp_port: u16,
+    /// Effective UDP port reaching the Bedrock backend (0 = disabled).
+    pub local_udp_port: u16,
     pub registered_via_admin: bool,
 }
 
@@ -92,6 +96,8 @@ struct Runtime {
     backend: Arc<BackendHandle>,
     shutdown_tx: watch::Sender<bool>,
     task: tokio::task::JoinHandle<Result<()>>,
+    /// Bedrock UDP listener task (present only when public_udp_port > 0).
+    udp_task: Option<tokio::task::JoinHandle<Result<()>>>,
 }
 
 struct Inner {
@@ -200,6 +206,8 @@ impl Supervisor {
             local_port: entry.local_port,
             loopback_bind: eff.loopback_bind,
             bind_port: eff.effective_bind_port(),
+            public_udp_port: eff.public_udp_port,
+            local_udp_port: eff.effective_local_udp_port(),
             registered_via_admin: entry.registered_via_admin,
         })
     }
@@ -231,6 +239,9 @@ impl Supervisor {
                     Err(e) => {
                         tracing::error!(backend = %id, error = %e, "listener task failed")
                     }
+                }
+                if let Some(t) = rt.udp_task {
+                    t.abort();
                 }
             }
         }
@@ -290,6 +301,17 @@ impl Supervisor {
             shutdown_rx,
             Some(ready_tx),
         ));
+        let udp_task = if handle.cfg.public_udp_port > 0 {
+            let udp_shutdown = shutdown_tx.subscribe();
+            let h = handle.clone();
+            Some(tokio::spawn(crate::bedrock::run_bedrock_udp(
+                h,
+                udp_shutdown,
+                None,
+            )))
+        } else {
+            None
+        };
         {
             let mut inner = self.lock_inner();
             inner.runtimes.insert(
@@ -298,6 +320,7 @@ impl Supervisor {
                     backend: handle.clone(),
                     shutdown_tx,
                     task,
+                    udp_task,
                 },
             );
         }
@@ -318,6 +341,9 @@ impl Supervisor {
             if let Some(mut rt) = rt {
                 rt.backend.bump_epoch();
                 rt.task.abort();
+                if let Some(t) = &mut rt.udp_task {
+                    t.abort();
+                }
                 let _ = (&mut rt.task).await;
             }
             return Err(AdminError::Internal(format!(
@@ -358,6 +384,9 @@ impl Supervisor {
                     tracing::warn!(backend = %id, "listener did not stop in 3s; aborting");
                     rt.task.abort();
                 }
+            }
+            if let Some(t) = &mut rt.udp_task {
+                t.abort();
             }
         }
         if restore_props {
@@ -800,7 +829,7 @@ impl Supervisor {
             transfer_host: self.enroll.transfer_host.clone(),
             server_dir: hints.server_dir.trim().to_string(),
             loopback_bind: self.enroll.loopback_bind,
-            bind_port: bind_field,
+            bind_port: bind_field, public_udp_port: 0, local_udp_port: 0,
             protocol_version: self.enroll.protocol_version,
             server_version_name: version_name,
             max_players: 20,

@@ -62,6 +62,14 @@ struct Inner {
     /// it may be stale, so login mismatch decisions ignore it until a
     /// fresh probe replaces it (the wake probe always runs before Ready).
     discovered_fresh: bool,
+    /// Bedrock (UDP) discovery, separate namespace from Java protocol:
+    /// game protocol + version reported by the backend's own RakNet pong.
+    bedrock_protocol: Option<i32>,
+    bedrock_version: Option<String>,
+    bedrock_name: Option<String>,
+    bedrock_max: Option<u32>,
+    bedrock_cache: Option<(Instant, crate::bedrock::BedrockStatus)>,
+    bedrock_last_failure: Option<Instant>,
     active_connections: usize,
     waiting_connections: usize,
     last_activity: Instant,
@@ -172,6 +180,12 @@ impl BackendHandle {
                 discovered_protocol,
                 discovered_version,
                 discovered_fresh: false,
+                bedrock_protocol: None,
+                bedrock_version: None,
+                bedrock_name: None,
+                bedrock_max: None,
+                bedrock_cache: None,
+                bedrock_last_failure: None,
                 active_connections: 0,
                 waiting_connections: 0,
                 last_activity: Instant::now(),
@@ -376,6 +390,144 @@ impl BackendHandle {
         self.known_backend_protocol()
             .or_else(|| crate::proto::first_profile().map(|p| p.protocol))
             .unwrap_or(0)
+    }
+
+    /// Probe the Bedrock backend's status endpoint (never wakes).
+    /// Transport auto-detection: NetherNet HTTP (`GET /v1/join`, 26.50+
+    /// BDS) first, RakNet UDP ping fallback (older BDS). Updates Bedrock
+    /// discovery (game protocol/version/max) on success; 2s
+    /// positive/negative caches keep list pings cheap.
+    pub async fn probe_bedrock(&self) -> Option<crate::bedrock::BedrockStatus> {
+        let port = self.cfg.effective_local_udp_port();
+        if port == 0 {
+            return None;
+        }
+        {
+            let g = self.inner.lock().unwrap();
+            if let Some((at, st)) = &g.bedrock_cache {
+                if at.elapsed() < Duration::from_secs(2) {
+                    return Some(st.clone());
+                }
+            }
+            if let Some(at) = g.bedrock_last_failure {
+                if at.elapsed() < Duration::from_secs(2) {
+                    return None;
+                }
+            }
+        }
+        // Transport auto-detection per backend: NetherNet HTTP first
+        // (26.50+ BDS binds TCP signaling), RakNet UDP fallback (older BDS).
+        let mut st = crate::bedrock::ping_nethernet("127.0.0.1", self.cfg.local_port).await;
+        if st.is_none() {
+            st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
+        }
+        self.update_bedrock_discovery(st.as_ref());
+        st
+    }
+
+    fn update_bedrock_discovery(&self, st: Option<&crate::bedrock::BedrockStatus>) {
+        let mut g = self.inner.lock().unwrap();
+        match st {
+            Some(s) => {
+                g.bedrock_cache = Some((Instant::now(), s.clone()));
+                g.bedrock_last_failure = None;
+                if s.protocol > 0 {
+                    g.bedrock_protocol = Some(s.protocol);
+                }
+                if !s.version.is_empty() {
+                    g.bedrock_version = Some(s.version.clone());
+                }
+                if !s.server_name.is_empty() {
+                    g.bedrock_name = Some(s.server_name.clone());
+                }
+                if s.max > 0 {
+                    g.bedrock_max = Some(s.max);
+                }
+            }
+            None => {
+                g.bedrock_last_failure = Some(Instant::now());
+            }
+        }
+    }
+
+    /// Fetch the backend's raw NetherNet `/v1/join` JSON (live proxying).
+    pub async fn probe_nethernet_raw(&self) -> Option<(String, crate::bedrock::BedrockStatus)> {
+        let r = crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.local_port).await;
+        if let Some((_, st)) = &r {
+            self.update_bedrock_discovery(Some(st));
+        }
+        r
+    }
+
+    /// Sleeping identity for Bedrock status synthesis: last-known backend
+    /// name/protocol/version/max, else its server.properties
+    /// (server-name / max-players), else config seeds.
+    pub async fn bedrock_sleeping_identity(&self) -> (String, i32, String, u32) {
+        let (proto, ver, bname, bmax) = {
+            let g = self.inner.lock().unwrap();
+            (
+                g.bedrock_protocol,
+                g.bedrock_version.clone(),
+                g.bedrock_name.clone(),
+                g.bedrock_max,
+            )
+        };
+        let name = match bname {
+            Some(n) => n,
+            None => match self.backend_server_name_fallback().await {
+                Some(n) => n,
+                None => self.cfg.name.clone(),
+            },
+        };
+        let max = match bmax {
+            Some(m) => m,
+            None => self.backend_max_players_fallback().await,
+        };
+        (name, proto.unwrap_or(0), ver.unwrap_or_default(), max)
+    }
+
+    /// MOTD string for Bedrock server-list pings: live backend values when
+    /// reachable, otherwise sleeping synthesis (online hardcoded 0, max =
+    /// backend limit via last pong → server.properties → config seed).
+    pub async fn bedrock_motd(&self) -> String {
+        let guid = crate::bedrock::server_guid_for(&self.cfg.id, &self.cfg.crafty_server_id);
+        if let Some(st) = self.probe_bedrock().await {
+            // Live: the backend's own name/version/players/gamemode/uid,
+            // only the port fields point at Front Door's public UDP port.
+            return crate::bedrock::build_motd(
+                &st.server_name,
+                st.protocol,
+                &st.version,
+                st.online,
+                st.max,
+                &st.server_uid,
+                &st.gamemode,
+                self.cfg.public_udp_port,
+            );
+        }
+        // Sleeping: backend-derived identity (see bedrock_sleeping_identity).
+        let (name, proto, ver, max) = self.bedrock_sleeping_identity().await;
+        crate::bedrock::build_motd(
+            &name,
+            proto,
+            &ver,
+            0,
+            max,
+            &guid.to_string(),
+            "Survival",
+            self.cfg.public_udp_port,
+        )
+    }
+
+    /// Backend's own `server-name` from its server.properties (BDS uses
+    /// the same key), else None.
+    async fn backend_server_name_fallback(&self) -> Option<String> {
+        if self.cfg.server_dir.trim().is_empty() {
+            return None;
+        }
+        let path = std::path::Path::new(&self.cfg.server_dir).join("server.properties");
+        let text = tokio::fs::read_to_string(&path).await.ok()?;
+        parse_server_name(&text)
     }
 
     /// Probe the backend once (single-flight) and update caches on success.
@@ -807,6 +959,23 @@ impl BackendHandle {
     }
 }
 
+/// Parse `server-name` from server.properties content (comments ignored).
+fn parse_server_name(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("server-name=") {
+            let v = v.trim();
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Parse `max-players` from server.properties content (comments ignored).
 fn parse_max_players(text: &str) -> Option<u32> {
     for line in text.lines() {
@@ -872,7 +1041,7 @@ mod tests {
                 transfer_host: "127.0.0.1".into(),
                 server_dir: dir.display().to_string(),
                 loopback_bind: true,
-                bind_port: 0,
+                bind_port: 0, public_udp_port: 0, local_udp_port: 0,
                 protocol_version: Some(776),
                 server_version_name: Some("26.2".into()),
                 max_players: 20,
@@ -984,6 +1153,17 @@ mod tests {
             other => panic!("expected Failed timeout, got {other:?}"),
         }
         assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn parse_server_name_from_properties() {
+        assert_eq!(
+            parse_server_name("server-name=My BDS\nmax-players=5\n"),
+            Some("My BDS".to_string())
+        );
+        assert_eq!(parse_server_name("#server-name=Hidden\n"), None);
+        assert_eq!(parse_server_name("server-name=\n"), None);
+        assert_eq!(parse_server_name(""), None);
     }
 
     #[test]

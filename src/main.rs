@@ -2,6 +2,7 @@ mod admin;
 mod admission;
 mod auth;
 mod backend;
+mod bedrock;
 mod config;
 mod crafty;
 mod listener;

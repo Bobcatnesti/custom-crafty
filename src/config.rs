@@ -77,6 +77,16 @@ pub struct BackendConfig {
     /// to the container port (e.g. local_port=25570 published to bind_port=25565).
     #[serde(default)]
     pub bind_port: u16,
+    /// Bedrock (RakNet/UDP) public port this Front Door listens on for
+    /// server-list pings and connections. 0 = Bedrock disabled for this
+    /// backend (Java-only). Set e.g. 19132 for a Bedrock backend.
+    #[serde(default)]
+    pub public_udp_port: u16,
+    /// Host UDP port reaching the Bedrock backend. 0 = same as
+    /// `public_udp_port` (same-host). For Docker-published Bedrock,
+    /// set this to the host-published UDP port.
+    #[serde(default)]
+    pub local_udp_port: u16,
     /// Optional seed for this backend's Minecraft protocol version.
     /// Normally left unset: the backend's real protocol + version name
     /// are discovered from its own status ping (`version.protocol` /
@@ -312,6 +322,17 @@ impl BackendConfig {
             self.local_port
         }
     }
+
+    /// Effective UDP port reaching the Bedrock backend (0 = disabled).
+    pub fn effective_local_udp_port(&self) -> u16 {
+        if self.public_udp_port == 0 {
+            0
+        } else if self.local_udp_port > 0 {
+            self.local_udp_port
+        } else {
+            self.public_udp_port
+        }
+    }
 }
 
 /// Validate a whole backend set: per-backend rules plus cross-backend
@@ -322,6 +343,7 @@ pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
     let mut ids: HashSet<&str> = HashSet::new();
     let mut crafty_ids: HashSet<&str> = HashSet::new();
     let mut ports: HashSet<u16> = HashSet::new();
+    let mut udp_ports: HashSet<u16> = HashSet::new();
     let mut dirs: HashSet<String> = HashSet::new();
     for b in backends {
         validate_backend(b)?;
@@ -343,6 +365,17 @@ pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
         }
         if !ports.insert(b.local_port) {
             bail!("duplicate/conflicting local_port {}", b.local_port);
+        }
+        // UDP (Bedrock) port space is separate from TCP, but must be
+        // internally consistent: public listener vs local targets.
+        if b.public_udp_port > 0 {
+            if !udp_ports.insert(b.public_udp_port) {
+                bail!("duplicate/conflicting public_udp_port {}", b.public_udp_port);
+            }
+            let local_udp = b.effective_local_udp_port();
+            if !udp_ports.insert(local_udp) {
+                bail!("duplicate/conflicting local_udp_port {}", local_udp);
+            }
         }
         let dir = b.server_dir.trim().trim_end_matches('/');
         if !dir.is_empty() && !dirs.insert(dir.to_string()) {
@@ -385,6 +418,25 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
     }
     if b.public_port == b.local_port {
         bail!("backend {}: public_port and local_port must differ", b.id);
+    }
+    if b.local_udp_port > 0 && b.public_udp_port == 0 {
+        bail!(
+            "backend {}: local_udp_port set but Bedrock disabled (public_udp_port=0); \
+             set public_udp_port or remove local_udp_port",
+            b.id
+        );
+    }
+    if b.public_udp_port > 0 && b.public_udp_port == b.effective_local_udp_port() {
+        // Same-host Bedrock: Front Door public UDP and the backend's own
+        // UDP bind would collide on one host. (effective defaults to
+        // public when local_udp_port=0, so this only fires on explicit
+        // equal values — same-host Bedrock needs distinct ports, e.g.
+        // public 19132 / local 19133, with the backend bound to local.)
+        bail!(
+            "backend {}: public_udp_port and local_udp_port must differ \
+             (same-host Bedrock: Front Door listener and backend bind need distinct UDP ports)",
+            b.id
+        );
     }
     if b.transfer_host.trim().is_empty()
         || b.transfer_host.len() > 255

@@ -1,0 +1,490 @@
+//! Bedrock support — slice 1: server-list status across both transports.
+//!
+//! Era split (wiki "Bedrock Edition protocol"/"NetherNet", 2026-12-14):
+//! ≤26.59 BDS speaks RakNet over UDP (Unconnected Ping 0x01 → Pong 0x1c);
+//! 26.50+ defaults to NetherNet (WebRTC) with HTTP signaling on TCP
+//! (`GET /v1/join` → JSON server info; SDP exchange at `POST /v1/join/{id}`);
+//! 26.60+ deprecated RakNet entirely. Front Door auto-detects per backend
+//! (HTTP probe first, UDP fallback) and serves both status styles on the
+//! same public port number. Wake triggers on connection attempts in
+//! either transport; gameplay relays (RakNet session proxy / WebRTC SDP+ICE
+//! relay) are later slices. All reads are bounded; payloads are capped.
+
+use anyhow::{Context, Result};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::{oneshot, watch};
+
+use crate::backend::BackendHandle;
+
+/// RakNet offline magic (both ping and pong carry it at offset 9 / 17).
+pub const RAKNET_MAGIC: [u8; 16] = [
+    0x00, 0xff, 0xff, 0x00, 0xfe, 0xfe, 0xfe, 0xfe, 0xfd, 0xfd, 0xfd, 0xfd, 0x12, 0x34, 0x56, 0x78,
+];
+pub const ID_UNCONNECTED_PING: u8 = 0x01;
+pub const ID_UNCONNECTED_PONG: u8 = 0x1c;
+pub const ID_OPEN_CONNECTION_REQUEST_1: u8 = 0x05;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BedrockStatus {
+    pub server_name: String,
+    pub protocol: i32,
+    pub version: String,
+    pub online: u32,
+    pub max: u32,
+    /// Backend's own gamemode text (MOTD field 7, e.g. "Survival").
+    pub gamemode: String,
+    /// Backend's own server UID (MOTD field 6, opaque numeric string).
+    pub server_uid: String,
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Parse an Unconnected Ping: [0x01][timestamp i64 BE][magic 16][guid i64 BE].
+/// Returns the client timestamp to echo in the Pong.
+pub fn parse_unconnected_ping(data: &[u8]) -> Option<i64> {
+    if data.len() < 33 || data[0] != ID_UNCONNECTED_PING {
+        return None;
+    }
+    if data[9..25] != RAKNET_MAGIC {
+        return None;
+    }
+    let b: [u8; 8] = data[1..9].try_into().ok()?;
+    Some(i64::from_be_bytes(b))
+}
+
+/// Build an Unconnected Pong:
+/// [0x1c][timestamp i64 BE][server guid i64 BE][magic 16][MOTD: u16 BE len + UTF-8].
+pub fn build_unconnected_pong(timestamp: i64, server_guid: u64, motd: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(35 + motd.len());
+    out.push(ID_UNCONNECTED_PONG);
+    out.extend_from_slice(&timestamp.to_be_bytes());
+    out.extend_from_slice(&server_guid.to_be_bytes());
+    out.extend_from_slice(&RAKNET_MAGIC);
+    let len = u16::try_from(motd.len()).unwrap_or(u16::MAX);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&motd.as_bytes()[..motd.len().min(len as usize)]);
+    out
+}
+
+/// Parse the MOTD string from a pong:
+/// `MCPE;<name>;<protocol>;<version>;<online>;<max>;<uid>;<gamemode>;...`
+pub fn parse_pong_motd(motd: &str) -> Option<BedrockStatus> {
+    let parts: Vec<&str> = motd.split(';').collect();
+    if parts.len() < 6 || parts[0] != "MCPE" {
+        return None;
+    }
+    Some(BedrockStatus {
+        server_name: parts[1].to_string(),
+        protocol: parts[2].parse().unwrap_or(-1),
+        version: parts[3].to_string(),
+        online: parts[4].trim().parse().unwrap_or(0),
+        max: parts[5].trim().parse().unwrap_or(0),
+        server_uid: parts.get(6).unwrap_or(&"").to_string(),
+        gamemode: parts
+            .get(7)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&"Survival")
+            .to_string(),
+    })
+}
+
+/// Build a MOTD string in BDS pong format.
+#[allow(clippy::too_many_arguments)]
+pub fn build_motd(
+    name: &str,
+    protocol: i32,
+    version: &str,
+    online: u32,
+    max: u32,
+    server_uid: &str,
+    gamemode: &str,
+    port: u16,
+) -> String {
+    format!(
+        "MCPE;{name};{protocol};{version};{online};{max};{server_uid};{gamemode};0;{port};{port};"
+    )
+}
+
+/// Stable per-backend server GUID (FNV-1a over id + Crafty UUID).
+pub fn server_guid_for(id: &str, crafty_server_id: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes().chain(crafty_server_id.bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Parse a full Unconnected Pong payload into a BedrockStatus.
+fn parse_pong(data: &[u8]) -> Option<BedrockStatus> {
+    // [id][ts 8][guid 8][magic 16][len u16][motd]
+    if data.len() < 35 || data[0] != ID_UNCONNECTED_PONG {
+        return None;
+    }
+    if data[17..33] != RAKNET_MAGIC {
+        return None;
+    }
+    let len = u16::from_be_bytes([data[33], data[34]]) as usize;
+    let end = (35 + len).min(data.len());
+    let motd = std::str::from_utf8(&data[35..end]).ok()?;
+    parse_pong_motd(motd)
+}
+
+/// Ping a Bedrock backend's Unconnected Ping endpoint (1s timeout).
+pub async fn ping_bedrock(host: &str, port: u16) -> Option<BedrockStatus> {
+    let sock = UdpSocket::bind("0.0.0.0:0").await.ok()?;
+    sock.connect((host, port)).await.ok()?;
+    let mut pkt = Vec::with_capacity(33);
+    pkt.push(ID_UNCONNECTED_PING);
+    pkt.extend_from_slice(&now_millis().to_be_bytes());
+    pkt.extend_from_slice(&RAKNET_MAGIC);
+    pkt.extend_from_slice(&(std::process::id() as u64).to_be_bytes());
+    sock.send(&pkt).await.ok()?;
+    let mut buf = [0u8; 2048];
+    let n = tokio::time::timeout(Duration::from_secs(1), sock.recv(&mut buf))
+        .await
+        .ok()?
+        .ok()?;
+    parse_pong(&buf[..n])
+}
+
+/// HTTP capability check against a NetherNet-era BDS (26.50+):
+/// `GET /v1/join` returns JSON server information. Returns the raw JSON
+/// body plus parsed status. >=26.60 BDS binds TCP (HTTP signaling);
+/// older RakNet BDS has no HTTP listener (connect fails fast -> None).
+pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, BedrockStatus)> {
+    if port == 0 {
+        return None;
+    }
+    let mut stream = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect((host, port)))
+        .await
+        .ok()?
+        .ok()?;
+    let req = format!(
+        "GET /v1/join HTTP/1.1\r\nHost: {host}:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).await.ok()?;
+    let mut buf = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(2), stream.take(65536).read_to_end(&mut buf)).await;
+    match read {
+        Ok(Ok(_)) => {}
+        _ => return None,
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let (_, body) = text.split_once("\r\n\r\n")?;
+    if !text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    let get_str = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let get_num = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+    let gamemode = match get_num("gameType") {
+        1 => "Creative",
+        2 => "Adventure",
+        _ => "Survival",
+    };
+    let st = BedrockStatus {
+        server_name: get_str("name"),
+        protocol: i32::try_from(get_num("protocol")).unwrap_or(-1),
+        version: get_str("version"),
+        online: u32::try_from(get_num("players")).unwrap_or(0),
+        max: u32::try_from(get_num("maxPlayers")).unwrap_or(0),
+        gamemode: gamemode.to_string(),
+        server_uid: String::new(),
+    };
+    if st.protocol <= 0 && st.server_name.is_empty() {
+        return None;
+    }
+    Some((body.trim().to_string(), st))
+}
+
+/// Ping a NetherNet BDS over HTTP signaling (status only).
+pub async fn ping_nethernet(host: &str, port: u16) -> Option<BedrockStatus> {
+    ping_nethernet_raw(host, port).await.map(|(_, st)| st)
+}
+
+/// Build the sleeping `GET /v1/join` JSON (NetherNet status shape).
+pub fn sleeping_join_json(
+    name: &str,
+    protocol: i32,
+    version: &str,
+    max_players: u32,
+    game_type: u64,
+) -> String {
+    serde_json::json!({
+        "name": name,
+        "protocol": protocol,
+        "version": version,
+        "level": "world",
+        "players": 0,
+        "maxPlayers": max_players,
+        "gameType": game_type,
+    })
+    .to_string()
+}
+
+async fn http_respond(stream: &mut TcpStream, code: u16, reason: &str, ctype: &str, body: &str) {
+    let resp = format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    let _ = stream.flush().await;
+}
+
+/// One NetherNet HTTP signaling connection (slice 1: capability check only;
+/// SDP/WebRTC relay is slice 2).
+async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle>) {
+    // Read headers only (bounded); POST bodies are drained by closing.
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk)).await {
+            Ok(Ok(0)) => return,
+            Ok(Ok(n)) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.len() > 16384 {
+                    http_respond(&mut stream, 431, "Request Header Fields Too Large", "text/plain", "").await;
+                    return;
+                }
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            }
+            _ => return,
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut parts = head.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    let path_only = path.split('?').next().unwrap_or(path);
+    match (method, path_only) {
+        ("GET", "/v1/join") => {
+            if let Some((raw, _st)) = backend.probe_nethernet_raw().await {
+                // Live: the backend's own server information, verbatim.
+                http_respond(&mut stream, 200, "OK", "application/json", &raw).await;
+            } else {
+                // Asleep: wake in background + sleeping info (players 0).
+                let _wake = backend.ensure_waking();
+                let (name, protocol, version, max) = backend.bedrock_sleeping_identity().await;
+                let body = sleeping_join_json(&name, protocol, &version, max, 0);
+                http_respond(&mut stream, 200, "OK", "application/json", &body).await;
+            }
+        }
+        ("POST", p) if p.starts_with("/v1/join/") => {
+            // SDP exchange / WebRTC relay is slice 2. Wake the backend so
+            // a retry after startup can proceed once the relay lands.
+            let _wake = backend.ensure_waking();
+            tracing::warn!(backend = %backend.cfg.id, "bedrock SDP join attempted before relay slice (503)");
+            http_respond(
+                &mut stream,
+                503,
+                "Service Unavailable",
+                "text/plain",
+                "Bedrock relay not yet available; server is starting, please retry",
+            )
+            .await;
+        }
+        _ => {
+            http_respond(&mut stream, 404, "Not Found", "text/plain", "").await;
+        }
+    }
+}
+
+/// Per-backend Bedrock UDP listener: answers server-list pings and
+/// triggers a backend wake on connection attempts while asleep.
+/// (Gameplay relay is a later slice; see module docs.)
+pub async fn run_bedrock_udp(
+    backend: Arc<BackendHandle>,
+    mut shutdown: watch::Receiver<bool>,
+    ready: Option<oneshot::Sender<Result<()>>>,
+) -> Result<()> {
+    let bind_result = UdpSocket::bind(("0.0.0.0", backend.cfg.public_udp_port))
+        .await
+        .with_context(|| {
+            format!(
+                "binding backend {} Bedrock UDP port {}",
+                backend.cfg.id, backend.cfg.public_udp_port
+            )
+        });
+    if let Some(tx) = ready {
+        let _ = tx.send(match &bind_result {
+            Ok(_) => Ok(()),
+            Err(e) => Err(anyhow::anyhow!("{e:#}")),
+        });
+    }
+    let socket = bind_result?;
+    // NetherNet (26.50+) HTTP signaling shares the same public port
+    // number over TCP (RakNet-era clients use UDP on the same number).
+    match TcpListener::bind(("0.0.0.0", backend.cfg.public_udp_port)).await {
+        Ok(listener) => {
+            let b = backend.clone();
+            let mut sd = shutdown.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = sd.changed() => return,
+                        accepted = listener.accept() => {
+                            match accepted {
+                                Ok((conn, _peer)) => {
+                                    let bb = b.clone();
+                                    tokio::spawn(handle_nethernet_http(conn, bb));
+                                }
+                                Err(e) => {
+                                    tracing::warn!(backend = %b.cfg.id, error = %e, "bedrock HTTP accept error");
+                                    tokio::time::sleep(Duration::from_millis(100)).await;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        Err(e) => {
+            tracing::warn!(
+                backend = %backend.cfg.id,
+                error = %e,
+                "bedrock HTTP signaling bind failed (UDP status still active)"
+            );
+        }
+    }
+    let guid = server_guid_for(&backend.cfg.id, &backend.cfg.crafty_server_id);
+    tracing::info!(
+        backend = %backend.cfg.id,
+        port = backend.cfg.public_udp_port,
+        "bedrock UDP listening"
+    );
+    let mut buf = [0u8; 2048];
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => {
+                tracing::info!(backend = %backend.cfg.id, "bedrock UDP shutdown requested");
+                return Ok(());
+            }
+            received = socket.recv_from(&mut buf) => {
+                let (n, src) = match received {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::warn!(backend = %backend.cfg.id, error = %e, "bedrock UDP recv error");
+                        continue;
+                    }
+                };
+                let data = &buf[..n];
+                match data.first() {
+                    Some(&ID_UNCONNECTED_PING) => {
+                        if let Some(ts) = parse_unconnected_ping(data) {
+                            let motd = backend.bedrock_motd().await;
+                            let pong = build_unconnected_pong(ts, guid, &motd);
+                            if let Err(e) = socket.send_to(&pong, src).await {
+                                tracing::debug!(backend = %backend.cfg.id, error = %e, "bedrock pong send failed");
+                            }
+                        }
+                    }
+                    Some(&ID_OPEN_CONNECTION_REQUEST_1) => {
+                        // Connection attempt: wake the backend (single-flight).
+                        // Completing the RakNet handshake + relay arrives with
+                        // the gameplay slice; for now the client retries once
+                        // the backend is up and the relay lands.
+                        tracing::info!(backend = %backend.cfg.id, peer = %src, "bedrock connection attempt; triggering wake");
+                        let _wake = backend.ensure_waking();
+                    }
+                    _ => {
+                        tracing::debug!(backend = %backend.cfg.id, peer = %src, len = n, "bedrock UDP packet ignored (unsupported in slice 1)");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ping_parse_and_magic_check() {
+        let mut pkt = vec![ID_UNCONNECTED_PING];
+        pkt.extend_from_slice(&123456789i64.to_be_bytes());
+        pkt.extend_from_slice(&RAKNET_MAGIC);
+        pkt.extend_from_slice(&42u64.to_be_bytes());
+        assert_eq!(parse_unconnected_ping(&pkt), Some(123456789));
+        // Wrong magic / wrong id / truncated -> None.
+        let mut bad = pkt.clone();
+        bad[10] ^= 0xff;
+        assert_eq!(parse_unconnected_ping(&bad), None);
+        let mut bad2 = pkt.clone();
+        bad2[0] = 0x02;
+        assert_eq!(parse_unconnected_ping(&bad2), None);
+        assert_eq!(parse_unconnected_ping(&pkt[..20]), None);
+    }
+
+    #[test]
+    fn pong_roundtrip_and_motd_parse() {
+        let motd = "MCPE;My Server;686;1.21.0;2;20;123456789;Survival;1;19132;19132;";
+        let pong = build_unconnected_pong(999, 424242, motd);
+        assert_eq!(pong[0], ID_UNCONNECTED_PONG);
+        assert_eq!(&pong[1..9], &999i64.to_be_bytes());
+        assert_eq!(&pong[9..17], &424242u64.to_be_bytes());
+        assert_eq!(&pong[17..33], &RAKNET_MAGIC);
+        let st = parse_pong(&pong).expect("pong parses");
+        assert_eq!(st.server_name, "My Server");
+        assert_eq!(st.protocol, 686);
+        assert_eq!(st.version, "1.21.0");
+        assert_eq!((st.online, st.max), (2, 20));
+        assert_eq!(st.server_uid, "123456789");
+        assert_eq!(st.gamemode, "Survival");
+        // Non-MCPE / short MOTDs are rejected.
+        assert!(parse_pong_motd("hello;world").is_none());
+        assert!(parse_pong_motd("MCPE;only-name").is_none());
+    }
+
+    #[tokio::test]
+    async fn ping_nethernet_raw_against_fake_http_server() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"name":"BDS-Minimal","protocol":786,"version":"1.26.66.1","level":"world","players":2,"maxPlayers":5,"gameType":1}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let (raw, st) = ping_nethernet_raw("127.0.0.1", port).await.expect("http probe parses");
+        assert!(raw.contains("BDS-Minimal"));
+        assert_eq!(st.server_name, "BDS-Minimal");
+        assert_eq!(st.protocol, 786);
+        assert_eq!(st.version, "1.26.66.1");
+        assert_eq!((st.online, st.max), (2, 5));
+        assert_eq!(st.gamemode, "Creative"); // gameType 1
+        server.await.unwrap();
+        // Sleeping JSON shape (players forced 0 by caller values).
+        let sj: serde_json::Value =
+            serde_json::from_str(&sleeping_join_json("BDS-Minimal", 786, "1.26.66.1", 5, 0)).unwrap();
+        assert_eq!(sj["players"], 0);
+        assert_eq!(sj["maxPlayers"], 5);
+        assert_eq!(sj["name"], "BDS-Minimal");
+    }
+
+    #[test]
+    fn build_motd_sleeping_shape() {
+        let m = build_motd("Test BDS", 686, "1.21.0", 0, 5, "777", "Survival", 19132);
+        assert_eq!(m, "MCPE;Test BDS;686;1.21.0;0;5;777;Survival;0;19132;19132;");
+        // GUID derivation is stable per backend identity.
+        assert_eq!(server_guid_for("a", "u-1"), server_guid_for("a", "u-1"));
+        assert_ne!(server_guid_for("a", "u-1"), server_guid_for("b", "u-1"));
+    }
+}

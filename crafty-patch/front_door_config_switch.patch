@@ -26,10 +26,10 @@ index 2af2508..a007a36 100644
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..84190eb
+index 0000000..eba4d2d
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,383 @@
 +import json
 +import logging
 +import os
@@ -203,6 +203,35 @@ index 0000000..84190eb
 +    }
 +
 +
++
++def _sync_record_port(controller, server_id, allocated):
++    """After auto-enroll, point Crafty's record port at the allocated
++    bind port so panel monitoring pings the right place (allocate mode;
++    in crafty port_mode allocated == record already, so this is a no-op).
++    Best-effort: failures are logged, never fail the enroll."""
++    try:
++        allocated = int(allocated)
++    except (TypeError, ValueError):
++        return
++    if not allocated:
++        return
++    try:
++        obj = controller.servers.get_server_obj(server_id)
++        current = int(getattr(obj, "server_port", 0) or 0)
++        if current == allocated:
++            return
++        setattr(obj, "server_port", allocated)
++        controller.servers.update_server(obj)
++        logger.info(
++            "Front Door auto-enroll: updated Crafty record port %s -> %s for server %s",
++            current, allocated, server_id,
++        )
++    except Exception as e:
++        logger.warning(
++            "Front Door auto-enroll: record port sync failed for server %s: %s",
++            server_id, e,
++        )
++
 +class ApiServersServerFrontDoorHandler(BaseApiHandler):
 +    def _authorize(self, server_id):
 +        auth_data = self.authenticate_user()
@@ -347,6 +376,7 @@ index 0000000..84190eb
 +                    },
 +                )
 +                if status2 in (200, 201) and isinstance(payload2, dict):
++                    _sync_record_port(self.controller, str(server_id), payload2.get("local_port"))
 +                    self.controller.management.add_to_audit_log(
 +                        user_id,
 +                        f"auto-enrolled Front Door backend for server {server_id} "

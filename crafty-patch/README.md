@@ -11,12 +11,18 @@ development instance. It adds:
   (CONFIG permission, Minecraft Java/Bedrock types only, explicit audit log),
 - route registration in `api_handlers.py`.
 
-The Rust admin API exists since M5 (D-016), but this handler does not proxy to it yet — that
-wiring is M7. Until then the handler honestly reports `FRONTDOOR_UNAVAILABLE` (HTTP 503 on save;
-GET reports `available: false`) — Save shows an alert instead of pretending success, and Cancel
-reverts the switch to the last loaded state. State truth lives in the Rust service; this
-handler will proxy to it. See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) ("Crafty UI integration")
-and decision D-009 in [docs/DECISIONS.md](../docs/DECISIONS.md).
+The handler **proxies to the Rust admin API** (M7, implemented 2026-12-13): GET/POST call
+`{FRONTDOOR_ADMIN_URL}/backends/{server_id}` (3s timeout) and map the result honestly —
+unreachable service → `available: false` (GET) / `503 FRONTDOOR_UNAVAILABLE` (POST), Save shows
+an alert instead of pretending success, and Cancel reverts the switch to the last loaded state.
+Configuration: env `FRONTDOOR_ADMIN_URL` / `FRONTDOOR_ADMIN_TOKEN`, falling back to
+`frontdoor-admin-url.txt` / `frontdoor-admin-token.txt` in Crafty's config dir — required in
+Docker, where the `sudo -u crafty` launcher strips `FRONTDOOR_*` env vars from the main process
+(verified live). In Docker, point the URL at `http://host.docker.internal:<admin-port>` (compose
+`extra_hosts: host-gateway`) with the Front Door process on the host; token files live in the
+persisted `app/config` volume, so they survive container recreates. State truth lives in the
+Rust service. See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) ("Crafty UI integration")
+and decisions D-009/D-016/D-017 in [docs/DECISIONS.md](../docs/DECISIONS.md).
 
 Apply: in a Crafty 4.11.1 checkout, `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`,
 rebuild/redeploy Crafty (template/handler changes need a Crafty restart; there is no autoreload).

@@ -26,22 +26,31 @@ index 2af2508..a007a36 100644
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..ac8292b
+index 0000000..cdb2227
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,182 @@
++import json
 +import logging
++import os
++import urllib.error
++import urllib.request
 +
 +from app.classes.models.server_permissions import EnumPermissionsServer
 +from app.classes.web.base_api_handler import BaseApiHandler
 +
 +logger = logging.getLogger(__name__)
 +
-+# Trial Front Door endpoint (isolated test instance).
-+# State truth will live in the Rust Front Door service (not yet built, M1+);
-+# until then this handler reports the service as unavailable rather than
-+# pretending a toggle succeeded. Permission: CONFIG (this control lives on
-+# the server Config page, which itself requires CONFIG).
++# Front Door endpoint (M7): thin proxy to the Rust Front Door admin API.
++# State truth lives in the Rust service (src/admin.rs); this handler only
++# adds Crafty's session auth (CONFIG permission), audit logging, and clean
++# JSON error mapping. Configuration via environment FRONTDOOR_ADMIN_URL /
++# FRONTDOOR_ADMIN_TOKEN, falling back to files in Crafty's config dir
++# (frontdoor-admin-url.txt / frontdoor-admin-token.txt) — needed in Docker,
++# where the `sudo -u crafty` launcher strips FRONTDOOR_* from the main
++# process environment. Default URL: http://host.docker.internal:26565.
++# Permission: CONFIG (this control lives on the server Config page, which
++# itself requires CONFIG).
 +FRONT_DOOR_SCHEMA = {
 +    "type": "object",
 +    "properties": {
@@ -52,6 +61,69 @@ index 0000000..ac8292b
 +    "required": ["enabled", "auto_shutdown", "idle_timeout_secs"],
 +    "additionalProperties": False,
 +}
++
++
++def _read_file_stripped(path):
++    try:
++        with open(path) as f:
++            return f.read().strip()
++    except OSError:
++        return ""
++
++
++def _admin_base_url():
++    # Env first (same-host/outside-image deployments), then optional files
++    # in Crafty's persisted config dir. The file fallback matters in Docker:
++    # Crafty launches via `sudo -u crafty`, which strips FRONTDOOR_* env
++    # vars from the main process (verified 2026-12-14).
++    env = os.environ.get("FRONTDOOR_ADMIN_URL", "")
++    if env:
++        return env.rstrip("/")
++    from_file = _read_file_stripped("/crafty/app/config/frontdoor-admin-url.txt")
++    if from_file:
++        return from_file.rstrip("/")
++    return "http://host.docker.internal:26565"
++
++
++def _admin_token():
++    env = os.environ.get("FRONTDOOR_ADMIN_TOKEN", "")
++    if env:
++        return env
++    return _read_file_stripped("/crafty/app/config/frontdoor-admin-token.txt")
++
++
++def _call_admin(method, path, body=None):
++    """Call the Rust admin API. Returns (http_status_or_None, payload_or_None).
++    Never raises; never logs bodies or the token."""
++    base = _admin_base_url()
++    token = _admin_token()
++    data = json.dumps(body).encode() if body is not None else None
++    req = urllib.request.Request(base + path, data=data, method=method)
++    if data is not None:
++        req.add_header("Content-Type", "application/json")
++    if token:
++        req.add_header("Authorization", f"Bearer {token}")
++    try:
++        with urllib.request.urlopen(req, timeout=3) as resp:
++            raw = resp.read().decode()
++            return resp.status, (json.loads(raw) if raw else {})
++    except urllib.error.HTTPError as e:
++        try:
++            raw = e.read().decode()
++            return e.code, (json.loads(raw) if raw else {})
++        except Exception:
++            return e.code, {}
++    except Exception as e:  # URLError, timeout, JSON errors, ...
++        logger.warning("Front Door admin call %s %s failed: %s", method, path, e)
++        return None, None
++
++
++def _state_from(payload):
++    return {
++        "enabled": bool(payload.get("enabled", False)),
++        "auto_shutdown": bool(payload.get("auto_shutdown", False)),
++        "idle_timeout_secs": int(payload.get("idle_timeout_secs", 300)),
++    }
 +
 +
 +class ApiServersServerFrontDoorHandler(BaseApiHandler):
@@ -86,10 +158,16 @@ index 0000000..ac8292b
 +    def get(self, server_id: str):
 +        if self._authorize(server_id) is None:
 +            return
++        status, payload = _call_admin("GET", f"/backends/{server_id}")
++        if status == 200 and isinstance(payload, dict):
++            data = _state_from(payload)
++            data["available"] = True
++            self.finish_json(200, {"status": "ok", "data": data})
++            return
 +        self.finish_json(200, {"status": "ok", "data": {
 +            "enabled": False, "auto_shutdown": False, "idle_timeout_secs": 300,
 +            "available": False,
-+            "detail": "Front Door service is not installed yet",
++            "detail": "Front Door service unavailable",
 +        }})
 +
 +    def post(self, server_id: str):
@@ -99,16 +177,43 @@ index 0000000..ac8292b
 +        data = self.load_and_validate(FRONT_DOOR_SCHEMA)
 +        if data is None:
 +            return
++        user_id = auth_data[4]["user_id"]
 +        self.controller.management.add_to_audit_log(
-+            auth_data[4]["user_id"],
-+            f"attempted to set Front Door enabled={data['enabled']} auto_shutdown={data['auto_shutdown']} idle_timeout_secs={data['idle_timeout_secs']} (service unavailable)",
++            user_id,
++            f"attempted to set Front Door enabled={data['enabled']} auto_shutdown={data['auto_shutdown']} idle_timeout_secs={data['idle_timeout_secs']}",
++            server_id=server_id,
++            source_ip=self.get_remote_ip(),
++        )
++        status, payload = _call_admin(
++            "POST",
++            f"/backends/{server_id}/enable",
++            {
++                "enabled": data["enabled"],
++                "auto_shutdown": data["auto_shutdown"],
++                "idle_timeout_secs": data["idle_timeout_secs"],
++            },
++        )
++        if status == 200 and isinstance(payload, dict):
++            self.controller.management.add_to_audit_log(
++                user_id,
++                f"applied Front Door enabled={data['enabled']} auto_shutdown={data['auto_shutdown']} idle_timeout_secs={data['idle_timeout_secs']}",
++                server_id=server_id,
++                source_ip=self.get_remote_ip(),
++            )
++            out = _state_from(payload)
++            out["available"] = True
++            self.finish_json(200, {"status": "ok", "data": out})
++            return
++        self.controller.management.add_to_audit_log(
++            user_id,
++            f"failed to apply Front Door settings (admin API status {status})",
 +            server_id=server_id,
 +            source_ip=self.get_remote_ip(),
 +        )
 +        self.finish_json(503, {"status": "error", "error": "FRONTDOOR_UNAVAILABLE",
-+                               "error_data": "Front Door service is not installed yet"})
++                               "error_data": "Front Door service unavailable"})
 diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
-index 13dd24d..cd08db2 100644
+index 13dd24d..00df017 100644
 --- a/app/frontend/templates/panel/server_config.html
 +++ b/app/frontend/templates/panel/server_config.html
 @@ -246,6 +246,27 @@
@@ -132,7 +237,7 @@ index 13dd24d..cd08db2 100644
 +                </style>
 +                <div class="form-group mt-2" id="front-door-idle-group">
 +                  <label for="front_door_idle_timeout">Minutes with no players before auto shutdown</label>
-+                  <input type="number" class="form-control" id="front_door_idle_timeout" min="0" max="1440" step="1" value="5">
++                  <input type="number" class="form-control" id="front_door_idle_timeout" min="0" max="1440" step="0.25" value="5">
 +                </div>
 +                  </div>
 +                  {% end %}
@@ -208,7 +313,7 @@ index 13dd24d..cd08db2 100644
 +      fdLastAuto = !!data.auto_shutdown;
 +      fdLastIdleSecs = (data.idle_timeout_secs ?? 300);
 +      if (fdAuto) { fdAuto.checked = fdLastAuto; }
-+      if (fdIdle) { fdIdle.value = String(Math.round(fdLastIdleSecs / 60)); fdIdle.disabled = !fdLastAuto; }
++      if (fdIdle) { fdIdle.value = String(fdLastIdleSecs / 60); fdIdle.disabled = !fdLastAuto; }
 +      fdStatus.textContent = data.available
 +        ? (data.enabled ? "Front Door enabled" : "Front Door disabled")
 +        : ("Unavailable - " + (data.detail || "Front Door service not installed yet"));
@@ -238,7 +343,7 @@ index 13dd24d..cd08db2 100644
 +        setTimeout(function () {
 +          fdSwitch.checked = fdLastEnabled;
 +          if (fdAuto) { fdAuto.checked = fdLastAuto; }
-+          if (fdIdle) { fdIdle.value = String(Math.round(fdLastIdleSecs / 60)); fdIdle.disabled = !fdLastAuto; }
++          if (fdIdle) { fdIdle.value = String(fdLastIdleSecs / 60); fdIdle.disabled = !fdLastAuto; }
 +        }, 0);
 +      });
 +    }

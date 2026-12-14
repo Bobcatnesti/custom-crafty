@@ -105,8 +105,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - `GET/POST /api/v2/servers/{id}/front-door/` — `CONFIG` permission, Minecraft Java/Bedrock types only;
   POST body requires all of `{enabled, auto_shutdown, idle_timeout_secs}`. Currently returns
   `available:false` (GET envelope `{status:"ok", data:{enabled, auto_shutdown, idle_timeout_secs, available, detail}}`)
-  / `503 FRONTDOOR_UNAVAILABLE` (POST) because the handler does not proxy yet — the Rust admin API exists
-  since M5; handler proxy wiring is M7. **LIVE** (isolated instance only)
+  / `503 FRONTDOOR_UNAVAILABLE` (POST) when the Rust admin API is unreachable/unconfigured (proxy implemented since M7 on top of the M5 Rust admin API). **LIVE** (isolated instance only)
 
 ### Supporting / optional
 - `GET /api/v2/servers/{id}/logs/` + `…/logs/files/` — server console logs; require `LOGS` permission

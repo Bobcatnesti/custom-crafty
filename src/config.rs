@@ -77,13 +77,21 @@ pub struct BackendConfig {
     /// to the container port (e.g. local_port=25570 published to bind_port=25565).
     #[serde(default)]
     pub bind_port: u16,
-    /// Expected Minecraft protocol version of this backend (status probing / hold support).
-    #[serde(default = "default_protocol_version")]
-    pub protocol_version: i32,
-    /// Version name reported in sleeping status (e.g. "26.2").
-    #[serde(default = "default_server_version_name")]
-    pub server_version_name: String,
-    /// Player cap reported in sleeping status when no live status is cached.
+    /// Optional seed for this backend's Minecraft protocol version.
+    /// Normally left unset: the backend's real protocol + version name
+    /// are discovered from its own status ping (`version.protocol` /
+    /// `version.name`) and take precedence over any seed. A seed only
+    /// labels the sleeping status before the first successful ping.
+    #[serde(default)]
+    pub protocol_version: Option<i32>,
+    /// Optional seed version name for sleeping status (see
+    /// `protocol_version`); ping-discovered names win when available.
+    #[serde(default)]
+    pub server_version_name: Option<String>,
+    /// Last-resort player cap seed for sleeping status. The backend's own
+    /// limit wins whenever known: live/last-seen ping `players.max` first,
+    /// then `max-players` in its server.properties; this value only applies
+    /// when neither is available. (Sleeping `players.online` is always 0.)
     #[serde(default = "default_max_players")]
     pub max_players: u32,
     /// Optional MOTD override for the sleeping status description.
@@ -103,14 +111,6 @@ pub struct BackendConfig {
 
 fn default_true() -> bool {
     true
-}
-
-fn default_protocol_version() -> i32 {
-    776
-}
-
-fn default_server_version_name() -> String {
-    "26.2".to_string()
 }
 
 fn default_max_players() -> u32 {
@@ -186,8 +186,10 @@ pub struct EnrollConfig {
     pub public_port_base: u16,
     #[serde(default = "default_bind_port_base")]
     pub bind_port_base: u16,
-    #[serde(default = "default_protocol_version")]
-    pub protocol_version: i32,
+    /// Optional protocol seed for auto-enrolled backends (normally unset:
+    /// discovered by status ping after the backend first runs).
+    #[serde(default)]
+    pub protocol_version: Option<i32>,
     #[serde(default)]
     pub version_name: Option<String>,
 }
@@ -215,7 +217,7 @@ impl Default for EnrollConfig {
             loopback_bind: true,
             public_port_base: default_public_port_base(),
             bind_port_base: default_bind_port_base(),
-            protocol_version: default_protocol_version(),
+            protocol_version: None,
             version_name: None,
         }
     }
@@ -236,11 +238,22 @@ pub struct FrontDoorConfig {
     /// Persisted registry state file (relative to the working directory if not absolute).
     #[serde(default = "default_state_file")]
     pub state_file: String,
+    /// External protocol-profiles file (packet IDs/flags per Minecraft
+    /// protocol; add/remove versions here without recompiling). Relative
+    /// paths resolve against the config file's directory first, then the
+    /// working directory. Backends' protocols are discovered by status
+    /// ping and missing rows are auto-created in this file.
+    #[serde(default = "default_profiles_file")]
+    pub profiles_file: String,
     pub backends: Vec<BackendConfig>,
 }
 
 fn default_state_file() -> String {
     "frontdoor-state.json".to_string()
+}
+
+fn default_profiles_file() -> String {
+    "profiles.json".to_string()
 }
 
 fn url_host(base_url: &str) -> Option<String> {
@@ -384,8 +397,18 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
             b.id
         );
     }
-    if b.protocol_version <= 0 {
-        bail!("backend {}: protocol_version must be > 0", b.id);
+    if let Some(p) = b.protocol_version {
+        if p <= 0 {
+            bail!("backend {}: protocol_version seed must be > 0 when set", b.id);
+        }
+    }
+    if let Some(v) = &b.server_version_name {
+        if v.trim().is_empty() || v.len() > 64 {
+            bail!(
+                "backend {}: server_version_name seed must be 1..=64 chars when set",
+                b.id
+            );
+        }
     }
     if b.wake_timeout_secs == 0 || b.wake_timeout_secs > 86400 {
         bail!("backend {}: wake_timeout_secs must be in 1..=86400", b.id);
@@ -440,6 +463,9 @@ impl FrontDoorConfig {
         if self.state_file.trim().is_empty() {
             bail!("state_file must not be empty");
         }
+        if self.profiles_file.trim().is_empty() {
+            bail!("profiles_file must not be empty");
+        }
         if self.limits.max_total_connections == 0 || self.limits.max_total_connections > 1_000_000 {
             bail!("limits.max_total_connections must be in 1..=1000000");
         }
@@ -490,8 +516,10 @@ impl FrontDoorConfig {
             if self.enroll.public_port_base == 0 || self.enroll.bind_port_base == 0 {
                 bail!("enroll port bases must be > 0");
             }
-            if self.enroll.protocol_version <= 0 {
-                bail!("enroll.protocol_version must be > 0");
+            if let Some(p) = self.enroll.protocol_version {
+                if p <= 0 {
+                    bail!("enroll.protocol_version seed must be > 0 when set");
+                }
             }
             if let Some(v) = &self.enroll.version_name {
                 if v.trim().is_empty() {
@@ -551,6 +579,36 @@ transfer_host = "127.0.0.1"
         assert_eq!(cfg.backends.len(), 2);
         assert_eq!(cfg.limits.max_total_connections, 1000);
         assert_eq!(cfg.state_file, "frontdoor-state.json");
+        // Profiles file defaults to profiles.json; backend protocol seeds
+        // default to unset (discovered by status ping).
+        assert_eq!(cfg.profiles_file, "profiles.json");
+        assert!(cfg.backends.iter().all(|b| b.protocol_version.is_none()));
+        assert!(cfg.backends.iter().all(|b| b.server_version_name.is_none()));
+    }
+
+    #[test]
+    fn profiles_file_and_protocol_seeds_parse() {
+        let seeded = GOOD.replacen(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\nprotocol_version = 777\nserver_version_name = \"26.3\"",
+            1,
+        );
+        let cfg = FrontDoorConfig::from_toml_str(&seeded).unwrap();
+        assert_eq!(cfg.backends[0].protocol_version, Some(777));
+        assert_eq!(cfg.backends[0].server_version_name.as_deref(), Some("26.3"));
+        assert_eq!(cfg.backends[1].protocol_version, None);
+        // profiles_file is top-level: prepend it (appending after the last
+        // [[backends]] table would scope it to that backend and fail).
+        let custom = format!("profiles_file = \"/etc/frontdoor/profiles.json\"\n{GOOD}");
+        assert!(FrontDoorConfig::from_toml_str(&custom)
+            .unwrap()
+            .profiles_file
+            .contains("profiles.json"));
+        let bad_seed = GOOD.replace(
+            "transfer_host = \"127.0.0.1\"",
+            "transfer_host = \"127.0.0.1\"\nprotocol_version = 0",
+        );
+        assert!(FrontDoorConfig::from_toml_str(&bad_seed).is_err());
     }
 
     #[test]

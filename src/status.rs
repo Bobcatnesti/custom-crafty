@@ -8,25 +8,33 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // protocol/max/online used by tests and future mismatch decisions
+#[allow(dead_code)] // max_players/online parsed for tests + diagnostics; list path uses raw/Value
 pub struct StatusInfo {
     pub raw: String,
     pub value: Value,
+    /// Protocol reported by the backend itself (`version.protocol`).
     pub protocol: i32,
+    /// Version name reported by the backend itself (`version.name`).
+    pub version_name: String,
     pub max_players: u32,
     pub online: u32,
 }
 
 /// Ping a backend's status endpoint (handshake intent=1 + Status Request).
-/// Connect/read timeouts keep this cheap; the caller decides what failure means.
-pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result<StatusInfo> {
+/// `probe_protocol` is only the handshake field we claim to speak (vanilla
+/// answers status with its own version regardless); the returned
+/// `StatusInfo.protocol` / `version_name` are the backend's OWN reported
+/// values — this is how Front Door learns a backend's protocol instead of
+/// trusting configured numbers. Connect/read timeouts keep this cheap;
+/// the caller decides what failure means.
+pub async fn ping_status(host: &str, port: u16, probe_protocol: i32) -> Result<StatusInfo> {
     let connect = tokio::time::timeout(
         Duration::from_secs(1),
         tokio::net::TcpStream::connect((host, port)),
     );
     let mut stream = connect.await.context("status connect timeout")??;
 
-    let mut hs = crate::proto::varint_bytes(protocol_version);
+    let mut hs = crate::proto::varint_bytes(probe_protocol);
     hs.extend(mc_string(host));
     hs.extend(port.to_be_bytes());
     hs.extend(crate::proto::varint_bytes(1));
@@ -39,9 +47,11 @@ pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result
     )
     .await
     .context("status read timeout")??;
-    let profile = crate::proto::profile_for(protocol_version)
-        .unwrap_or_else(|| crate::proto::profile_for(776).unwrap());
-    if pkt.id != profile.status_response {
+    // Status Response is packet 0 in every protocol (the status state has
+    // exactly one clientbound packet); no profile lookup needed — the
+    // backend's own protocol comes from the JSON below, not our table.
+    const STATUS_RESPONSE_ID: i32 = 0;
+    if pkt.id != STATUS_RESPONSE_ID {
         anyhow::bail!("unexpected status packet id {}", pkt.id);
     }
     let mut cur = Cursor::new(&pkt.data);
@@ -57,6 +67,12 @@ pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result
             .unwrap_or(-1),
     )
     .unwrap_or(-1);
+    let version_name = value
+        .get("version")
+        .and_then(|v| v.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or_default()
+        .to_string();
     let max_players = value
         .get("players")
         .and_then(|p| p.get("max"))
@@ -73,6 +89,7 @@ pub async fn ping_status(host: &str, port: u16, protocol_version: i32) -> Result
         raw,
         value,
         protocol,
+        version_name,
         max_players,
         online,
     })
@@ -84,10 +101,14 @@ fn elapsed_mmss(since: Instant) -> String {
 }
 
 /// Synthesize the sleeping/starting status JSON shown while a backend is down.
-/// Uses last-seen version/favicon/max when available; never implies online players.
+/// Version identity precedence: last-seen ping JSON > ping-discovered
+/// (`discovered`) > configured seed (`protocol_version` /
+/// `server_version_name`, only when set) > profiles-table name > the
+/// protocol number itself. Never implies online players.
 pub fn sleeping_status(
     cfg: &BackendConfig,
     last_seen: Option<&Value>,
+    discovered: Option<&(i32, String)>,
     starting_since: Option<Instant>,
 ) -> String {
     let description = if let Some(motd) = &cfg.motd {
@@ -102,41 +123,65 @@ pub fn sleeping_status(
             .to_string()
     };
 
-    let (version_name, protocol, max_players, favicon) = match last_seen {
-        Some(v) => {
-            let name = v
-                .get("version")
-                .and_then(|x| x.get("name"))
-                .and_then(|x| x.as_str())
-                .unwrap_or(&cfg.server_version_name)
-                .to_string();
-            let proto = i32::try_from(
-                v.get("version")
-                    .and_then(|x| x.get("protocol"))
-                    .and_then(|x| x.as_i64())
-                    .unwrap_or(cfg.protocol_version as i64),
-            )
-            .unwrap_or(cfg.protocol_version);
-            let max = v
-                .get("players")
+    // Ping-derived identity wins; config seeds are only a pre-first-ping
+    // fallback. `seen_protocol` stays None when no source knows yet.
+    let seen_name = last_seen.and_then(|v| {
+        v.get("version")
+            .and_then(|x| x.get("name"))
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+    });
+    let seen_protocol = last_seen.and_then(|v| {
+        v.get("version")
+            .and_then(|x| x.get("protocol"))
+            .and_then(|x| x.as_i64())
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| *n > 0)
+    });
+    let (disc_protocol, disc_name) = match discovered {
+        Some((p, n)) if *p > 0 => (Some(*p), Some(n.clone())),
+        _ => (None, None),
+    };
+    let profile_name = cfg
+        .protocol_version
+        .and_then(crate::proto::profile_for)
+        .map(|p| p.version_name.clone());
+    let protocol = seen_protocol
+        .or(disc_protocol)
+        .or(cfg.protocol_version)
+        .unwrap_or(0);
+    let version_name = seen_name
+        .or(disc_name)
+        .or_else(|| cfg.server_version_name.clone())
+        .or(profile_name)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            if protocol > 0 {
+                protocol.to_string()
+            } else {
+                "Front Door".to_string()
+            }
+        });
+    let max_players = last_seen
+        .and_then(|v| {
+            v.get("players")
                 .and_then(|x| x.get("max"))
                 .and_then(|x| x.as_u64())
-                .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
-                .unwrap_or(cfg.max_players);
-            let fav = v
-                .get("favicon")
-                .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-            (name, proto, max, fav)
-        }
-        None => (
-            cfg.server_version_name.clone(),
-            cfg.protocol_version,
-            cfg.max_players,
-            None,
-        ),
-    };
+        })
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+        .unwrap_or(cfg.max_players);
+    let favicon = last_seen.and_then(|v| {
+        v.get("favicon")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string())
+    });
 
+    // Sleeping/starting status semantics:
+    //   players.online = 0            (hardcoded — a down backend has no users)
+    //   players.max    = backend limit (last ping's players.max, else the
+    //                    backend-derived fallback the caller resolved from
+    //                    server.properties / config seed into cfg.max_players)
     let mut status = json!({
         "version": { "name": version_name, "protocol": protocol },
         "players": { "max": max_players, "online": 0 },
@@ -164,8 +209,8 @@ mod tests {
             server_dir: String::new(),
             loopback_bind: true,
             bind_port: 0,
-            protocol_version: 776,
-            server_version_name: "26.2".into(),
+            protocol_version: Some(776),
+            server_version_name: Some("26.2".into()),
             max_players: 20,
             motd: None,
             wake_timeout_secs: 300,
@@ -176,7 +221,7 @@ mod tests {
 
     #[test]
     fn sleeping_status_shape() {
-        let s = sleeping_status(&cfg(), None, None);
+        let s = sleeping_status(&cfg(), None, None, None);
         let v: Value = serde_json::from_str(&s).unwrap();
         assert_eq!(v["version"]["protocol"], 776);
         assert_eq!(v["players"]["online"], 0);
@@ -191,14 +236,34 @@ mod tests {
             "players": {"max": 5, "online": 3},
             "favicon": "data:image/png;base64,AAAA"
         });
-        let s2 = sleeping_status(&cfg(), Some(&seen), Some(Instant::now()));
+        let s2 = sleeping_status(&cfg(), Some(&seen), None, Some(Instant::now()));
         let v2: Value = serde_json::from_str(&s2).unwrap();
         assert_eq!(v2["players"]["max"], 5);
+        // Hardcoded: sleeping status always shows 0 users, even though the
+        // last live ping reported online=3 above.
+        assert_eq!(v2["players"]["online"], 0);
         assert_eq!(v2["favicon"], "data:image/png;base64,AAAA");
         assert!(v2["description"]["text"]
             .as_str()
             .unwrap()
             .contains("Starting up"));
+
+        // Ping-discovered identity overrides the config seed (776/26.2).
+        let discovered = (777, "26.3".to_string());
+        let s3 = sleeping_status(&cfg(), None, Some(&discovered), None);
+        let v3: Value = serde_json::from_str(&s3).unwrap();
+        assert_eq!(v3["version"]["protocol"], 777);
+        assert_eq!(v3["version"]["name"], "26.3");
+
+        // No seed, no discovery, no last-seen: protocol 0 / generic name,
+        // never a fabricated version number.
+        let mut bare = cfg();
+        bare.protocol_version = None;
+        bare.server_version_name = None;
+        let s4 = sleeping_status(&bare, None, None, None);
+        let v4: Value = serde_json::from_str(&s4).unwrap();
+        assert_eq!(v4["version"]["protocol"], 0);
+        assert_eq!(v4["version"]["name"], "Front Door");
     }
 
     #[tokio::test]
@@ -225,6 +290,8 @@ mod tests {
         });
         let info = ping_status("127.0.0.1", port, 776).await.unwrap();
         assert_eq!(info.protocol, 776);
+        // The version name comes from the backend's own status JSON.
+        assert_eq!(info.version_name, "26.2");
         assert_eq!((info.max_players, info.online), (5, 2));
         server.await.unwrap();
     }

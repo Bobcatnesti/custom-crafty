@@ -772,12 +772,9 @@ impl Supervisor {
             let b = alloc(&mut used, self.enroll.bind_port_base, "bind")?;
             (b, b)
         };
-        let version_name = self.enroll.version_name.clone().unwrap_or_else(|| {
-            match self.enroll.protocol_version {
-                776 => "26.2".into(),
-                p => p.to_string(),
-            }
-        });
+        // Protocol identity is discovered by status ping; the enroll
+        // seeds (when set) only label sleeping status pre-discovery.
+        let version_name = self.enroll.version_name.clone();
         let short: String = hints
             .crafty_server_id
             .chars()

@@ -2,6 +2,9 @@
 # e2e-run.sh copies this to /tmp/frontdoor-e2e.toml when that file is absent
 # (override with FRONTDOOR_E2E_CONFIG for other instances, e.g. outside-image).
 state_file = "/tmp/frontdoor-e2e-state.json"
+# Resolved cwd-relative when the /tmp copy has no profiles.json beside it
+# (e2e-run.sh runs from the repo root, where profiles.json lives).
+profiles_file = "profiles.json"
 
 [crafty]
 base_url = "https://192.168.1.244:8444"
@@ -21,8 +24,8 @@ local_port = 25566
 transfer_host = "127.0.0.1"
 server_dir = "/home/bobcat/dev/crafty4-isolated/data/servers/d4e897b0-5207-4fd5-b70c-547333fce609"
 loopback_bind = false
-protocol_version = 776
-server_version_name = "26.2"
+# protocol_version/server_version_name intentionally unset: discovered from
+# the backend's own status ping (776/26.2) at wake time.
 max_players = 5
 wake_timeout_secs = 300
 idle_timeout_secs = 15

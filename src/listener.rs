@@ -1,7 +1,8 @@
 //! Per-backend public listener and Minecraft connection handling.
-//! Port identifies the backend (no hostname routing). Protocol support in
-//! this build: 26.2 / protocol 776 (packet IDs derived from the 26.2 server
-//! jar's data report — see proto::p776). Other versions are expanded in M8.
+//! Port identifies the backend (no hostname routing). Packet IDs/flags come
+//! from the external profiles file per client protocol (`profiles.json`,
+//! see proto::ProtocolProfile); the backend's own protocol is discovered
+//! from its status ping (see backend::BackendHandle::known_backend_protocol).
 
 use crate::admission::Precheck;
 use crate::auth::{perform_online_auth, EncryptedReader, EncryptedWriter};
@@ -91,13 +92,14 @@ fn valid_name(name: &str) -> bool {
     (3..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-async fn login_disconnect<W: AsyncWrite + Unpin>(writer: &mut W, message: &str) -> Result<()> {
+async fn login_disconnect<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    packet_id: i32,
+    message: &str,
+) -> Result<()> {
     let reason = serde_json::json!({ "text": message }).to_string();
     writer
-        .write_all(&frame(
-            crate::proto::p776::LOGIN_DISCONNECT,
-            &mc_string(&reason),
-        ))
+        .write_all(&frame(packet_id, &mc_string(&reason)))
         .await?;
     writer.flush().await?;
     Ok(())
@@ -129,11 +131,13 @@ struct LoginStart {
     uuid: [u8; 16],
 }
 
-fn parse_login_start(pkt: &Packet, profile: &crate::proto::ProtocolProfile) -> Result<LoginStart> {
+fn parse_login_start(pkt: &Packet, profile: Option<&crate::proto::ProtocolProfile>) -> Result<LoginStart> {
     let mut c = Cursor::new(&pkt.data);
     let name = c.string(16).context("parsing login start name")?;
     // 1.20.2+ Login Start carries a UUID; older formats are name-only.
-    let uuid = if profile.login_start_has_uuid {
+    // Unknown protocol: assume the modern layout (parse failure then
+    // disconnects in the login state, the safe outcome).
+    let uuid = if profile.is_none_or(|p| p.login_start_has_uuid) {
         c.uuid_bytes().context("parsing login start uuid")?
     } else {
         [0u8; 16]
@@ -164,14 +168,20 @@ where
     )
     .await
     .context("handshake timeout")??;
-    if hs.id != crate::proto::p776::HANDSHAKE_INTENTION {
+    // The handshake intention packet is id 0 in every protocol (it is the
+    // only packet in the handshake state).
+    if hs.id != 0 {
         anyhow::bail!("expected handshake packet 0, got {}", hs.id);
     }
     let hs_info = parse_handshake(&hs)?;
+    // Client protocol template (None for a protocol with no profiles-file
+    // row yet: status uses universal ids, login takes the
+    // wake-then-reconnect fallback in login_flow).
+    let client_profile = crate::proto::profile_for(hs_info.protocol);
     match hs_info.intent {
-        1 => status_flow(&mut stream, &backend).await,
-        2 => login_flow(stream, hs_info, peer_ip, &backend, &limits, false).await,
-        3 => login_flow(stream, hs_info, peer_ip, &backend, &limits, true).await,
+        1 => status_flow(&mut stream, &backend, client_profile).await,
+        2 => login_flow(stream, hs_info, peer_ip, &backend, &limits, false, client_profile).await,
+        3 => login_flow(stream, hs_info, peer_ip, &backend, &limits, true, client_profile).await,
         other => {
             tracing::debug!(intent = other, "unknown handshake intent, closing");
             Ok(())
@@ -179,29 +189,38 @@ where
     }
 }
 
-async fn status_flow<S>(stream: &mut S, backend: &Arc<BackendHandle>) -> Result<()>
+async fn status_flow<S>(
+    stream: &mut S,
+    backend: &Arc<BackendHandle>,
+    profile: Option<crate::proto::ProtocolProfile>,
+) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    // Status packet ids come from the client's profile row; without one
+    // the universal 0/1 ids (identical in every protocol) are used.
+    let (req_id, resp_id, ping_id, pong_id) = match &profile {
+        Some(p) => (p.status_request, p.status_response, p.status_ping, p.status_pong),
+        None => (0, 0, 1, 1),
+    };
     let req = read_pkt_timeout(stream, 64, 10).await?;
-    if req.id != crate::proto::p776::STATUS_REQUEST {
+    if req.id != req_id {
         return Ok(());
     }
     let (raw, _running) = backend.status_for_list().await;
+    tracing::debug!(backend = %backend.cfg.id, status_len = raw.len(), "status response ready, writing");
     stream
-        .write_all(&frame(
-            crate::proto::p776::STATUS_RESPONSE,
-            &mc_string(&raw),
-        ))
+        .write_all(&frame(resp_id, &mc_string(&raw)))
         .await?;
     stream.flush().await?;
+    tracing::debug!(backend = %backend.cfg.id, "status response written");
     // Optional ping/pong; clients may also just disconnect after the response.
     if let Ok(Ok(ping)) =
         tokio::time::timeout(Duration::from_secs(10), read_packet(stream, 64)).await
     {
-        if ping.id == crate::proto::p776::STATUS_PING {
+        if ping.id == ping_id {
             stream
-                .write_all(&frame(crate::proto::p776::STATUS_PONG, &ping.data))
+                .write_all(&frame(pong_id, &ping.data))
                 .await?;
             stream.flush().await?;
         }
@@ -234,20 +253,20 @@ async fn login_flow<S>(
     backend: &Arc<BackendHandle>,
     limits: &LimitsConfig,
     is_transfer_intent: bool,
+    client_profile: Option<crate::proto::ProtocolProfile>,
 ) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     // Read Login Start (raw kept for relay paths).
     let ls_pkt = read_pkt_timeout(&mut stream, 512, 10).await?;
-    if ls_pkt.id != crate::proto::p776::LOGIN_HELLO {
+    let hello_id = client_profile.as_ref().map_or(0, |p| p.login_hello);
+    if ls_pkt.id != hello_id {
         return Ok(());
     }
-    // Per-protocol template for this connection (client protocol); unknown
-    // protocols fall back to the 776 profile for universal packets and are
-    // handled by the mismatch fallback below.
-    let profile = crate::proto::profile_for(hs.protocol)
-        .unwrap_or_else(|| crate::proto::profile_for(776).unwrap());
+    // Login Disconnect id for error paths (exact id from the client's
+    // profile row; 0 = universal fallback without a row).
+    let disc_id = client_profile.as_ref().map_or(0, |p| p.login_disconnect);
     let mut first_bytes = hs.raw.clone();
     first_bytes.extend_from_slice(&ls_pkt.raw);
 
@@ -257,17 +276,17 @@ where
         return relay(stream, first_bytes, backend).await;
     }
 
-    let login = match parse_login_start(&ls_pkt, profile) {
+    let login = match parse_login_start(&ls_pkt, client_profile.as_ref()) {
         Ok(l) => l,
         Err(e) => {
-            login_disconnect(&mut stream, "Invalid login packet.")
+            login_disconnect(&mut stream, disc_id, "Invalid login packet.")
                 .await
                 .ok();
             return Err(e);
         }
     };
     if !valid_name(&login.name) {
-        let _ = login_disconnect(&mut stream, "That player name isn't valid.").await;
+        let _ = login_disconnect(&mut stream, disc_id, "That player name isn't valid.").await;
         return Ok(());
     }
 
@@ -292,7 +311,7 @@ where
     // Asleep: admission gate before any wake.
     let Some(waiting_guard) = backend.try_enter_waiting(limits.max_waiting_per_backend) else {
         let _ = login_disconnect(
-            &mut stream,
+            &mut stream, disc_id,
             "The server is starting and the waiting queue is full. Try again in a minute.",
         )
         .await;
@@ -307,14 +326,14 @@ where
             // Internal details stay server-side; the player gets a generic message.
             tracing::warn!(backend = %backend.cfg.id, player = %login.name, error = %internal, "admission check failed internally, failing closed");
             let _ = login_disconnect(
-                &mut stream,
+                &mut stream, disc_id,
                 "Could not verify admission. Please try again later.",
             )
             .await;
             return Ok(());
         }
         Ok(Precheck::Reject(msg)) => {
-            let _ = login_disconnect(&mut stream, &msg).await;
+            let _ = login_disconnect(&mut stream, disc_id, &msg).await;
             return Ok(());
         }
         Ok(Precheck::Skip) => {}
@@ -326,24 +345,53 @@ where
                 Ok(s) => s.prevent_proxy_connections,
                 Err(e) => {
                     tracing::warn!(backend = %backend.cfg.id, error = %e, "settings re-read failed during online auth, failing closed");
-                    let _ = login_disconnect(&mut stream, "Authentication failed.").await;
+                    let _ = login_disconnect(&mut stream, disc_id, "Authentication failed.").await;
                     return Ok(());
                 }
             };
-            match perform_online_auth(&mut stream, &login.name, peer_ip, prevent_proxy, profile)
-                .await
+            // Online takeover needs the exact encryption packet ids from
+            // the client's profile row; without a row (protocol not yet
+            // auto-created) wake in the background and ask to reconnect
+            // once the backend's ping has provisioned it.
+            let Some(auth_profile) = client_profile.as_ref() else {
+                let _wake = backend.ensure_waking();
+                let bp = backend
+                    .login_backend_protocol()
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let _ = login_disconnect(
+                    &mut stream,
+                    disc_id,
+                    &format!(
+                        "The server is starting up. This server runs {} (protocol {}); \
+                         reconnect in about a minute.",
+                        backend.login_version_name(),
+                        bp
+                    ),
+                )
+                .await;
+                return Ok(());
+            };
+            match perform_online_auth(
+                &mut stream,
+                &login.name,
+                peer_ip,
+                prevent_proxy,
+                auth_profile,
+            )
+            .await
             {
                 Err(e) => {
                     tracing::info!(backend = %backend.cfg.id, player = %login.name, error = %e, "online auth failed");
-                    let _ = login_disconnect(&mut stream, "Authentication failed.").await;
+                    let _ = login_disconnect(&mut stream, disc_id, "Authentication failed.").await;
                     return Ok(());
                 }
-                Ok((profile, secret)) => {
+                Ok((game_profile, secret)) => {
                     match backend.admission.whitelist(&backend.cfg.server_dir).await {
                         Ok(wl) => {
-                            if !wl.contains(&profile.uuid) {
+                            if !wl.contains(&game_profile.uuid) {
                                 let _ = login_disconnect(
-                                    &mut stream,
+                                    &mut stream, disc_id,
                                     "You are not white-listed on this server!",
                                 )
                                 .await;
@@ -353,15 +401,15 @@ where
                         Err(e) => {
                             tracing::warn!(backend = %backend.cfg.id, error = %e, "whitelist unavailable, failing closed");
                             let _ = login_disconnect(
-                                &mut stream,
+                                &mut stream, disc_id,
                                 "Could not verify the whitelist. Try again later.",
                             )
                             .await;
                             return Ok(());
                         }
                     }
-                    identity_uuid = profile.uuid;
-                    identity_name = profile.name;
+                    identity_uuid = game_profile.uuid;
+                    identity_name = game_profile.name;
                     shared_secret = Some(secret);
                 }
             }
@@ -373,7 +421,7 @@ where
     // cleanly instead of racing the stop with a fresh wake.
     if matches!(backend.lifecycle(), LifecycleState::Stopping) {
         let _ = login_disconnect(
-            &mut stream,
+            &mut stream, disc_id,
             "The server is restarting. Please reconnect in a moment.",
         )
         .await;
@@ -382,26 +430,33 @@ where
 
     let active_guard = backend.connection_started();
 
-    // Unsupported protocol while asleep: wake in the background, then tell the
-    // player to reconnect (reconnect fallback). We cannot hold their client.
-    // Same fallback when the backend's own protocol has no profile or no
-    // configuration phase to hold in (pre-config eras, M8).
-    let backend_profile = crate::proto::profile_for(backend.cfg.protocol_version);
-    if hs.protocol != backend.cfg.protocol_version
-        || !matches!(backend_profile, Some(p) if p.has_config_phase)
-    {
+    // Hold requires the client's profile row (with a configuration phase)
+    // and no known backend-protocol mismatch. The backend protocol comes
+    // from its own status ping (config seed only as fallback); when it is
+    // still unknown we optimistically hold with the client's profile and
+    // re-check in serve_config once the wake-time probe has discovered it.
+    // Otherwise: wake in the background + reconnect fallback.
+    let backend_protocol = backend.login_backend_protocol();
+    let mismatch = backend_protocol.is_some_and(|bp| bp != hs.protocol);
+    let hold_profile = client_profile.clone().filter(|p| p.has_config_phase);
+    if mismatch || hold_profile.is_none() {
         let _wake = backend.ensure_waking();
+        let bp = backend_protocol
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "unknown".to_string());
         let _ = login_disconnect(
-            &mut stream,
+            &mut stream, disc_id,
             &format!(
                 "The server is starting up. This server runs {} (protocol {}); switch to that version \
                  for automatic transfer, or reconnect in about a minute.",
-                backend.cfg.server_version_name, backend.cfg.protocol_version
+                backend.login_version_name(),
+                bp
             ),
         )
         .await;
         return Ok(());
     }
+    let profile = hold_profile.unwrap();
 
     let wake = backend.ensure_waking();
     // Subscribe immediately (before any await) so a fast-finishing wake can
@@ -441,7 +496,7 @@ impl Drop for AbortOnDrop {
 /// A player admitted and waiting in Configuration state. The guards keep
 /// active/waiting accounting correct for the whole hold.
 struct HeldPlayer {
-    profile: &'static crate::proto::ProtocolProfile,
+    profile: crate::proto::ProtocolProfile,
     profile_uuid: [u8; 16],
     player_name: String,
     wake: Arc<Wake>,
@@ -484,7 +539,7 @@ where
     loop {
         if Instant::now() >= ack_deadline {
             tracing::warn!(backend = %backend.cfg.id, player = %player_name, "login acknowledged timed out, disconnecting");
-            let _ = login_disconnect(&mut writer, "Login timed out. Please reconnect.").await;
+            let _ = login_disconnect(&mut writer, profile.login_disconnect, "Login timed out. Please reconnect.").await;
             return Ok(());
         }
         let pkt = tokio::time::timeout(Duration::from_secs(10), read_packet(&mut reader, 4096))
@@ -526,6 +581,28 @@ where
         };
         match wake_state {
             WakeState::Ready => {
+                // The wake-time probe has now discovered the backend's real
+                // protocol via status ping. If it differs from the client's
+                // (it was unknown when the hold began), a Transfer would land
+                // on a mismatched backend — disconnect with instructions
+                // instead; reconnecting after switching versions hits the relay.
+                if let Some(bp) = backend.login_backend_protocol() {
+                    if bp != profile.protocol {
+                        writer
+                            .write_all(&frame(
+                                profile.config_disconnect,
+                                &nbt_string_component(&format!(
+                                    "This server runs {} (protocol {}); switch to that version and reconnect.",
+                                    backend.login_version_name(),
+                                    bp
+                                )),
+                            ))
+                            .await
+                            .ok();
+                        writer.flush().await.ok();
+                        return Ok(());
+                    }
+                }
                 if profile.supports_transfer {
                     let mut p = mc_string(&backend.cfg.transfer_host);
                     p.extend(crate::proto::varint_bytes(backend.cfg.public_port as i32));
@@ -636,8 +713,8 @@ mod tests {
             server_dir: dir.display().to_string(),
             loopback_bind: true,
             bind_port: 0,
-            protocol_version: 776,
-            server_version_name: "26.2".into(),
+            protocol_version: Some(776),
+            server_version_name: Some("26.2".into()),
             max_players: 20,
             motd: None,
             wake_timeout_secs: 300,

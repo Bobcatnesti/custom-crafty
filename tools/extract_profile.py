@@ -123,6 +123,91 @@ def class_fields(data):
     return fields
 
 
+def md_fetch(version, dest):
+    """Fetch minecraft-data protocol.json via curl (urllib hangs on some
+    networks where curl works). Returns parsed JSON."""
+    import subprocess as _sp
+
+    url = f"https://raw.githubusercontent.com/PrismarineJS/minecraft-data/master/data/pc/{version}/protocol.json"
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    r = _sp.run(["curl", "-sL", "-m", "120", "-o", str(dest), url], capture_output=True, text=True)
+    if r.returncode != 0 or not dest.is_file() or dest.stat().st_size < 1000:
+        raise SystemExit(f"minecraft-data fetch failed for {version}: curl rc={r.returncode} {r.stderr[:300]}")
+    return json.load(open(dest))
+
+
+def md_profile(version, workdir):
+    """Profile from minecraft-data protocol.json (secondary source; primary
+    remains the jar report where available — see docs/UPDATING.md)."""
+    cache = Path(workdir) / f"protocol-{version}.json"
+    d = md_fetch(version, cache) if not cache.is_file() else json.load(open(cache))
+
+    def mapper(state, direction):
+        t = d[state][direction]["types"]["packet"][1]
+        for field in t:
+            if field.get("name") == "name":
+                return field["type"][1]["mappings"]  # hex id -> packet name
+        return {}
+
+    def fields_of(state, direction, type_name):
+        sec = d.get(state, {}).get(direction, {}).get("types", {})
+        entry = sec.get(type_name)
+        if not entry:
+            return []
+        # ["container", [{name,type}, ...]] or ["position", ...] variants
+        try:
+            container = entry[1]
+            return [(f.get("name"), str(f.get("type"))) for f in container if isinstance(f, dict)]
+        except Exception:
+            return []
+
+    def pid(state, direction, *names):
+        m = mapper(state, direction)
+        inv = {v: int(k, 16) for k, v in m.items()}
+        for n in names:
+            if n in inv:
+                return inv[n]
+        return None
+
+    def has_field(state, direction, type_name, needle):
+        return any(needle.lower() in (name or "").lower() for name, _ in fields_of(state, direction, type_name))
+
+    def has_type(state, direction, type_name, needle):
+        return any(needle in typ for _, typ in fields_of(state, direction, type_name))
+
+    has_config = "configuration" in d
+    transfer = pid("configuration", "toClient", "transfer") if has_config else None
+    return {
+        "version": version,
+        "protocol": None,
+        "source": "minecraft-data",
+        "ids": {
+            "status_response": pid("status", "toClient", "server_info", "response", "status_response"),
+            "status_pong": pid("status", "toClient", "ping", "pong_response", "ping_response"),
+            "status_request": pid("status", "toServer", "request", "status_request"),
+            "status_ping": pid("status", "toServer", "ping", "ping_request"),
+            "login_disconnect": pid("login", "toClient", "disconnect", "login_disconnect"),
+            "login_encryption_request": pid("login", "toClient", "encryption_begin", "hello"),
+            "login_success": pid("login", "toClient", "success", "login_finished"),
+            "login_hello": pid("login", "toServer", "login_start", "hello"),
+            "login_key": pid("login", "toServer", "encryption_begin", "key"),
+            "login_acknowledged": pid("login", "toServer", "login_acknowledged", "acknowledge"),
+            "config_disconnect": pid("configuration", "toClient", "disconnect") if has_config else None,
+            "config_keep_alive": pid("configuration", "toClient", "keep_alive") if has_config else None,
+            "config_transfer": transfer,
+        },
+        "flags": {
+            "has_config_phase": has_config,
+            "supports_transfer": transfer is not None,
+            "login_start_has_uuid": has_field("login", "toServer", "packet_login_start", "uuid")
+            or has_type("login", "toServer", "packet_login_start", "uuid"),
+            "login_success_session_id": has_field("login", "toClient", "packet_success", "session"),
+            "encryption_should_authenticate": has_field("login", "toClient", "packet_encryption_begin", "shouldAuthenticate"),
+        },
+    }
+
+
 def extract_profile(version, jar_path, java_bin, workdir):
     jar_path = Path(jar_path)
     workdir = Path(workdir)
@@ -131,9 +216,12 @@ def extract_profile(version, jar_path, java_bin, workdir):
     with zipfile.ZipFile(jar_path) as z:
         z.extractall(extracted)
     inners = [p for p in extracted.rglob("server-*.jar")]
-    if not inners:
-        raise SystemExit("no inner server jar in bundler extraction")
-    inner = inners[0]
+    if inners:
+        inner = inners[0]
+    else:
+        # Plain (pre-bundler, <=1.16.x) server.jar: the file itself is the
+        # fat jar to run the data generator from.
+        inner = jar_path.resolve()
     libs = sorted(str(p) for p in extracted.rglob("*.jar") if p != inner)
     # Bundler layouts vary: libraries may live under META-INF/libraries.
     if not libs:
@@ -160,10 +248,13 @@ def extract_profile(version, jar_path, java_bin, workdir):
             raise SystemExit(f"data generation failed:\n{r.stderr[-2000:]}")
     d = json.load(open(packets))
 
-    def pid(state, direction, name):
+    def pid(state, direction, *names):
         sec = d.get(state, {}).get(direction, {})
-        entry = sec.get(f"minecraft:{name}")
-        return entry.get("protocol_id") if entry else None
+        for name in names:
+            entry = sec.get(f"minecraft:{name}")
+            if entry:
+                return entry.get("protocol_id")
+        return None
 
     def class_fields_for(name):
         with zipfile.ZipFile(inner) as z:
@@ -180,6 +271,10 @@ def extract_profile(version, jar_path, java_bin, workdir):
     lf = class_fields_for(
         "net/minecraft/network/protocol/login/ClientboundLoginFinishedPacket.class"
     )
+    if lf is None:  # pre-1.20.5 name
+        lf = class_fields_for(
+            "net/minecraft/network/protocol/login/ClientboundLoginSuccessPacket.class"
+        )
     hello_sb = class_fields_for(
         "net/minecraft/network/protocol/login/ServerboundHelloPacket.class"
     )
@@ -233,16 +328,16 @@ def extract_profile(version, jar_path, java_bin, workdir):
         "version": version,
         "protocol": pid("handshake", "serverbound", "intention") and None or None,
         "ids": {
-            "status_response": pid("status", "clientbound", "status_response"),
-            "status_pong": pid("status", "clientbound", "pong_response"),
-            "status_request": pid("status", "serverbound", "status_request"),
-            "status_ping": pid("status", "serverbound", "ping_request"),
-            "login_disconnect": pid("login", "clientbound", "login_disconnect"),
-            "login_encryption_request": pid("login", "clientbound", "hello"),
+            "status_response": pid("status", "clientbound", "status_response", "response"),
+            "status_pong": pid("status", "clientbound", "pong_response", "ping_response"),
+            "status_request": pid("status", "serverbound", "status_request", "request"),
+            "status_ping": pid("status", "serverbound", "ping_request", "ping"),
+            "login_disconnect": pid("login", "clientbound", "login_disconnect", "disconnect"),
+            "login_encryption_request": pid("login", "clientbound", "hello", "encryption_begin"),
             "login_key_request": pid("login", "clientbound", "key"),
-            "login_success": pid("login", "clientbound", "login_finished"),
-            "login_hello": pid("login", "serverbound", "hello"),
-            "login_key": pid("login", "serverbound", "key"),
+            "login_success": pid("login", "clientbound", "login_finished", "success"),
+            "login_hello": pid("login", "serverbound", "hello", "login_start"),
+            "login_key": pid("login", "serverbound", "key", "encryption_begin"),
             "login_acknowledged": pid("login", "serverbound", "login_acknowledged"),
             "config_disconnect": pid("configuration", "clientbound", "disconnect"),
             "config_keep_alive": pid("configuration", "clientbound", "keep_alive"),
@@ -262,81 +357,95 @@ def extract_profile(version, jar_path, java_bin, workdir):
     return profile
 
 
-def rust_snippet(profile, protocol):
+def json_row(profile, protocol):
+    """One profiles.json row (see profiles.json / proto::ProtocolProfile)."""
     ids = profile["ids"]
     fl = profile["flags"]
-    missing = [k for k, v in ids.items() if v is None]
-    mod = f"p{protocol}"
-    lines = [
-        f"/// Packet IDs for Minecraft {profile['version']} / protocol {protocol},",
-        "/// derived from the vanilla jar data report (tools/extract_profile.py).",
-        "#[allow(dead_code)]",
-        f"pub mod {mod} {{",
-    ]
-    const_map = [
-        ("HANDSHAKE_INTENTION", 0),
-        ("STATUS_RESPONSE", ids["status_response"]),
-        ("STATUS_PONG", ids["status_pong"]),
-        ("STATUS_REQUEST", ids["status_request"]),
-        ("STATUS_PING", ids["status_ping"]),
-        ("LOGIN_DISCONNECT", ids["login_disconnect"]),
-        ("LOGIN_ENCRYPTION_REQUEST", ids["login_encryption_request"]),
-        ("LOGIN_SUCCESS", ids["login_success"]),
-        ("LOGIN_HELLO", ids["login_hello"]),
-        ("LOGIN_KEY", ids["login_key"]),
-        ("LOGIN_ACKNOWLEDGED", ids["login_acknowledged"]),
-        ("CONFIG_DISCONNECT", ids["config_disconnect"]),
-        ("CONFIG_KEEP_ALIVE", ids["config_keep_alive"]),
-        ("CONFIG_TRANSFER", ids["config_transfer"]),
-    ]
-    for name, val in const_map:
-        lines.append(f"    pub const {name}: i32 = {val if val is not None else '0'}; // {'MISSING in report!' if val is None else ''}")
-    lines.append("}")
-    lines.append("")
-    lines.append(f"const P{protocol}: ProtocolProfile = ProtocolProfile {{")
-    lines.append(f"    protocol: {protocol},")
-    lines.append(f'    version_name: "{profile["version"]}",')
-    for key in (
-        "status_response", "status_ping", "status_pong", "status_request",
-        "login_disconnect", "login_encryption_request", "login_success",
-        "login_hello", "login_key", "login_acknowledged", "config_disconnect",
-        "config_keep_alive", "config_transfer",
-    ):
-        lines.append(f"    {key}: {mod}::{key.upper()}," if False else f"    {key}: {ids[key] if ids[key] is not None else 0}, // {mod} const")
-    for flag in (
-        "has_config_phase", "supports_transfer", "login_start_has_uuid",
-        "login_success_session_id", "encryption_should_authenticate",
-    ):
-        lines.append(f"    {flag}: {str(fl[flag]).lower()},")
-    lines.append("};")
-    if missing:
-        lines.append(f"// WARNING missing IDs in report: {missing}")
-    return "\n".join(lines)
+
+    def v(key, default=-1):
+        val = ids.get(key)
+        return default if val is None else val
+
+    return {
+        "protocol": protocol,
+        "version_name": profile["version"],
+        "auto_generated": False,
+        "handshake_intention": 0,
+        "status_response": v("status_response", 0),
+        "status_ping": v("status_ping", 1),
+        "status_pong": v("status_pong", 1),
+        "status_request": v("status_request", 0),
+        "login_disconnect": v("login_disconnect", 0),
+        "login_encryption_request": v("login_encryption_request"),
+        "login_success": v("login_success", 0),
+        "login_hello": v("login_hello", 0),
+        "login_key": v("login_key", 0),
+        "login_acknowledged": v("login_acknowledged", 3),
+        "config_disconnect": v("config_disconnect"),
+        "config_keep_alive": v("config_keep_alive"),
+        "config_transfer": v("config_transfer"),
+        "has_config_phase": bool(fl["has_config_phase"]),
+        "supports_transfer": bool(fl["supports_transfer"]),
+        "login_start_has_uuid": bool(fl["login_start_has_uuid"]),
+        "login_success_session_id": bool(fl["login_success_session_id"]),
+        "encryption_should_authenticate": bool(fl["encryption_should_authenticate"]),
+    }
+
+
+def append_to_profiles(path_str, row):
+    """Append (sorted by protocol) to profiles.json; refuse duplicates —
+    an existing row is edited/removed by hand in the file, never silently
+    overwritten by a re-extraction."""
+    p = Path(path_str)
+    data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"profiles": []}
+    rows = data.get("profiles", [])
+    if any(r.get("protocol") == row["protocol"] for r in rows):
+        raise SystemExit(
+            f"protocol {row['protocol']} already in {p}; edit/remove that row in the profiles file"
+        )
+    rows.append(row)
+    rows.sort(key=lambda r: r["protocol"])
+    data["profiles"] = rows
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(p)
+    print(f"appended protocol {row['protocol']} ({row['version_name']}) to {p}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("version")
     ap.add_argument("--jar", default="")
+    ap.add_argument("--source", choices=["auto", "jar", "md"], default="auto")
     ap.add_argument("--java", default="java")
     ap.add_argument("--protocol", type=int, default=0, help="protocol number (0 = look up via piston? pass explicitly)")
     ap.add_argument("--workdir", default="")
     ap.add_argument("--out", default="")
+    ap.add_argument("--append-to", default="", help="profiles.json to append the extracted row to")
     args = ap.parse_args()
 
     workdir = Path(args.workdir) if args.workdir else Path.home() / "dev" / "mc-matrix" / args.version
     workdir.mkdir(parents=True, exist_ok=True)
     pkg = None
     jar = Path(args.jar) if args.jar else workdir / "server.jar"
-    if not jar.is_file():
-        pkg = piston_package(args.version)
-        download_jar(pkg, jar)
-    else:
+    use_md = args.source == "md" or (args.source == "auto" and not args.jar)
+    if use_md:
+        profile = md_profile(args.version, workdir)
         try:
             pkg = piston_package(args.version)
         except Exception:
             pkg = None
-    profile = extract_profile(args.version, jar, args.java, workdir)
+    else:
+        if not jar.is_file():
+            pkg = piston_package(args.version)
+            download_jar(pkg, jar)
+        else:
+            try:
+                pkg = piston_package(args.version)
+            except Exception:
+                pkg = None
+        profile = extract_profile(args.version, jar, args.java, workdir)
+        profile["source"] = "jar-report"
     protocol = args.protocol or profile.get("protocol") or 0
     if not protocol:
         raise SystemExit("--protocol is required (protocol number for this version, e.g. from minecraft-data protocolVersions.json)")
@@ -348,8 +457,17 @@ def main():
     if args.out:
         Path(args.out).write_text(out_json)
     print(out_json)
-    print("---- rust snippet ----")
-    print(rust_snippet(profile, protocol or 0))
+    row = json_row(profile, protocol)
+    print("---- profiles.json row ----")
+    print(json.dumps(row, indent=2))
+    core_missing = [
+        k for k in ("status_response", "login_success", "login_hello", "login_disconnect")
+        if profile["ids"].get(k) is None
+    ]
+    if core_missing:
+        print(f"WARNING: core packet ids missing in source, defaults substituted: {core_missing}", file=__import__("sys").stderr)
+    if args.append_to:
+        append_to_profiles(args.append_to, row)
 
 
 if __name__ == "__main__":

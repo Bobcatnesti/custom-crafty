@@ -75,7 +75,11 @@ def main():
     try:
         STATE.unlink(missing_ok=True)
         JOURNAL.unlink(missing_ok=True)
+        # Per-backend last-seen ping cache (state dir + "<id>-last-seen.json")
+        # would otherwise seed a stale discovered identity from prior cycles.
+        (STATE.parent / "m8test-last-seen.json").unlink(missing_ok=True)
         CFG.write_text(f'''state_file = "{STATE}"
+profiles_file = "{ROOT}/profiles.json"
 
 [crafty]
 base_url = "https://192.168.1.244:8444"
@@ -96,8 +100,8 @@ bind_port = {BIND_PORT}
 transfer_host = "127.0.0.1"
 server_dir = "{SERVER_DIR}"
 loopback_bind = false
-protocol_version = {PROTOCOL}
-server_version_name = "{VERSION}"
+# protocol_version/server_version_name intentionally unset: the backend's
+# protocol+version are discovered from its own status ping at wake time.
 max_players = 5
 wake_timeout_secs = 300
 idle_timeout_secs = 15

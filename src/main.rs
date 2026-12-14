@@ -85,10 +85,49 @@ fn main() -> Result<()> {
         );
     }
     let runtime = builder.build().context("building tokio runtime")?;
-    runtime.block_on(run(cfg))
+    runtime.block_on(run(cfg, &cfg_path))
 }
 
-async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
+/// Resolve the configured profiles file: absolute as-is; relative paths
+/// prefer the config file's directory, then the working directory.
+/// `FRONTDOOR_PROFILES` overrides `profiles_file` when set.
+fn resolve_profiles_path(wanted: &std::path::Path, cfg_path: &std::path::Path) -> PathBuf {
+    let wanted = match std::env::var("FRONTDOOR_PROFILES") {
+        Ok(v) if !v.trim().is_empty() => PathBuf::from(v),
+        _ => wanted.to_path_buf(),
+    };
+    if wanted.is_absolute() {
+        return wanted;
+    }
+    if let Some(dir) = cfg_path.parent() {
+        if !dir.as_os_str().is_empty() {
+            let candidate = dir.join(&wanted);
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+    }
+    wanted
+}
+
+fn init_profiles(cfg: &config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result<()> {
+    let resolved = resolve_profiles_path(std::path::Path::new(&cfg.profiles_file), cfg_path);
+    let count = proto::init_profiles_file(&resolved)
+        .with_context(|| format!("initialising protocol profiles from {}", resolved.display()))?;
+    tracing::info!(
+        path = %resolved.display(),
+        profiles = count,
+        protocols = ?proto::table().protocols(),
+        "protocol profiles loaded (missing versions auto-created from backend status pings)"
+    );
+    Ok(())
+}
+
+async fn run(cfg: config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result<()> {
+    // Load the external protocol profiles first: backend handles seed
+    // their ping-discovered identity (and auto-create missing rows)
+    // from this table at construction/probe time.
+    init_profiles(&cfg, cfg_path)?;
     let state_path = PathBuf::from(&cfg.state_file);
     let mut reg = registry::Registry::load(&state_path)
         .with_context(|| format!("loading registry {}", state_path.display()))?;
@@ -123,7 +162,7 @@ async fn run(cfg: config::FrontDoorConfig) -> Result<()> {
         backends = cfg.backends.len(),
         crafty = %cfg.crafty.base_url,
         version = env!("CARGO_PKG_VERSION"),
-        "frontdoor starting (status/login handling for MC 26.2; see docs/MILESTONES.md)"
+        "frontdoor starting (protocol profiles from file; backend versions discovered by status ping)"
     );
 
     let global = Arc::new(Semaphore::new(cfg.limits.max_total_connections));

@@ -1,34 +1,37 @@
 #!/usr/bin/env python3
-"""Minimal fake Minecraft 26.2 client for Front Door live E2E (offline-mode path).
+"""Minimal fake Minecraft client for Front Door live E2E (offline-mode path).
 
-Flow: status ping (expect sleeping, no wake) -> login (expect Login Success
-from front door, ack, config keep-alives, Transfer) -> reconnect intent=3 ->
-expect backend Login Success via relay -> disconnect.
-Env: FRONTDOOR_PUBLIC_PORT (default 25567).
+Profile (packet IDs + era flags) is loaded dynamically from profiles.json
+(repo root, or $FRONTDOOR_PROFILES) — no per-version code here. Flows by era:
+  transfer (1.20.5+):      status -> login success (front door) -> ack ->
+                           config keep-alives -> Transfer -> intent=3 relay
+  config, no transfer:     ... -> config disconnect "ready" -> intent=2 relay
+  pre-config (<=1.20.1):   status -> login disconnect "starting" (wake) ->
+                           retry intent=2 until backend relays login success
+Env: FRONTDOOR_PUBLIC_PORT (default 25567), FRONTDOOR_PROTOCOL (default 776),
+     FRONTDOOR_EXPECT_MAX (optional expected sleeping players.max).
 """
 import hashlib
+import json
 import os
 import socket
 import struct
 import time
+from pathlib import Path
 
 HOST = "127.0.0.1"
 PUBLIC_PORT = int(os.environ.get("FRONTDOOR_PUBLIC_PORT", "25567"))
 PROTO = int(os.environ.get("FRONTDOOR_PROTOCOL", "776"))
+EXPECT_MAX = os.environ.get("FRONTDOOR_EXPECT_MAX", "")
 NAME = "TestPlayer"
 
-# Per-protocol template (mirrors src/proto.rs PROFILES): packet IDs and
-# era layout flags per supported protocol. Add a row + Rust row together.
-PROFILES = {
-    776: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=11,
-             config_disconnect=2, login_start_has_uuid=True),
-    777: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=12,
-             config_disconnect=2, login_start_has_uuid=True),
-    778: dict(login_success=2, login_ack=3, config_keepalive=4, config_transfer=12,
-             config_disconnect=2, login_start_has_uuid=True),
-}
-assert PROTO in PROFILES, f"unsupported FRONTDOOR_PROTOCOL={PROTO}; profiles: {sorted(PROFILES)}"
+PROFILES_PATH = Path(os.environ.get(
+    "FRONTDOOR_PROFILES", str(Path(__file__).resolve().parents[1] / "profiles.json")))
+PROFILES = {p["protocol"]: p for p in json.loads(PROFILES_PATH.read_text())["profiles"]}
+assert PROTO in PROFILES, f"protocol {PROTO} not in {PROFILES_PATH}; rows: {sorted(PROFILES)}"
 IDS = PROFILES[PROTO]
+HAS_CONFIG = IDS.get("has_config_phase", True)
+SUPPORTS_TRANSFER = IDS.get("supports_transfer", False)
 
 
 def varint(v):
@@ -95,6 +98,9 @@ class Conn:
             shift += 7
             if not (b & 0x80):
                 break
+        # Signed interpretation for completeness (ids are small positives).
+        if pid >= 0x80000000:
+            pid -= 0x100000000
         return pid, body[pos:]
 
     def send_handshake(self, public_port, intent):
@@ -121,6 +127,19 @@ def parse_str(data, pos):
     return data[pos : pos + ln].decode(), pos + ln
 
 
+def parse_varint_at(data, pos):
+    ln = 0
+    shift = 0
+    while True:
+        b = data[pos]
+        pos += 1
+        ln |= (b & 0x7F) << shift
+        shift += 7
+        if not (b & 0x80):
+            break
+    return ln, pos
+
+
 def offline_uuid_bytes(name):
     d = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
     d[6] = (d[6] & 0x0F) | 0x30
@@ -130,102 +149,151 @@ def offline_uuid_bytes(name):
 
 def login_start_payload(name):
     payload = mcstr(name)
-    if IDS["login_start_has_uuid"]:
+    if IDS.get("login_start_has_uuid", True):
         payload += offline_uuid_bytes(name)
     return payload
 
 
-def main():
-    t0 = time.time()
-    # 1) Status ping -> sleeping status, must NOT wake (checked by caller via server state)
+def status_step(t0):
     c = Conn(PUBLIC_PORT)
     c.send_handshake(PUBLIC_PORT, 1)
     c.s.sendall(packet(0, b""))
     pid, data = c.read_packet()
-    assert pid == 0, pid
+    assert pid == IDS.get("status_response", 0), pid
     text, _ = parse_str(data, 0)
     print("STATUS:", text[:300])
-    assert '"online":0' in text.replace(" ", "") or '"online": 0' in text
-    c.s.sendall(packet(1, struct.pack(">q", 12345)))
+    compact = text.replace(" ", "")
+    # Sleeping semantics: online hardcoded 0; max = backend limit.
+    assert '"online":0' in compact, text
+    if EXPECT_MAX:
+        assert f'"max":{EXPECT_MAX}' in compact, f"max mismatch: {text}"
+    c.s.sendall(packet(IDS.get("status_ping", 1), struct.pack(">q", 12345)))
     pid, data = c.read_packet()
-    assert pid == 1 and data == struct.pack(">q", 12345), (pid, data)
+    assert pid == IDS.get("status_pong", 1) and data == struct.pack(">q", 12345), (pid, data)
     print("STATUS ping/pong OK")
     c.close()
 
-    # 2) Login -> front door should wake GC1 backend, hold us, then Transfer
+
+def relay_login_step(t0, intent, expect_own_success):
+    """Connect intent, send Login Start. If expect_own_success, assert the
+    first packet is a Login Success (front-door-fabricated or backend's)."""
     c = Conn(PUBLIC_PORT)
-    c.send_handshake(PUBLIC_PORT, 2)
+    c.send_handshake(PUBLIC_PORT, intent)
     c.s.sendall(packet(0, login_start_payload(NAME)))
     pid, data = c.read_packet()
-    print(f"LOGIN first packet id={pid} at {time.time()-t0:.1f}s")
-    assert pid == IDS["login_success"], f"expected Login Success ({IDS['login_success']}), got {pid}: {data[:200]!r}"
-    pos = 16
-    nm, pos = parse_str(data, pos)
-    assert nm == NAME, nm
-    shift = 0
-    props = 0
-    while True:
-        b = data[pos]
-        pos += 1
-        props |= (b & 0x7F) << shift
-        shift += 7
-        if not (b & 0x80):
-            break
-    print("Login Success profile:", nm, "props:", props, "remaining bytes:", len(data) - pos)
-    c.s.sendall(packet(IDS["login_ack"], b""))  # Login Acknowledged
+    print(f"LOGIN intent={intent} first packet id={pid} at {time.time()-t0:.1f}s")
+    if expect_own_success:
+        assert pid == IDS["login_success"], \
+            f"expected Login Success ({IDS['login_success']}), got {pid}: {data[:200]!r}"
+        pos = 16
+        nm, pos = parse_str(data, pos)
+        assert nm == NAME, nm
+        props, pos = parse_varint_at(data, pos)
+        print("Login Success profile:", nm, "props:", props, "remaining bytes:", len(data) - pos)
+    return c, pid, data
 
-    transferred = None
+
+def config_hold_step(c, t0):
+    """After front-door Login Success: ack, then keep-alives until either
+    Transfer (returns ('transfer', host, port)) or config Disconnect
+    'ready to reconnect' (returns ('ready', None, None))."""
+    c.s.sendall(packet(IDS["login_acknowledged"], b""))  # Login Acknowledged
     keepalives = 0
     c.s.settimeout(240)
     while time.time() - t0 < 240:
         pid, data = c.read_packet()
-        if pid == IDS["config_keepalive"]:  # config keep alive
+        if HAS_CONFIG and pid == IDS.get("config_keep_alive", -1):
             keepalives += 1
-            c.s.sendall(packet(IDS["config_keepalive"], data))
+            c.s.sendall(packet(IDS["config_keep_alive"], data))
             print(f"  keepalive #{keepalives} echoed")
             continue
-        if pid == IDS["config_transfer"]:  # transfer
+        if SUPPORTS_TRANSFER and pid == IDS.get("config_transfer", -1):
             host, pos2 = parse_str(data, 0)
-            shift = 0
-            port = 0
-            while True:
-                b = data[pos2]
-                pos2 += 1
-                port |= (b & 0x7F) << shift
-                shift += 7
-                if not (b & 0x80):
-                    break
-            transferred = (host, port)
+            port, _ = parse_varint_at(data, pos2)
             print(f"TRANSFER to {host}:{port} after {time.time()-t0:.1f}s keepalives={keepalives}")
-            break
-        if pid == IDS["config_disconnect"]:
-            raise AssertionError(f"unexpected disconnect packet in config: {data[:200]!r}")
+            return ("transfer", host, port)
+        if HAS_CONFIG and pid == IDS.get("config_disconnect", -1):
+            print(f"CONFIG DISCONNECT (ready) after {time.time()-t0:.1f}s keepalives={keepalives}: {data[:160]!r}")
+            return ("ready", None, None)
         print(f"  config packet id={pid} len={len(data)}")
-    assert transferred, "no transfer received"
-    c.close()
+    raise AssertionError("no transfer/disconnect received during hold")
 
-    # 3) Reconnect with Transfer intent -> relay to backend -> backend Login Success
-    host, port = transferred
-    assert port == PUBLIC_PORT, port
-    c2 = Conn(port)
-    c2.send_handshake(port, 3)
-    c2.s.sendall(packet(0, login_start_payload(NAME)))
-    pid, data = c2.read_packet()
-    print(f"BACKEND first packet id={pid} len={len(data)} at {time.time()-t0:.1f}s")
-    assert pid == IDS["login_success"], f"expected backend Login Success ({IDS['login_success']}), got {pid}: {data[:200]!r}"
-    c2.s.sendall(packet(IDS["login_ack"], b""))
-    c2.s.settimeout(20)
+
+def backend_relay_finish(c, t0):
+    """Backend Login Success already read. Ack when the era has a config
+    phase, then sample a few backend packets (echoing config keep-alives)."""
+    if HAS_CONFIG:
+        c.s.sendall(packet(IDS["login_acknowledged"], b""))
+    c.s.settimeout(20)
     seen = []
     try:
         for _ in range(4):
-            pid, data = c2.read_packet()
+            pid, data = c.read_packet()
             seen.append(pid)
-            if pid == IDS["config_keepalive"]:
-                c2.s.sendall(packet(IDS["config_keepalive"], data))
+            if HAS_CONFIG and pid == IDS.get("config_keep_alive", -1):
+                c.s.sendall(packet(IDS["config_keep_alive"], data))
     except Exception as e:
-        print("backend config read ended:", e)
-    print("BACKEND config packet ids seen:", seen)
-    c2.close()
+        print("backend packet read ended:", e)
+    print("BACKEND next packet ids seen:", seen)
+    c.close()
+
+
+def main():
+    t0 = time.time()
+    status_step(t0)
+
+    if not HAS_CONFIG:
+        # Pre-config era: front door cannot hold us. First login gets a
+        # login-state disconnect and a background wake; retry (intent=2)
+        # until the running backend relays its Login Success.
+        c = Conn(PUBLIC_PORT)
+        c.send_handshake(PUBLIC_PORT, 2)
+        c.s.sendall(packet(0, login_start_payload(NAME)))
+        pid, data = c.read_packet()
+        print(f"LOGIN first packet id={pid} at {time.time()-t0:.1f}s")
+        assert pid == IDS["login_disconnect"], f"expected disconnect {IDS['login_disconnect']}, got {pid}"
+        text, _ = parse_str(data, 0)
+        print("LOGIN DISCONNECT:", text[:200])
+        assert "starting" in text.lower(), text
+        c.close()
+        deadline = time.time() + 300
+        while time.time() < deadline:
+            time.sleep(5)
+            c2 = Conn(PUBLIC_PORT)
+            c2.send_handshake(PUBLIC_PORT, 2)
+            c2.s.sendall(packet(0, login_start_payload(NAME)))
+            try:
+                c2.s.settimeout(15)
+                pid, data = c2.read_packet()
+            except Exception as e:
+                print("retry read failed:", e)
+                c2.close()
+                continue
+            if pid == IDS["login_disconnect"]:
+                print(f"  still starting (retry at {time.time()-t0:.1f}s)")
+                c2.close()
+                continue
+            assert pid == IDS["login_success"], f"expected backend Login Success, got {pid}: {data[:200]!r}"
+            print(f"BACKEND relayed Login Success at {time.time()-t0:.1f}s")
+            backend_relay_finish(c2, t0)
+            print(f"E2E_PASS total={time.time()-t0:.1f}s (pre-config reconnect flow)")
+            return
+        raise AssertionError("backend never became ready for pre-config reconnect flow")
+
+    # Config eras (1.20.2+): front door fabricates Login Success and holds.
+    c, _pid, _data = relay_login_step(t0, intent=2, expect_own_success=True)
+    kind, host, port = config_hold_step(c, t0)
+    c.close()
+
+    if kind == "transfer":
+        assert SUPPORTS_TRANSFER
+        assert port == PUBLIC_PORT, port
+        c2, _p, _d = relay_login_step(t0, intent=3, expect_own_success=True)
+        backend_relay_finish(c2, t0)
+    else:
+        assert kind == "ready" and HAS_CONFIG and not SUPPORTS_TRANSFER
+        c2, _p, _d = relay_login_step(t0, intent=2, expect_own_success=True)
+        backend_relay_finish(c2, t0)
     print(f"E2E_PASS total={time.time()-t0:.1f}s")
 
 

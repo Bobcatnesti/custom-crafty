@@ -50,6 +50,18 @@ struct Inner {
     status_cache: Option<(Instant, StatusInfo)>,
     last_probe_failure: Option<Instant>,
     last_seen: Option<Value>,
+    /// Protocol reported by the backend's own status ping (`version.protocol`),
+    /// seeded from the persisted last-seen status at startup. Config
+    /// `protocol_version` is only a fallback seed when this is unset.
+    discovered_protocol: Option<i32>,
+    /// Version name reported by the backend's own status ping.
+    discovered_version: Option<String>,
+    /// True once a ping has succeeded in THIS process. Identity seeded
+    /// from the persisted last-seen file at startup is display-only
+    /// (sleeping status): if the backend jar changed while we were down
+    /// it may be stale, so login mismatch decisions ignore it until a
+    /// fresh probe replaces it (the wake probe always runs before Ready).
+    discovered_fresh: bool,
     active_connections: usize,
     waiting_connections: usize,
     last_activity: Instant,
@@ -128,6 +140,27 @@ impl BackendHandle {
         if last_seen.is_some() {
             tracing::info!(backend = %cfg.id, "loaded last-seen status cache");
         }
+        // Seed ping-discovered identity from the persisted last-seen status
+        // so sleeping status / mismatch decisions are correct before the
+        // first live probe of this process.
+        let (discovered_protocol, discovered_version) = match &last_seen {
+            Some(v) => {
+                let proto = v
+                    .get("version")
+                    .and_then(|x| x.get("protocol"))
+                    .and_then(|x| x.as_i64())
+                    .and_then(|n| i32::try_from(n).ok())
+                    .filter(|n| *n > 0);
+                let name = v
+                    .get("version")
+                    .and_then(|x| x.get("name"))
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                (proto, name)
+            }
+            None => (None, None),
+        };
         Arc::new(Self {
             cfg,
             crafty,
@@ -136,6 +169,9 @@ impl BackendHandle {
                 status_cache: None,
                 last_probe_failure: None,
                 last_seen,
+                discovered_protocol,
+                discovered_version,
+                discovered_fresh: false,
                 active_connections: 0,
                 waiting_connections: 0,
                 last_activity: Instant::now(),
@@ -255,6 +291,93 @@ impl BackendHandle {
         }
     }
 
+    /// Backend protocol as known from its own status ping, falling back
+    /// to the optional config seed. `None` = never pinged successfully
+    /// and no seed configured (login treats this as "assume the client's
+    /// protocol"; the wake-time probe then discovers the truth).
+    pub fn known_backend_protocol(&self) -> Option<i32> {
+        let discovered = self.inner.lock().unwrap().discovered_protocol;
+        discovered.or(self.cfg.protocol_version)
+    }
+
+    /// Protocol for login mismatch decisions: identity discovered fresh
+    /// in this process, else the config seed. Stale disk-seeded identity
+    /// is deliberately ignored here (see `discovered_fresh`); when this
+    /// returns None the hold proceeds optimistically and serve_config
+    /// re-checks after the wake-time probe.
+    pub fn login_backend_protocol(&self) -> Option<i32> {
+        let (fresh, discovered) = {
+            let g = self.inner.lock().unwrap();
+            (g.discovered_fresh, g.discovered_protocol)
+        };
+        if fresh {
+            discovered.or(self.cfg.protocol_version)
+        } else {
+            self.cfg.protocol_version
+        }
+    }
+
+    /// Version name matching `login_backend_protocol` (fresh discovery,
+    /// else seed/profile), for login-facing mismatch messages.
+    pub fn login_version_name(&self) -> String {
+        let fresh_name = {
+            let g = self.inner.lock().unwrap();
+            if g.discovered_fresh {
+                g.discovered_version.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(n) = fresh_name {
+            return n;
+        }
+        if let Some(n) = &self.cfg.server_version_name {
+            return n.clone();
+        }
+        match self.login_backend_protocol() {
+            Some(p) => crate::proto::profile_for(p)
+                .map(|pr| pr.version_name)
+                .unwrap_or_else(|| p.to_string()),
+            None => "unknown".to_string(),
+        }
+    }
+
+    /// Version name for messages/status: ping-discovered name first,
+    /// then config seed, then the profiles-table name for the known
+    /// protocol, then the number itself.
+    pub fn effective_version_name(&self) -> String {
+        let (discovered, known) = {
+            let g = self.inner.lock().unwrap();
+            (g.discovered_version.clone(), g.discovered_protocol)
+        };
+        if let Some(n) = discovered {
+            return n;
+        }
+        if let Some(n) = &self.cfg.server_version_name {
+            return n.clone();
+        }
+        match self.known_backend_protocol().or(known) {
+            Some(p) => crate::proto::profile_for(p)
+                .map(|pr| pr.version_name)
+                .unwrap_or_else(|| p.to_string()),
+            None => "unknown".to_string(),
+        }
+    }
+
+    fn discovered_info(&self) -> Option<(i32, String)> {
+        self.known_backend_protocol()
+            .map(|p| (p, self.effective_version_name()))
+    }
+
+    /// Protocol number to claim in our status-probe handshake: the
+    /// backend's known protocol, else any profile's, else 0 (vanilla
+    /// status answers with its own version regardless).
+    fn probe_protocol(&self) -> i32 {
+        self.known_backend_protocol()
+            .or_else(|| crate::proto::first_profile().map(|p| p.protocol))
+            .unwrap_or(0)
+    }
+
     /// Probe the backend once (single-flight) and update caches on success.
     /// Returns the fresh StatusInfo on success.
     pub async fn probe_once(&self) -> Option<StatusInfo> {
@@ -274,16 +397,47 @@ impl BackendHandle {
                 }
             }
         }
-        match ping_status("127.0.0.1", self.cfg.local_port, self.cfg.protocol_version).await {
+        match ping_status("127.0.0.1", self.cfg.local_port, self.probe_protocol()).await {
             Ok(info) => {
-                {
+                // The backend's own reported protocol/name are authoritative
+                // (they override any config seed). A protocol with no
+                // profiles-file row yet gets one auto-created in the
+                // background (minecraft-data fetch, else nearest-era
+                // derivation; `auto_generated`-marked + persisted), so
+                // operators never hand-add version numbers.
+                let changed = {
                     let mut g = self.inner.lock().unwrap();
+                    let changed = info.protocol > 0
+                        && (g.discovered_protocol != Some(info.protocol)
+                            || g.discovered_version.as_deref() != Some(info.version_name.as_str()));
+                    if info.protocol > 0 {
+                        g.discovered_protocol = Some(info.protocol);
+                        if !info.version_name.is_empty() {
+                            g.discovered_version = Some(info.version_name.clone());
+                        }
+                    }
+                    g.discovered_fresh = true;
                     g.status_cache = Some((Instant::now(), info.clone()));
                     g.last_probe_failure = None;
                     g.last_seen = Some(info.value.clone());
                     if !matches!(g.lifecycle, LifecycleState::Stopping) {
                         g.lifecycle = LifecycleState::Running;
                     }
+                    changed
+                };
+                if info.protocol > 0 && crate::proto::profile_for(info.protocol).is_none() {
+                    let (p, n) = (info.protocol, info.version_name.clone());
+                    tokio::spawn(async move {
+                        crate::proto::ensure_profile_discovered(p, &n).await;
+                    });
+                }
+                if changed {
+                    tracing::info!(
+                        backend = %self.cfg.id,
+                        protocol = info.protocol,
+                        version = %info.version_name,
+                        "backend protocol discovered via status ping"
+                    );
                 }
                 self.persist_last_seen(&info.value).await;
                 Some(info)
@@ -320,10 +474,32 @@ impl BackendHandle {
             let g = self.inner.lock().unwrap();
             (g.last_seen.clone(), Self::starting_since_from(&g.lifecycle))
         };
+        let discovered = self.discovered_info();
+        // players.max for the sleeping entry is the backend's own limit:
+        // last-seen ping wins inside sleeping_status; when no ping data is
+        // cached yet, resolve it from the backend's server.properties
+        // (max-players) before falling back to the config seed.
+        let mut cfg = self.cfg.clone();
+        cfg.max_players = self.backend_max_players_fallback().await;
         (
-            sleeping_status(&self.cfg, last_seen.as_ref(), starting),
+            sleeping_status(&cfg, last_seen.as_ref(), discovered.as_ref(), starting),
             false,
         )
+    }
+
+    /// Backend's own `max-players` from its server.properties, else the
+    /// config seed. Only consulted for sleeping status when no ping
+    /// `players.max` is cached (ping data takes precedence upstream).
+    async fn backend_max_players_fallback(&self) -> u32 {
+        if !self.cfg.server_dir.trim().is_empty() {
+            let path = std::path::Path::new(&self.cfg.server_dir).join("server.properties");
+            if let Ok(text) = tokio::fs::read_to_string(&path).await {
+                if let Some(n) = parse_max_players(&text) {
+                    return n;
+                }
+            }
+        }
+        self.cfg.max_players
     }
 
     fn starting_since_from(lc: &LifecycleState) -> Option<Instant> {
@@ -631,6 +807,24 @@ impl BackendHandle {
     }
 }
 
+/// Parse `max-players` from server.properties content (comments ignored).
+fn parse_max_players(text: &str) -> Option<u32> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("max-players=") {
+            if let Ok(n) = v.trim().parse::<u32>() {
+                if n > 0 {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn tok_io_write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     tokio::fs::write(path, text).await
 }
@@ -679,8 +873,8 @@ mod tests {
                 server_dir: dir.display().to_string(),
                 loopback_bind: true,
                 bind_port: 0,
-                protocol_version: 776,
-                server_version_name: "26.2".into(),
+                protocol_version: Some(776),
+                server_version_name: Some("26.2".into()),
                 max_players: 20,
                 motd: None,
                 wake_timeout_secs,
@@ -790,6 +984,20 @@ mod tests {
             other => panic!("expected Failed timeout, got {other:?}"),
         }
         assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn parse_max_players_from_properties() {
+        assert_eq!(parse_max_players("max-players=42\n"), Some(42));
+        assert_eq!(
+            parse_max_players("# comment\nmotd=x\nmax-players= 7 \n"),
+            Some(7)
+        );
+        // Commented-out and invalid/zero values are ignored.
+        assert_eq!(parse_max_players("#max-players=99\n"), None);
+        assert_eq!(parse_max_players("max-players=0\n"), None);
+        assert_eq!(parse_max_players("max-players=abc\n"), None);
+        assert_eq!(parse_max_players(""), None);
     }
 
     #[test]

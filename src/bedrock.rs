@@ -240,10 +240,161 @@ async fn http_respond(stream: &mut TcpStream, code: u16, reason: &str, ctype: &s
     let _ = stream.flush().await;
 }
 
-/// One NetherNet HTTP signaling connection (slice 1: capability check only;
-/// SDP/WebRTC relay is slice 2).
+/// Minimal HTTP exchange for signaling proxying: send raw request,
+/// read the full (bounded) response, return (status, body).
+async fn http_exchange(host: &str, port: u16, request: &[u8]) -> Option<(u16, Vec<u8>)> {
+    let mut stream =
+        tokio::time::timeout(Duration::from_secs(5), TcpStream::connect((host, port)))
+            .await
+            .ok()?
+            .ok()?;
+    stream.write_all(request).await.ok()?;
+    let mut buf = Vec::new();
+    let read = tokio::time::timeout(
+        Duration::from_secs(10),
+        stream.take(262144).read_to_end(&mut buf),
+    )
+    .await;
+    match read {
+        Ok(Ok(_)) => {}
+        _ => return None,
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let (_, body) = text.split_once("\r\n\r\n")?;
+    let status: u16 = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())?;
+    Some((status, body.as_bytes().to_vec()))
+}
+
+fn content_length(head: &str) -> usize {
+    for line in head.lines().skip(1) {
+        let lower = line.to_ascii_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") {
+            return v.trim().parse().unwrap_or(0);
+        }
+    }
+    0
+}
+
+/// Collect IPv4 host ICE candidates (ip, port) from an SDP blob, deduped.
+pub fn collect_host_candidates(sdp: &str) -> Vec<std::net::SocketAddr> {
+    let mut out: Vec<std::net::SocketAddr> = Vec::new();
+    for line in sdp.lines() {
+        let Some(rest) = line.strip_prefix("a=candidate:") else {
+            continue;
+        };
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        // foundation component proto priority ip port typ ...
+        if f.len() >= 8 && f[7] == "host" {
+            if let Ok(ip) = f[4].parse::<std::net::Ipv4Addr>() {
+                if let Ok(port) = f[5].parse::<u16>() {
+                    let addr = std::net::SocketAddr::from((ip, port));
+                    if !out.contains(&addr) {
+                        out.push(addr);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rewrite an SDP answer so host ICE candidates point at Front Door UDP
+/// relays instead of the backend's own (unreachable) addresses.
+/// `mapping` maps original candidate addr -> relay port. IPv6 host
+/// candidates and `c=IN IP6` lines are dropped (relay is IPv4).
+/// Identity/fingerprint lines are untouched: DTLS stays end-to-end.
+pub fn rewrite_answer_sdp(
+    sdp: &str,
+    relay_ip: &str,
+    mapping: &[(std::net::SocketAddr, u16)],
+) -> String {
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in sdp.lines() {
+        if let Some(rest) = line.strip_prefix("a=candidate:") {
+            let mut f: Vec<String> = rest.split_whitespace().map(|s| s.to_string()).collect();
+            if f.len() >= 8 && f[7] == "host" {
+                if let Ok(ip) = f[4].parse::<std::net::Ipv4Addr>() {
+                    if let Ok(port) = f[5].parse::<u16>() {
+                        let addr = std::net::SocketAddr::from((ip, port));
+                        if let Some((_, relay_port)) =
+                            mapping.iter().find(|(a, _)| *a == addr)
+                        {
+                            f[4] = relay_ip.to_string();
+                            f[5] = relay_port.to_string();
+                            out_lines.push(format!("a=candidate:{}", f.join(" ")));
+                            continue;
+                        }
+                        out_lines.push(line.to_string());
+                        continue;
+                    }
+                }
+                // IPv6 (or unmapped) host candidate: drop.
+                continue;
+            }
+            out_lines.push(line.to_string());
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("c=") {
+            let mut f: Vec<&str> = rest.split_whitespace().collect();
+            if f.len() >= 3 && f[0] == "IN" && f[1] == "IP4" {
+                f[2] = relay_ip;
+                out_lines.push(format!("c={}", f.join(" ")));
+                continue;
+            }
+            if f.len() >= 2 && f[1] == "IP6" {
+                continue;
+            }
+            out_lines.push(line.to_string());
+            continue;
+        }
+        out_lines.push(line.to_string());
+    }
+    let mut out = out_lines.join("\r\n");
+    out.push_str("\r\n");
+    out
+}
+
+/// Spawn a UDP media relay: binds an ephemeral port, forwards packets
+/// between the (learned) client address and the backend candidate.
+/// Ends after `idle` without traffic. Returns the relay address.
+pub async fn spawn_udp_relay(
+    backend_addr: std::net::SocketAddr,
+    guard: Option<crate::backend::ActiveGuard>,
+    idle: Duration,
+) -> std::io::Result<std::net::SocketAddr> {
+    let sock = std::sync::Arc::new(UdpSocket::bind("0.0.0.0:0").await?);
+    let local = sock.local_addr()?;
+    let s = sock.clone();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut client_addr: Option<std::net::SocketAddr> = None;
+        let mut buf = [0u8; 2048];
+        loop {
+            let received =
+                tokio::time::timeout(idle, s.recv_from(&mut buf)).await;
+            let (n, src) = match received {
+                Ok(Ok(v)) => v,
+                _ => break,
+            };
+            if src == backend_addr {
+                if let Some(c) = client_addr {
+                    let _ = s.send_to(&buf[..n], c).await;
+                }
+            } else {
+                client_addr = Some(src);
+                let _ = s.send_to(&buf[..n], backend_addr).await;
+            }
+        }
+    });
+    Ok(local)
+}
+
+/// One NetherNet HTTP signaling connection.
 async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle>) {
-    // Read headers only (bounded); POST bodies are drained by closing.
+    // Read headers (bounded), keeping any body bytes already received.
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -264,10 +415,10 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
     };
     let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
     let mut parts = head.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let path = parts.next().unwrap_or("");
-    let path_only = path.split('?').next().unwrap_or(path);
-    match (method, path_only) {
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let path_only = path.split('?').next().unwrap_or(&path).to_string();
+    match (method.as_str(), path_only.as_str()) {
         ("GET", "/v1/join") => {
             if let Some((raw, _st)) = backend.probe_nethernet_raw().await {
                 // Live: the backend's own server information, verbatim.
@@ -281,18 +432,86 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
             }
         }
         ("POST", p) if p.starts_with("/v1/join/") => {
-            // SDP exchange / WebRTC relay is slice 2. Wake the backend so
-            // a retry after startup can proceed once the relay lands.
-            let _wake = backend.ensure_waking();
-            tracing::warn!(backend = %backend.cfg.id, "bedrock SDP join attempted before relay slice (503)");
-            http_respond(
-                &mut stream,
-                503,
-                "Service Unavailable",
-                "text/plain",
-                "Bedrock relay not yet available; server is starting, please retry",
+            // Read SDP offer body (bounded).
+            let clen = content_length(&head);
+            if clen > 65536 {
+                http_respond(&mut stream, 413, "Payload Too Large", "text/plain", "").await;
+                return;
+            }
+            let mut body: Vec<u8> = buf[header_end..].to_vec();
+            while body.len() < clen {
+                match tokio::time::timeout(Duration::from_secs(10), stream.read(&mut chunk)).await {
+                    Ok(Ok(0)) => break,
+                    Ok(Ok(n)) => body.extend_from_slice(&chunk[..n]),
+                    _ => {
+                        http_respond(&mut stream, 408, "Request Timeout", "text/plain", "").await;
+                        return;
+                    }
+                }
+            }
+            body.truncate(clen);
+            // Backend must be live; otherwise wake + 503 (client retries later).
+            if backend.probe_nethernet_raw().await.is_none() {
+                let _wake = backend.ensure_waking();
+                http_respond(
+                    &mut stream,
+                    503,
+                    "Service Unavailable",
+                    "text/plain",
+                    "Server is starting; please retry in a minute",
+                )
+                .await;
+                return;
+            }
+            // Forward the SDP offer to the backend signaling endpoint.
+            let relay_ip = stream
+                .local_addr()
+                .map(|a| a.ip().to_string())
+                .unwrap_or_else(|_| "127.0.0.1".to_string());
+            let mut req = format!(
+                "POST {p} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                backend.cfg.local_port,
+                body.len()
             )
-            .await;
+            .into_bytes();
+            req.extend_from_slice(&body);
+            let Some((status, resp_body)) =
+                http_exchange("127.0.0.1", backend.cfg.local_port, &req).await
+            else {
+                http_respond(&mut stream, 502, "Bad Gateway", "text/plain", "backend signaling failed").await;
+                return;
+            };
+            if status != 200 {
+                let text = String::from_utf8_lossy(&resp_body).to_string();
+                http_respond(&mut stream, status, "Backend Error", "application/sdp", &text).await;
+                return;
+            }
+            // Rewrite the answer's host candidates to UDP relays we hold.
+            let sdp_text = String::from_utf8_lossy(&resp_body).to_string();
+            let candidates = collect_host_candidates(&sdp_text);
+            let mut mapping: Vec<(std::net::SocketAddr, u16)> = Vec::new();
+            let mut first = true;
+            for cand in candidates {
+                let guard = if first {
+                    first = false;
+                    Some(backend.connection_started())
+                } else {
+                    None
+                };
+                match spawn_udp_relay(cand, guard, Duration::from_secs(300)).await {
+                    Ok(relay_addr) => mapping.push((cand, relay_addr.port())),
+                    Err(e) => {
+                        tracing::warn!(backend = %backend.cfg.id, error = %e, candidate = %cand, "bedrock relay bind failed")
+                    }
+                }
+            }
+            let rewritten = rewrite_answer_sdp(&sdp_text, &relay_ip, &mapping);
+            tracing::info!(
+                backend = %backend.cfg.id,
+                relays = mapping.len(),
+                "bedrock SDP relay established"
+            );
+            http_respond(&mut stream, 200, "OK", "application/sdp", &rewritten).await;
         }
         _ => {
             http_respond(&mut stream, 404, "Not Found", "text/plain", "").await;
@@ -486,5 +705,46 @@ mod tests {
         // GUID derivation is stable per backend identity.
         assert_eq!(server_guid_for("a", "u-1"), server_guid_for("a", "u-1"));
         assert_ne!(server_guid_for("a", "u-1"), server_guid_for("b", "u-1"));
+    }
+
+    #[test]
+    fn rewrite_answer_sdp_replaces_host_candidates_only() {
+        let sdp = "v=0\r\no=- 1 2 IN IP4 172.22.0.2\r\ns=-\r\nc=IN IP4 172.22.0.2\r\na=identity:{\"idp\":\"x\",\"assertion\":\"keep-me\"}\r\nm=application 9 DTLS/SCTP 5000\r\na=candidate:1 1 UDP 2122260223 172.22.0.2 54321 typ host generation 0\r\na=candidate:2 1 UDP 2122194687 2001:db8::1 54322 typ host generation 0\r\na=candidate:3 1 UDP 1685984255 203.0.113.9 3478 typ srflx raddr 172.22.0.2 rport 54321\r\na=fingerprint:sha-256 AA:BB:CC\r\n";
+        let backend: std::net::SocketAddr = "172.22.0.2:54321".parse().unwrap();
+        let out = rewrite_answer_sdp(sdp, "192.168.1.244", &[(backend, 40001)]);
+        // Host v4 candidate rewritten to relay; srflx untouched.
+        assert!(out.contains("a=candidate:1 1 UDP 2122260223 192.168.1.244 40001 typ host"), "{out}");
+        assert!(out.contains("typ srflx"), "{out}");
+        // IPv6 host candidate dropped; c= rewritten; identity/fingerprint intact.
+        assert!(!out.contains("2001:db8"), "{out}");
+        assert!(out.contains("c=IN IP4 192.168.1.244"), "{out}");
+        assert!(out.contains("a=identity:{\"idp\":\"x\",\"assertion\":\"keep-me\"}"), "{out}");
+        assert!(out.contains("a=fingerprint:sha-256 AA:BB:CC"), "{out}");
+        // Candidate collection sees only the v4 host candidate.
+        assert_eq!(collect_host_candidates(sdp), vec![backend]);
+    }
+
+    #[tokio::test]
+    async fn udp_relay_forwards_both_ways() {
+        // Fake backend endpoint: records + replies.
+        let backend_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let backend_addr = backend_sock.local_addr().unwrap();
+        let relay_addr = spawn_udp_relay(backend_addr, None, Duration::from_secs(5))
+            .await
+            .unwrap();
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client.send_to(b"hello-media", relay_addr).await.unwrap();
+        let mut buf = [0u8; 2048];
+        let (n, from) = tokio::time::timeout(Duration::from_secs(3), backend_sock.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf[..n], b"hello-media");
+        backend_sock.send_to(b"world-media", from).await.unwrap();
+        let (n2, _from2) = tokio::time::timeout(Duration::from_secs(3), client.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf[..n2], b"world-media");
     }
 }

@@ -5,6 +5,10 @@ Simple words. One task at a time. Copy the commands exactly.
 If a command gives an error you do not recognise: **stop. Copy the error.
 Ask the human.** Do not guess fixes.
 
+This guide is specific to this repo's machines. For the same prompt pack
+adapted to *any* project/infrastructure, see
+[PORTABLE-PROMPT.md](PORTABLE-PROMPT.md).
+
 ## Ground rules (read first)
 
 - This project is a Rust program. The Windows laptop has **no Rust and no
@@ -138,7 +142,8 @@ Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` in the output:
 2. In `docs/MILESTONES.md` (M8 section): add it to the passed list.
 3. In `profiles.json`: if the row says `"auto_generated": true`, set it to
    `false` only after the live pass (use `tools/merge_profiles.py --verified`).
-4. Check every `[text](some/path.md)` link you touched actually exists.
+4. Check every Markdown link you touched — open each target path and
+   confirm the file really exists there.
 
 ## Recipe 5 — Commit your work
 

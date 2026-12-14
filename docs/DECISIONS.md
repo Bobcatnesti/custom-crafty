@@ -145,6 +145,13 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Tradeoffs:** Two backends can no longer be distinguished by port alone if they share bind IP + number (validation still rejects real socket collisions). Operators must know their LAN IP; DHCP changes require updating the config/registration.
 - **Revisit if:** multi-homed hosts need per-backend interface selection beyond one IP (field already per-backend).
 
+## D-023 — Enroll `port_mode = "crafty"`: Crafty owns the port, Front Door only wakes/stops
+- **Date:** 2026-12-14 (user direction: use Crafty's port instead of Front Door reallocating; Front Door is just wake-on-join + idle-stop around Crafty)
+- **Selected:** `[enroll] port_mode = "crafty"` (default remains `"allocate"` for compat): bind and public ports follow the Crafty record port (`bind_port_hint`); the journal writes back that same `server-port` value (no effective change), so Crafty's panel monitoring (which pings the record port inside the container) stays correct with no record patching. The local target is the same number, reached via the operator's host loopback publish for that port (identity publish, or an offset publish with `local_port` set accordingly on manual registrations). Paired with `public_bind` (D-022), players type `<device IP>:<crafty port>` and Front Door forwards to `localhost:<same port>`.
+- **Reason:** Auto-enroll's allocated bind ports (D-018) silently diverged from Crafty records, breaking panel monitoring ("Unable To Connect" while the server was healthy) and surprising operators who chose the port in Crafty. When Crafty is the management plane (always, per user directive), its port should be authoritative; Front Door's added value is wake/hold/idle-stop, not renumbering.
+- **Tradeoffs:** Two enrolled backends in one Front Door cannot share the same public (bind-IP, port) pair — sequential servers that reuse a Crafty port must be enabled one at a time in Front Door. Host loopback publishes for record ports are the operator's compose responsibility (documented range/offset publishes).
+- **Revisit if:** Crafty gains dynamic published-port management from the API (then local targets could be allocated without compose ranges).
+
 ## D-011 — Version coverage: 26.2 first, then almost all multiplayer versions
 - **Date:** 2026-12-13 (user requirement)
 - **Selected:** Main version first (Minecraft **26.2 / protocol 776**, vanilla-compatible), proven end-to-end; then expand one version at a time toward almost all multiplayer-capable Minecraft versions (Java lineage first, Bedrock protocol as a later separate track).

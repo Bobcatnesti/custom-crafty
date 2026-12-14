@@ -755,11 +755,13 @@ impl Supervisor {
                 .await;
         }
         let mut used: std::collections::HashSet<u16> = std::collections::HashSet::new();
+        let mut used_locals: std::collections::HashSet<u16> = std::collections::HashSet::new();
         {
             let inner = self.lock_inner();
             for e in inner.registry.backends.values() {
                 used.insert(e.public_port);
                 used.insert(e.local_port);
+                used_locals.insert(e.local_port);
             }
         }
         let alloc = |used: &mut std::collections::HashSet<u16>,
@@ -782,7 +784,26 @@ impl Supervisor {
                 }
             }
         };
-        let (local, bind_field) = if self.enroll.loopback_bind {
+        let (local, bind_field) = if self.enroll.port_mode == "crafty" {
+            // Crafty owns the port: bind/public follow the Crafty record
+            // port; the journal writes back that same value (no rewrite
+            // of the server's port). Operator must publish the record
+            // port on host loopback (identity or offset publish).
+            let hint = hints.bind_port_hint;
+            if hint == 0 {
+                return Err(AdminError::Invalid(
+                    "bind_port_hint (Crafty server_port) is required in crafty port_mode".into(),
+                ));
+            }
+            if used_locals.contains(&hint) {
+                return Err(AdminError::Conflict(format!(
+                    "local port {hint} already used by another backend"
+                )));
+            }
+            used.insert(hint);
+            used_locals.insert(hint);
+            (hint, hint)
+        } else if self.enroll.loopback_bind {
             let hint = hints.bind_port_hint;
             if hint == 0 {
                 return Err(AdminError::Invalid(

@@ -210,6 +210,19 @@ pub struct EnrollConfig {
     /// loopback publishes). Unset = legacy disjoint public pool.
     #[serde(default)]
     pub public_bind: Option<String>,
+    /// Port strategy for auto-enrolled backends:
+    /// - `"allocate"` (default, legacy): Front Door allocates bind/public
+    ///   ports from the pools below and journals `server-port` to the
+    ///   allocated bind port.
+    /// - `"crafty"`: Crafty is the source of truth — bind and public
+    ///   ports follow the Crafty record port (`bind_port_hint`), the
+    ///   journal writes back that same value (no port change), and the
+    ///   local target is the same number (operator publishes it on host
+    ///   loopback, e.g. `127.0.0.1:25570:25565` for record port 25565,
+    ///   or an identity range). Front Door is then only wake-on-join +
+    ///   idle-stop around Crafty's own port assignment.
+    #[serde(default = "default_port_mode")]
+    pub port_mode: String,
     /// Optional protocol seed for auto-enrolled backends (normally unset:
     /// discovered by status ping after the backend first runs).
     #[serde(default)]
@@ -220,6 +233,10 @@ pub struct EnrollConfig {
 
 fn default_transfer_host() -> String {
     "127.0.0.1".into()
+}
+
+fn default_port_mode() -> String {
+    "allocate".to_string()
 }
 
 fn default_public_port_base() -> u16 {
@@ -242,6 +259,7 @@ impl Default for EnrollConfig {
             public_port_base: default_public_port_base(),
             bind_port_base: default_bind_port_base(),
             public_bind: None,
+            port_mode: default_port_mode(),
             protocol_version: None,
             version_name: None,
         }
@@ -646,6 +664,12 @@ impl FrontDoorConfig {
                     bail!("enroll.public_bind must be a valid IP address (or unset)");
                 }
             }
+            if self.enroll.port_mode != "allocate" && self.enroll.port_mode != "crafty" {
+                bail!(
+                    "enroll.port_mode {:?} must be \"allocate\" or \"crafty\"",
+                    self.enroll.port_mode
+                );
+            }
             if let Some(p) = self.enroll.protocol_version {
                 if p <= 0 {
                     bail!("enroll.protocol_version seed must be > 0 when set");
@@ -880,6 +904,13 @@ transfer_host = "127.0.0.1"
         let on = format!("{GOOD}\n[enroll]\nenabled = true\ntransfer_host = \"192.168.1.10\"\nloopback_bind = false\n");
         let cfg = FrontDoorConfig::from_toml_str(&on).unwrap();
         assert!(cfg.enroll.enabled && !cfg.enroll.loopback_bind);
+        assert_eq!(cfg.enroll.port_mode, "allocate");
+        let crafty_mode = format!("{GOOD}\n[enroll]\nenabled = true\ntransfer_host = \"192.168.1.10\"\nloopback_bind = false\nport_mode = \"crafty\"\npublic_bind = \"192.168.1.244\"\n");
+        let cfg2 = FrontDoorConfig::from_toml_str(&crafty_mode).unwrap();
+        assert_eq!(cfg2.enroll.port_mode, "crafty");
+        assert_eq!(cfg2.enroll.public_bind.as_deref(), Some("192.168.1.244"));
+        let bogus = format!("{GOOD}\n[enroll]\nenabled = true\nport_mode = \"bogus\"\n");
+        assert!(FrontDoorConfig::from_toml_str(&bogus).is_err());
     }
 
     #[test]

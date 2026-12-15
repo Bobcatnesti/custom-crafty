@@ -9,7 +9,7 @@ development instance. It adds:
   if that POST fails the config stays saved and an alert explains the Front Door state was not saved).
   The switch's JavaScript is **served by the handler** at
   `GET /api/v2/servers/{id}/front-door/script.js` — templates carry only the
-  switch HTML (~17 lines), a 3-line save hook, and a 1-line `<script src>`
+  switch HTML (~17 lines), a 4-line save hook, and a 1-line `<script src>`
   include, so a Crafty update is unlikely to conflict (minimized 2026-12-15;
   see "Re-applying after a Crafty update" below),
 - a dedicated API handler `front_door.py` at `POST/GET /api/v2/servers/{id}/front-door/`
@@ -49,9 +49,26 @@ Fast path: `git apply` when it applies cleanly. Fallback: anchor-based
 insertion — each snippet goes in at a unique anchor string, and
 `front_door.py` (a new file, immune to update conflicts) is extracted
 from the `.patch` itself, so it can never drift. Every anchor must match
-exactly once or the script aborts that file loudly. The script is
-idempotent (already-patched trees are left untouched) and verifies markers
-+ Python syntax afterwards. Use `--force-anchors` to exercise the fallback.
+exactly once or the script aborts loudly **having written nothing**
+(validate-then-write; a half-patched tree heals on re-run because each
+snippet is guarded by its own marker). The script is
+idempotent (already-patched trees are left untouched after full
+verification) and verifies markers + Python syntax afterwards.
+Safety gates (2026-12-16 audit hardening): refuses trees whose
+`app/config/version.json` is not the pinned Crafty 4.11.1 unless
+`--allow-untested`; refuses a `.patch` touching anything but the
+expected 4 files; probes for the Crafty symbols the handler couples to
+(`BaseApiHandler`, `authenticate_user`, the `RolesController` methods,
+`EnumPermissionsServer.CONFIG`) before writing. The credits card is
+cosmetic — a missing credits anchor warns and skips instead of failing.
+Use `--force-anchors` to exercise the fallback.
+
+**Regenerating the `.patch`:** only ever from a **clean clone of the old
+base** — never from your working dev clone, whose local modifications
+`git diff HEAD` would silently capture (that exact trap produced a
+polluted patch once). In the clean clone: `git add -N` the new handler
+file, then `git diff HEAD > …patch`; verify `--stat` shows exactly the
+4 expected files before committing it here. Full procedure: INSTALL.md §14.4.
 
 If an anchor stops matching after a Crafty update, the tree moved — do not
 guess. `docs/INSTALL.md` ("Repairing the Crafty patch after a Crafty

@@ -18,13 +18,13 @@ index 2af2508..025dad5 100644
              handler_args,
          ),
 +        (
-+            r"/api/v2/servers/([a-z0-9-]+)/front-door/?",
-+            ApiServersServerFrontDoorHandler,
++            r"/api/v2/servers/([a-z0-9-]+)/front-door/script\.js/?",
++            ApiServersServerFrontDoorScriptHandler,
 +            handler_args,
 +        ),
 +        (
-+            r"/api/v2/servers/([a-z0-9-]+)/front-door/script\.js/?",
-+            ApiServersServerFrontDoorScriptHandler,
++            r"/api/v2/servers/([a-z0-9-]+)/front-door/?",
++            ApiServersServerFrontDoorHandler,
 +            handler_args,
 +        ),
          (

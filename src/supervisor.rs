@@ -424,7 +424,12 @@ impl Supervisor {
         Ok(())
     }
 
-    async fn stop_runtime(self: &Arc<Self>, id: &str, restore_props: bool) -> AdminResult<()> {
+    async fn stop_runtime(
+        self: &Arc<Self>,
+        id: &str,
+        restore_props: bool,
+        tolerate_missing_props: bool,
+    ) -> AdminResult<()> {
         let cfg = {
             let inner = self.lock_inner();
             inner
@@ -464,8 +469,15 @@ impl Supervisor {
                 // Propagate: a failed restore leaves desired values installed
                 // and the journal in place (startup reconciliation retries);
                 // reporting success here would hide that divergence.
-                let restored =
-                    properties::restore(&self.state_dir, cfg).map_err(AdminError::from)?;
+                // Exception: unregister tolerates a missing properties
+                // file (server dir deleted externally) — see
+                // properties::restore_allowing_missing.
+                let restored = if tolerate_missing_props {
+                    properties::restore_allowing_missing(&self.state_dir, cfg)
+                } else {
+                    properties::restore(&self.state_dir, cfg)
+                }
+                .map_err(AdminError::from)?;
                 if restored {
                     tracing::info!(backend = %id, "server.properties restored from journal");
                 }
@@ -616,7 +628,7 @@ impl Supervisor {
             // Live auto/idle changes only take effect on a fresh handle:
             // restart this backend's listener so it picks up the new values.
             if was_listening && settings_changed {
-                self.stop_runtime(&id, false).await?;
+                self.stop_runtime(&id, false, false).await?;
             }
             if let Err(e) = self.start_one(&id).await {
                 // Roll back: restore properties first (best effort), then
@@ -651,7 +663,7 @@ impl Supervisor {
                 return Err(e);
             }
         } else {
-            self.stop_runtime(&id, true).await?;
+            self.stop_runtime(&id, true, false).await?;
         }
         self.status(&id).await
     }
@@ -975,7 +987,10 @@ impl Supervisor {
             }
         }
         let mut status_before = self.status(&id).await?;
-        self.stop_runtime(&id, true).await?;
+        // Tolerate a missing server.properties here: the entry is being
+        // removed for good, so a physically deleted server dir must not
+        // wedge unregister forever (the real-test cleanup defect).
+        self.stop_runtime(&id, true, true).await?;
         {
             let mut inner = self.lock_inner();
             let mut reg_clone = inner.registry.clone();
@@ -999,7 +1014,7 @@ impl Supervisor {
             inner.runtimes.keys().cloned().collect()
         };
         for id in &ids {
-            if let Err(e) = self.stop_runtime(id, false).await {
+            if let Err(e) = self.stop_runtime(id, false, false).await {
                 tracing::error!(backend = %id, error = %e, "error stopping runtime during shutdown");
             }
         }

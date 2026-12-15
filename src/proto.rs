@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -147,6 +147,22 @@ fn validate_profile(p: &ProtocolProfile) -> Result<()> {
             bail!("profile {}: {name} must be >= -1, got {id}", p.protocol);
         }
     }
+    // Cross-field consistency (audit L9): config-phase packet ids are
+    // only meaningful with a config phase, and Transfer needs both the
+    // phase and its id. (All shipped profiles.json rows satisfy this;
+    // it guards hand-edited/generated rows from framing packet id -1.)
+    if p.has_config_phase && (p.config_disconnect < 0 || p.config_keep_alive < 0) {
+        bail!(
+            "profile {}: has_config_phase requires config_disconnect and config_keep_alive >= 0",
+            p.protocol
+        );
+    }
+    if p.supports_transfer && (!p.has_config_phase || p.config_transfer < 0) {
+        bail!(
+            "profile {}: supports_transfer requires has_config_phase and config_transfer >= 0",
+            p.protocol
+        );
+    }
     if p.login_start_optional_fields < 0 {
         bail!(
             "profile {}: login_start_optional_fields must be >= 0",
@@ -238,11 +254,26 @@ impl ProfileTable {
         if !version_name.trim().is_empty() {
             row.version_name = version_name.to_string();
         }
+        // Bound ping-supplied names (audit L8): status JSON strings can
+        // be megabytes; validate_profile caps version_name at 64 chars.
+        row.version_name = row.version_name.chars().take(64).collect();
         row.auto_generated = true;
         row
     }
 
     fn insert_persisted(&self, row: ProtocolProfile) -> ProtocolProfile {
+        // Validate before persisting (audit L8/L9): an invalid derived
+        // row stays memory-only (discovery must not break), but must
+        // never reach the file — it would fail load validation at the
+        // next start.
+        let persistable = validate_profile(&row).is_ok();
+        if !persistable {
+            tracing::warn!(
+                protocol = row.protocol,
+                version = %row.version_name,
+                "auto-derived profile failed validation; keeping it in memory only (not persisted)"
+            );
+        }
         let snapshot = {
             let mut g = self.profiles.write().unwrap();
             if let Some(existing) = g.iter().find(|p| p.protocol == row.protocol) {
@@ -258,11 +289,18 @@ impl ProfileTable {
             "auto-created protocol profile from status-ping discovery; \
              correct it with tools/extract_profile.py if hold/transfer misbehaves on this version"
         );
-        self.persist(&snapshot);
+        if persistable {
+            self.persist(&snapshot);
+        }
         row
     }
 
     fn persist(&self, snapshot: &[ProtocolProfile]) {
+        // Serialize persists (audit L8): concurrent discoveries take
+        // consistent snapshots under the write lock, but interleaved
+        // write+rename from two persists could still lose a row.
+        static PERSIST_LOCK: Mutex<()> = Mutex::new(());
+        let _guard = PERSIST_LOCK.lock().unwrap();
         let Some(path) = &self.path else { return };
         let text = match serde_json::to_string_pretty(&ProfilesFile {
             profiles: snapshot.to_vec(),
@@ -273,7 +311,16 @@ impl ProfileTable {
                 return;
             }
         };
-        let tmp = PathBuf::from(format!("{}.tmp{}", path.display(), std::process::id()));
+        // Unique tmp name per persist (audit L8): a pid-only name let
+        // concurrent persists clobber each other's temp file.
+        static PERSIST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = PERSIST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = PathBuf::from(format!(
+            "{}.tmp{}-{}",
+            path.display(),
+            std::process::id(),
+            seq
+        ));
         let write = (|| -> Result<()> {
             if let Some(parent) = path.parent() {
                 if !parent.as_os_str().is_empty() {
@@ -564,6 +611,7 @@ pub fn profile_for(protocol: i32) -> Option<ProtocolProfile> {
     table().profile_for(protocol)
 }
 
+#[allow(dead_code)] // retained table accessor; probe_protocol now uses -1 (wiki convention)
 pub fn first_profile() -> Option<ProtocolProfile> {
     table().first()
 }

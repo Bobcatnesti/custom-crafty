@@ -69,6 +69,9 @@ pub async fn run_listener(
                         let b = backend.clone();
                         let lim = limits.clone();
                         let peer_ip = peer.ip();
+                        // Small packets dominate the preamble/login phase;
+                        // Nagle + delayed-ACK would add up to ~40ms stalls.
+                        let _ = stream.set_nodelay(true);
                         tokio::spawn(async move {
                             let _permit = permit;
                             if let Err(e) = handle_connection(stream, Some(peer_ip), b, lim).await {
@@ -113,6 +116,19 @@ async fn login_disconnect<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
+/// Configuration-state disconnect reason encoding by era: JSON string
+/// on 764 (1.20.2), NBT text component from 765 (1.20.3 — "chat
+/// components now serialize to NBT when sent over network", ZIM).
+/// Always-NBT garbled 764 disconnects (audit finding).
+fn config_disconnect_payload(profile: &crate::proto::ProtocolProfile, message: &str) -> Vec<u8> {
+    if profile.protocol >= 765 {
+        nbt_string_component(message)
+    } else {
+        let reason = serde_json::json!({ "text": message }).to_string();
+        mc_string(&reason)
+    }
+}
+
 struct Handshake {
     protocol: i32,
     _host: String,
@@ -154,7 +170,7 @@ fn parse_login_start(pkt: &Packet, profile: Option<&crate::proto::ProtocolProfil
 }
 
 pub async fn handle_connection<S>(
-    mut stream: S,
+    stream: S,
     peer_ip: Option<IpAddr>,
     backend: Arc<BackendHandle>,
     limits: LimitsConfig,
@@ -162,6 +178,11 @@ pub async fn handle_connection<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    // Buffered reads: packet-length VarInts are read byte-by-byte, so
+    // without buffering every preamble byte is its own poll/syscall.
+    // BufReader forwards writes straight to the inner stream, and any
+    // leftover buffered bytes flow into the relay untouched.
+    let mut stream = tokio::io::BufReader::with_capacity(8192, stream);
     // First byte: legacy 0xFE ping (pre-1.7) is dropped; otherwise it is the
     // first byte of the handshake length VarInt and kept for relay purposes.
     let mut first = [0u8; 1];
@@ -247,6 +268,7 @@ where
     )
     .await
     .context("backend connect timeout")??;
+    let _ = upstream.set_nodelay(true);
     upstream.write_all(&first_bytes).await?;
     let mut stream = stream;
     let (up, down) = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await?;
@@ -290,6 +312,20 @@ where
             let msg = backend.port_conflict_msg();
             tracing::error!(backend = %backend.cfg.id, "{msg}");
             let _ = login_disconnect(&mut stream, disc_id, &msg).await;
+            return Ok(());
+        }
+        // Backend asleep (crashed between our Transfer and this
+        // reconnect, or a crafted intent-3): wake it and reject with a
+        // clean Login Disconnect instead of dropping the connection
+        // in relay()'s connect (wiki Transfer semantics).
+        if backend.probe_once().await.is_none() {
+            let _w = backend.ensure_waking();
+            let _ = login_disconnect(
+                &mut stream,
+                disc_id,
+                "The server is starting. Please reconnect in a moment.",
+            )
+            .await;
             return Ok(());
         }
         return relay(stream, first_bytes, backend).await;
@@ -599,6 +635,12 @@ where
         tokio::time::Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
     );
+    // Vanilla keep-alive discipline in hold (audit): replies must echo
+    // the sent id, and a client silent for 20s is gone (vanilla kicks
+    // at 15s; we use 20s for slack). Previously replies were consumed
+    // but never validated, parking dead clients until the wake deadline.
+    let mut last_client_seen = Instant::now();
+    let mut expected_keepalive: Option<i64> = None;
     loop {
         // Terminal-state re-check at loop top (owned clone; the borrow guard
         // is dropped in this block, never held across an await). This also
@@ -618,7 +660,7 @@ where
                     writer
                         .write_all(&frame(
                             profile.config_disconnect,
-                            &nbt_string_component(&msg),
+                            &config_disconnect_payload(&profile, &msg),
                         ))
                         .await
                         .ok();
@@ -635,11 +677,14 @@ where
                         writer
                             .write_all(&frame(
                                 profile.config_disconnect,
-                                &nbt_string_component(&format!(
-                                    "This server runs {} (protocol {}); switch to that version and reconnect.",
-                                    backend.login_version_name(),
-                                    bp
-                                )),
+                                &config_disconnect_payload(
+                                    &profile,
+                                    &format!(
+                                        "This server runs {} (protocol {}); switch to that version and reconnect.",
+                                        backend.login_version_name(),
+                                        bp
+                                    ),
+                                ),
                             ))
                             .await
                             .ok();
@@ -664,7 +709,10 @@ where
                     writer
                         .write_all(&frame(
                             profile.config_disconnect,
-                            &nbt_string_component("The server is ready! Please reconnect."),
+                            &config_disconnect_payload(
+                                &profile,
+                                "The server is ready! Please reconnect.",
+                            ),
                         ))
                         .await
                         .ok();
@@ -676,7 +724,7 @@ where
                 writer
                     .write_all(&frame(
                         profile.config_disconnect,
-                        &nbt_string_component(&reason),
+                        &config_disconnect_payload(&profile, &reason),
                     ))
                     .await
                     .ok();
@@ -685,12 +733,25 @@ where
             }
             WakeState::Pending => {}
         }
+        if last_client_seen.elapsed() > Duration::from_secs(20) {
+            tracing::warn!(backend = %backend.cfg.id, player = %player_name, "held player silent >20s in configuration state; disconnecting");
+            writer
+                .write_all(&frame(
+                    profile.config_disconnect,
+                    &config_disconnect_payload(&profile, "Timed out. Please reconnect."),
+                ))
+                .await
+                .ok();
+            writer.flush().await.ok();
+            return Ok(());
+        }
         tokio::select! {
             _ = keepalive.tick() => {
                 let id_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0);
+                expected_keepalive = Some(id_ms);
                 writer
                     .write_all(&frame(profile.config_keep_alive, &id_ms.to_be_bytes()))
                     .await
@@ -701,7 +762,10 @@ where
                 writer
                     .write_all(&frame(
                         profile.config_disconnect,
-                        &nbt_string_component("Timed out waiting for the server to start. Please reconnect."),
+                        &config_disconnect_payload(
+                            &profile,
+                            "Timed out waiting for the server to start. Please reconnect.",
+                        ),
                     ))
                     .await
                     .ok();
@@ -716,8 +780,29 @@ where
             }
             maybe_pkt = pkt_rx.recv() => {
                 match maybe_pkt {
-                    Some(_pkt) => {
-                        // Keep-alive replies and other config packets: consumed/discarded in hold.
+                    Some(pkt) => {
+                        last_client_seen = Instant::now();
+                        // Keep-alive reply validation (audit): the reply
+                        // arrives under the SERVERBOUND keep-alive id,
+                        // a different namespace from the clientbound id
+                        // we send with (equal on some eras, not all), so
+                        // match on the echoed payload id: any packet
+                        // carrying the expected i64 counts as the reply.
+                        // A packet on our sent id with wrong payload is a
+                        // genuine mismatch -> disconnect.
+                        if pkt.data.len() >= 8 {
+                            if let Some(want) = expected_keepalive {
+                                let got = i64::from_be_bytes(pkt.data[..8].try_into().unwrap());
+                                if got == want {
+                                    expected_keepalive = None;
+                                } else if pkt.id == profile.config_keep_alive {
+                                    tracing::warn!(backend = %backend.cfg.id, player = %player_name, "config keep-alive id mismatch; disconnecting held player");
+                                    return Ok(());
+                                }
+                            }
+                        }
+                        // Other config packets (known packs, settings...):
+                        // consumed in hold; activity already recorded above.
                     }
                     None => {
                         tracing::debug!(backend = %backend.cfg.id, player = %player_name, "held player disconnected");
@@ -738,7 +823,12 @@ mod tests {
 
     fn test_backend(local_port: u16, dir: &Path) -> Arc<BackendHandle> {
         let token = dir.join("token");
-        std::fs::write(&token, "tok").unwrap();
+        std::fs::write(&token, "test-token-123456").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600));
+        }
         let crafty = Arc::new(
             CraftyClient::new(&crate::config::CraftyConfig {
                 base_url: "http://127.0.0.1:9".into(),

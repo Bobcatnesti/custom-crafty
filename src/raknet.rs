@@ -9,13 +9,19 @@
 //! datagrams and re-fragmentation at each side's MTU). Game payloads
 //! (Bedrock batches, first byte 0xFE) pass through untouched; RakNet
 //! system payloads (NewIncomingConnection 0x13, ConnectedPing/Pong
-//! 0x00/0x03, DisconnectionNotification 0x19) are handled locally per
-//! session.
+//! 0x00/0x03, DisconnectionNotification 0x15) are handled locally per
+//! session. (0x19 is IncompatibleProtocolVersion, a handshake-stage
+//! datagram in the BDS fork — see D-026.)
 //!
 //! Wire formats follow RakNet SL3 as used by BDS (protocol byte 11 in
 //! OpenConnectionRequest1): datagrams `[flags][seq u24 LE][encapsulated…]`,
 //! ACK `[0xC0][count u16 BE][record…]`, NACK `[0xA0]…`, record =
-//! `[0x00][seq u24 LE]` single or `[0x01][start u24 LE][end u24 LE]` range.
+//! `[0x01][seq u24 LE]` single or `[0x00][start u24 LE][end u24 LE]` range
+//! (ZIM RakNet ACK/NACK tables; D-026 fork note agrees). Split-chunk
+//! header: `[compound size u32 BE][compound id u16 BE][index u32 BE]`
+//! (ZIM RakNet Frame Set Packet; verified live by the Bedrock login
+//! bot's >MTU Login batch — the previous u24-index-first order was
+//! silently dropped by BDS).
 //! Encapsulated header: `[flags][bit-length u16 BE][indices…][payload]`
 //! with little-endian u24 indices.
 
@@ -34,7 +40,11 @@ use crate::bedrock::{now_millis, RAKNET_MAGIC};
 pub const ID_OPEN_CONNECTION_REPLY_1: u8 = 0x06;
 pub const ID_OPEN_CONNECTION_REQUEST_2: u8 = 0x07;
 pub const ID_OPEN_CONNECTION_REPLY_2: u8 = 0x08;
-pub const ID_DISCONNECTION_NOTIFICATION: u8 = 0x19;
+/// Session-level disconnect notification (ZIM RakNet 0x15; encapsulated).
+pub const ID_DISCONNECTION_NOTIFICATION: u8 = 0x15;
+/// Incompatible Protocol Version (handshake-stage datagram in the BDS
+/// fork, D-026; also accepted as a session-teardown signal).
+pub const ID_INCOMPATIBLE_PROTOCOL: u8 = 0x19;
 pub const ID_NEW_INCOMING_CONNECTION: u8 = 0x13;
 pub const ID_CONNECTED_PING: u8 = 0x00;
 pub const ID_CONNECTED_PONG: u8 = 0x03;
@@ -145,7 +155,12 @@ pub fn decode_address(b: &[u8]) -> Option<(SocketAddr, usize)> {
     }
 }
 
-/// OCR1 (0x05): `[id][magic][protocol u8][address][mtu u16 BE][guid i64 BE]`.
+/// OCR1 (0x05), STOCK SLNet layout:
+/// `[id][magic][protocol u8][address][mtu u16 BE][guid i64 BE]`.
+/// NOT used for the BDS fork: fork OCR1 carries no address/MTU/GUID
+/// fields (zero-padded instead — see D-026 and the demux handler in
+/// bedrock.rs). Kept as the documented stock reference.
+#[allow(dead_code)]
 pub fn parse_open_connection_request_1(b: &[u8]) -> Option<(SocketAddr, u16, i64)> {
     if b.len() < 1 + 16 + 1 || b[0] != crate::bedrock::ID_OPEN_CONNECTION_REQUEST_1 {
         return None;
@@ -451,12 +466,15 @@ fn parse_encapsulated(b: &[u8]) -> Option<(Encapsulated, Option<SplitHeader>, us
         pos += 1;
     }
     let split = if has_split {
+        // ZIM/SLNet order: compound size u32 BE, compound id u16 BE,
+        // index u32 BE (10 bytes total). The previous u24-index-first
+        // order was silently dropped by BDS on >MTU payloads.
         let count = u32::from_be_bytes(b.get(pos..pos + 4)?.try_into().ok()?);
         pos += 4;
-        let index = read_u24le(b.get(pos..pos + 3)?)?;
-        pos += 3;
         let id = u16::from_be_bytes(b.get(pos..pos + 2)?.try_into().ok()?);
         pos += 2;
+        let index = u32::from_be_bytes(b.get(pos..pos + 4)?.try_into().ok()?);
+        pos += 4;
         if count == 0 || count > 4096 {
             return None;
         }
@@ -548,8 +566,8 @@ fn encode_split_chunk(
         ordering_channel,
     );
     out.extend_from_slice(&split_count.to_be_bytes());
-    out.extend_from_slice(&u24le(split_index));
     out.extend_from_slice(&split_id.to_be_bytes());
+    out.extend_from_slice(&split_index.to_be_bytes());
     out.extend_from_slice(slice);
 }
 
@@ -644,6 +662,9 @@ type SplitReassembly = HashMap<(u16, u8), (u32, BTreeMap<u32, Vec<u8>>, Encapsul
 const MAX_SPLITS: usize = 64;
 const MAX_SPLIT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ORDERING_BUFFERED: usize = 1024;
+/// Global ordering-buffer byte budget across all channels (the
+/// per-channel count cap alone allowed 256 channels x 1024 packets).
+const MAX_ORDERING_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SEEN_RELIABLE: usize = 200_000;
 
 #[derive(Default)]
@@ -651,6 +672,8 @@ struct ReceiverState {
     /// Ordered delivery buffers per channel: next expected + buffered.
     ordering_next: HashMap<u8, Option<u32>>,
     ordering_buffer: HashMap<u8, BTreeMap<u32, Encapsulated>>,
+    /// Total payload bytes currently held in ordering_buffer (all channels).
+    ordering_bytes: usize,
     /// Last delivered sequenced index per channel.
     sequenced_last: HashMap<u8, u32>,
     seen_reliable: HashSet<u32>,
@@ -691,9 +714,10 @@ impl ReceiverState {
                 }
                 let key = (sh.id, pkt.ordering_channel);
                 let is_new = !self.splits.contains_key(&key);
-                if is_new
-                    && (self.splits.len() >= MAX_SPLITS
-                        || self.split_bytes + pkt.payload.len() > MAX_SPLIT_BYTES)
+                // Byte budget applies to EVERY chunk, not just new
+                // splits (audit H3: existing splits grew unbounded).
+                if self.split_bytes + pkt.payload.len() > MAX_SPLIT_BYTES
+                    || (is_new && self.splits.len() >= MAX_SPLITS)
                 {
                     return Vec::new(); // split budget exhausted
                 }
@@ -762,16 +786,27 @@ impl ReceiverState {
             if buf_len >= MAX_ORDERING_BUFFERED && ahead != 0 {
                 return Vec::new(); // buffer full; drop newest (sender retransmits)
             }
-            self.ordering_buffer
+            match self
+                .ordering_buffer
                 .entry(ch)
                 .or_default()
                 .entry(pkt.ordering_index)
-                .or_insert(pkt);
+            {
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    if self.ordering_bytes + pkt.payload.len() > MAX_ORDERING_BYTES {
+                        return Vec::new(); // global ordering budget exhausted
+                    }
+                    self.ordering_bytes += pkt.payload.len();
+                    e.insert(pkt);
+                }
+                std::collections::btree_map::Entry::Occupied(_) => {}
+            }
             let mut out = Vec::new();
             while let Some(expected) = self.ordering_next.get(&ch).copied().flatten() {
                 let buf = self.ordering_buffer.entry(ch).or_default();
                 match buf.remove(&expected) {
                     Some(p) => {
+                        self.ordering_bytes = self.ordering_bytes.saturating_sub(p.payload.len());
                         out.push(p);
                         let nxt = expected.wrapping_add(1) & 0xff_ffff;
                         self.ordering_next.insert(ch, Some(nxt));
@@ -957,6 +992,9 @@ pub async fn run_raknet_session(
                                         if delivered.payload.len() >= 9 {
                                             let mut pong = vec![ID_CONNECTED_PONG];
                                             pong.extend_from_slice(&delivered.payload[1..9]);
+                                            // Pong time (ZIM: pong is 17 bytes:
+                                            // [0x03][ping time][pong time]).
+                                            pong.extend_from_slice(&now_millis().to_be_bytes());
                                             let p = OutgoingPayload {
                                                 reliability: delivered.reliability,
                                                 ordering_channel: delivered.ordering_channel,
@@ -969,7 +1007,8 @@ pub async fn run_raknet_session(
                                         // Pong to a ping we did not send from
                                         // this session side: consume locally.
                                     }
-                                    Some(&ID_DISCONNECTION_NOTIFICATION) => {
+                                    Some(&ID_DISCONNECTION_NOTIFICATION)
+                                    | Some(&ID_INCOMPATIBLE_PROTOCOL) => {
                                         // Post-loop teardown sends the single
                                         // notification to the backend.
                                         break 'outer;
@@ -1115,6 +1154,9 @@ pub async fn run_raknet_session(
                                         if delivered.payload.len() >= 9 {
                                             let mut pong = vec![ID_CONNECTED_PONG];
                                             pong.extend_from_slice(&delivered.payload[1..9]);
+                                            // Pong time (ZIM: pong is 17 bytes:
+                                            // [0x03][ping time][pong time]).
+                                            pong.extend_from_slice(&now_millis().to_be_bytes());
                                             let p = OutgoingPayload {
                                                 reliability: delivered.reliability,
                                                 ordering_channel: delivered.ordering_channel,
@@ -1126,7 +1168,8 @@ pub async fn run_raknet_session(
                                     Some(&ID_CONNECTED_PONG) => {
                                         // Consume locally (see client loop).
                                     }
-                                    Some(&ID_DISCONNECTION_NOTIFICATION) => {
+                                    Some(&ID_DISCONNECTION_NOTIFICATION)
+                                    | Some(&ID_INCOMPATIBLE_PROTOCOL) => {
                                         break 'outer;
                                     }
                                     _ => to_client.push(OutgoingPayload {
@@ -1293,7 +1336,7 @@ async fn send_payloads(
             );
             builder.push(tx, &mut out, &enc, is_rel);
         } else {
-            const SPLIT_HDR: usize = 9; // count u32 + index u24 + id u16
+            const SPLIT_HDR: usize = 10; // count u32 + id u16 + index u32 (ZIM)
             let chunk_size = mtu.saturating_sub(4 + hdr + SPLIT_HDR).max(1);
             let chunks: Vec<&[u8]> = p.payload.chunks(chunk_size).collect();
             let count = chunks.len() as u32;

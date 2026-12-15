@@ -57,11 +57,40 @@ impl CraftyClient {
         if token.is_empty() {
             bail!("Crafty token file {} is empty", cfg.token_file);
         }
+        // Mirror the admin-token hardening (audit L1): minimum length
+        // and no group/world access on Unix. Scoped tokens guard
+        // start/stop for their servers; a world-readable file would
+        // hand that to any local user. (Provisioner writes 0600.)
+        if token.len() < 8 {
+            bail!(
+                "Crafty token file {} is too short (minimum 8 characters after trim)",
+                cfg.token_file
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let mode = std::fs::metadata(&cfg.token_file)
+                .with_context(|| format!("stating Crafty token file {}", cfg.token_file))?
+                .mode();
+            if mode & 0o077 != 0 {
+                bail!(
+                    "Crafty token file {} must not be group/world accessible (chmod 600)",
+                    cfg.token_file
+                );
+            }
+        }
         if token.bytes().any(|b| b <= b' ' || b >= 0x7f) {
             bail!("Crafty token contains whitespace, control, or non-ASCII characters");
         }
         let builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
+            // Fail fast on a dead/unreachable Crafty instead of sitting
+            // in the wake path for the full 30s request timeout.
+            .connect_timeout(Duration::from_secs(5))
+            // Defense in depth (audit L15): never follow redirects into
+            // unexpected endpoints with a bearer token attached.
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent("custom-crafty-frontdoor/0.1.0")
             .danger_accept_invalid_certs(cfg.allow_insecure_tls);
         if cfg.allow_insecure_tls {
@@ -107,8 +136,8 @@ impl CraftyClient {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let text = String::from_utf8_lossy(&bytes).to_string();
         if !status.is_success() {
+            let text = String::from_utf8_lossy(&bytes);
             return Err(CraftyApiError {
                 status: status.as_u16(),
                 path: path.to_string(),
@@ -116,9 +145,12 @@ impl CraftyClient {
             }
             .into());
         }
-        let v: Value = serde_json::from_str(&text)
+        // Parse straight from bytes: avoids a lossy String copy of every
+        // Crafty response on the wake/status hot paths.
+        let v: Value = serde_json::from_slice(&bytes)
             .with_context(|| format!("parsing Crafty response for {path}"))?;
         if v.get("status").and_then(|s| s.as_str()) != Some("ok") {
+            let text = String::from_utf8_lossy(&bytes);
             bail!(
                 "Crafty request {path} returned error: {}",
                 truncate(&text, 300)
@@ -130,6 +162,12 @@ impl CraftyClient {
     /// Queue a lifecycle action. NOTE: HTTP 200 only means Crafty queued the
     /// command (audited + enqueued) — readiness must be probed separately.
     pub async fn action(&self, server_id: &str, action: &str) -> Result<()> {
+        // Defense in depth (audit L15): refuse to interpolate anything
+        // that is not UUID-shaped into the request path. All current
+        // callers pass config-validated ids, so this never fires today.
+        if !crate::config::valid_uuid_like(server_id) {
+            bail!("invalid Crafty server id {server_id:?}");
+        }
         self.request_json(
             reqwest::Method::POST,
             &format!("/api/v2/servers/{server_id}/action/{action}"),
@@ -248,6 +286,17 @@ mod tests {
         (port, captured, handle)
     }
 
+    /// Write a token file the way production requires it: 0600 on Unix
+    /// (CraftyClient::new enforces mode + minimum length, audit L1).
+    fn write_token(path: &std::path::Path, contents: &str) {
+        std::fs::write(path, contents).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+
     fn test_client(port: u16, token_path: &std::path::Path) -> CraftyClient {
         let cfg = CraftyConfig {
             base_url: format!("http://127.0.0.1:{port}"),
@@ -262,7 +311,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fd-crafty-tok-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let token_path = dir.join("token");
-        std::fs::write(&token_path, "bad token with spaces").unwrap();
+        write_token(&token_path, "bad token with spaces");
         let cfg = CraftyConfig {
             base_url: "http://127.0.0.1:9".into(),
             token_file: token_path.display().to_string(),
@@ -285,15 +334,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fd-crafty-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let token_path = dir.join("token");
-        std::fs::write(&token_path, "test-token-123\n").unwrap();
+        write_token(&token_path, "test-token-123\n");
 
         let (port, captured, handle) = serve_once(r#"{"status":"ok"}"#).await;
         let client = test_client(port, &token_path);
-        client.start_server("srv-1").await.unwrap();
+        client
+            .start_server("00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap();
         handle.await.unwrap();
         let req = captured.lock().unwrap().clone();
         assert!(
-            req.starts_with("POST /api/v2/servers/srv-1/action/start_server"),
+            req.starts_with(
+                "POST /api/v2/servers/00000000-0000-4000-8000-000000000001/action/start_server"
+            ),
             "req: {req}"
         );
         assert!(
@@ -309,7 +363,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fd-crafty-test2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let token_path = dir.join("token");
-        std::fs::write(&token_path, "tok").unwrap();
+        write_token(&token_path, "test-token-123456");
         let body: &'static str = r#"{"status":"ok","data":[{"id":"srv-1","running":true,"version":"26.2","online":3,"max":20},{"id":"srv-2","running":false,"version":"False","online":0,"max":0}]}"#;
         let (port, _cap, handle) = serve_once(body).await;
         let client = test_client(port, &token_path);
@@ -326,10 +380,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fd-crafty-err-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let token_path = dir.join("token");
-        std::fs::write(&token_path, "tok").unwrap();
+        write_token(&token_path, "test-token-123456");
         let (port, _cap, handle) = serve_with_status(403, r#"{"status":"error"}"#).await;
         let client = test_client(port, &token_path);
-        let err = client.start_server("srv-1").await.unwrap_err();
+        let err = client
+            .start_server("00000000-0000-4000-8000-000000000001")
+            .await
+            .unwrap_err();
         assert_eq!(api_status(&err), Some(403));
         assert!(err.to_string().contains("403"), "{err}");
         handle.await.unwrap();

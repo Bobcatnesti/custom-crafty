@@ -38,6 +38,9 @@ pub struct BedrockStatus {
     pub gamemode: String,
     /// Backend's own server UID (MOTD field 6, opaque numeric string).
     pub server_uid: String,
+    /// Backend's world/level name (NetherNet JSON `level`; empty for
+    /// RakNet pongs, which carry no level field).
+    pub level: String,
 }
 
 pub(crate) fn now_millis() -> i64 {
@@ -93,6 +96,7 @@ pub fn parse_pong_motd(motd: &str) -> Option<BedrockStatus> {
             .filter(|s| !s.is_empty())
             .unwrap_or(&"Survival")
             .to_string(),
+        level: String::new(), // RakNet pong carries no level field
     })
 }
 
@@ -168,6 +172,7 @@ pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, Bedroc
         .await
         .ok()?
         .ok()?;
+    let _ = stream.set_nodelay(true);
     let req = format!(
         "GET /v1/join HTTP/1.1\r\nHost: {host}:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
     );
@@ -199,6 +204,7 @@ pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, Bedroc
         max: u32::try_from(get_num("maxPlayers")).unwrap_or(0),
         gamemode: gamemode.to_string(),
         server_uid: String::new(),
+        level: get_str("level"),
     };
     if st.protocol <= 0 && st.server_name.is_empty() {
         return None;
@@ -212,23 +218,35 @@ pub async fn ping_nethernet(host: &str, port: u16) -> Option<BedrockStatus> {
 }
 
 /// Build the sleeping `GET /v1/join` JSON (NetherNet status shape).
+/// Level falls back to "world" when the backend's level is unknown.
 pub fn sleeping_join_json(
     name: &str,
     protocol: i32,
     version: &str,
     max_players: u32,
     game_type: u64,
+    level: &str,
 ) -> String {
     serde_json::json!({
         "name": name,
         "protocol": protocol,
         "version": version,
-        "level": "world",
+        "level": if level.is_empty() { "world" } else { level },
         "players": 0,
         "maxPlayers": max_players,
         "gameType": game_type,
     })
     .to_string()
+}
+
+/// Map a gamemode name to the NetherNet JSON gameType number
+/// (0 Survival / 1 Creative / 2 Adventure; unknown = Survival).
+pub fn gamemode_to_game_type(gamemode: &str) -> u64 {
+    match gamemode {
+        "Creative" => 1,
+        "Adventure" => 2,
+        _ => 0,
+    }
 }
 
 async fn http_respond(stream: &mut TcpStream, code: u16, reason: &str, ctype: &str, body: &str) {
@@ -248,6 +266,7 @@ async fn http_exchange(host: &str, port: u16, request: &[u8]) -> Option<(u16, Ve
             .await
             .ok()?
             .ok()?;
+    let _ = stream.set_nodelay(true);
     stream.write_all(request).await.ok()?;
     let mut buf = Vec::new();
     let read = tokio::time::timeout(
@@ -470,8 +489,16 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                 }
                 // Asleep: wake in background + sleeping info (players 0).
                 let _wake = backend.ensure_waking();
-                let (name, protocol, version, max) = backend.bedrock_sleeping_identity().await;
-                let body = sleeping_join_json(&name, protocol, &version, max, 0);
+                let (name, protocol, version, max, level, gamemode, _uid) =
+                    backend.bedrock_sleeping_identity().await;
+                let body = sleeping_join_json(
+                    &name,
+                    protocol,
+                    &version,
+                    max,
+                    crate::bedrock::gamemode_to_game_type(&gamemode),
+                    &level,
+                );
                 http_respond(&mut stream, 200, "OK", "application/json", &body).await;
             }
         }
@@ -495,7 +522,8 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
             }
             body.truncate(clen);
             // Backend must be live; otherwise wake + 503 (client retries later).
-            if backend.probe_nethernet_raw().await.is_none() {
+            let probed = backend.probe_nethernet_raw().await;
+            if probed.is_none() {
                 let _wake = backend.ensure_waking();
                 http_respond(
                     &mut stream,
@@ -534,6 +562,12 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                     _ => break,
                 }
                 let _ = &mut guardrail_deadline;
+            }
+            // Guardrail passed (or Crafty unknown): commit discovery now
+            // (audit M2 — probe_nethernet_raw withholds the commit while
+            // Crafty reports stopped, e.g. during the start lag above).
+            if let Some((_, st)) = &probed {
+                backend.commit_bedrock_discovery(st);
             }
             // Forward the SDP offer to the backend signaling endpoint.
             let relay_ip = stream
@@ -641,7 +675,17 @@ pub async fn run_bedrock_udp(
                                             let bb = b.clone();
                                             tokio::spawn(async move {
                                                 let _permit = permit;
-                                                handle_nethernet_http(conn, bb).await;
+                                                // Total deadline (audit M1):
+                                                // per-read timeouts alone let
+                                                // slow-loris clients hold
+                                                // permits (and block every
+                                                // other signaling join) for
+                                                // hours.
+                                                let _ = tokio::time::timeout(
+                                                    Duration::from_secs(15),
+                                                    handle_nethernet_http(conn, bb),
+                                                )
+                                                .await;
                                             });
                                         }
                                         Err(_) => {
@@ -702,11 +746,19 @@ pub async fn run_bedrock_udp(
                 match data.first() {
                     Some(&ID_UNCONNECTED_PING) => {
                         if let Some(ts) = parse_unconnected_ping(data) {
-                            let motd = backend.bedrock_motd().await;
+                            // Cache-only answer (audit H2): this shared
+                            // demux loop must never await network I/O.
+                            // Refresh discovery in the background; the
+                            // probe's caches/stamp single-flight it.
+                            let motd = backend.bedrock_motd_cached().await;
                             let pong = build_unconnected_pong(ts, guid, &motd);
                             if let Err(e) = socket.send_to(&pong, src).await {
                                 tracing::debug!(backend = %backend.cfg.id, error = %e, "bedrock pong send failed");
                             }
+                            let b = backend.clone();
+                            tokio::spawn(async move {
+                                b.probe_bedrock().await;
+                            });
                         }
                     }
                     Some(&ID_OPEN_CONNECTION_REQUEST_1) => {
@@ -717,11 +769,25 @@ pub async fn run_bedrock_udp(
                         // magic+protocol validity is enough; negotiated
                         // MTU derives from packet size, as BDS does.
                         let magic_ok = data.len() >= 17 && data[1..17] == RAKNET_MAGIC;
+                        // Fork OCR1 protocol byte (offset 17): BDS replies
+                        // IncompatibleProtocol (0x19, expected 11) on
+                        // mismatch (D-026 capture-verified) — mirror it
+                        // instead of admitting the client to OCR2.
+                        if magic_ok && data.len() >= 18 && data[17] != crate::raknet::RAKNET_PROTOCOL_VERSION {
+                            let mut inc = vec![
+                                crate::raknet::ID_INCOMPATIBLE_PROTOCOL,
+                                crate::raknet::RAKNET_PROTOCOL_VERSION,
+                            ];
+                            inc.extend_from_slice(&RAKNET_MAGIC);
+                            inc.extend_from_slice(&(guid as i64).to_be_bytes());
+                            let _ = socket.send_to(&inc, src).await;
+                            continue;
+                        }
                         if magic_ok {
-                            let field_mtu = crate::raknet::parse_open_connection_request_1(data)
-                                .map(|(_, m, _)| m)
-                                .unwrap_or(0);
-                            let mtu = (data.len().max(field_mtu as usize)).clamp(576, 1400) as u16;
+                            // MTU inferred from datagram length incl.
+                            // IP/UDP overhead: Reply1 mtu = min(len+28, 1400)
+                            // (D-026 capture-verified).
+                            let mtu = (data.len() + 28).clamp(576, 1400) as u16;
                             // Wrong-server guardrail: something answers
                             // on the local port but Crafty says THIS
                             // backend is stopped -> foreign squatter.
@@ -907,7 +973,7 @@ mod tests {
         server.await.unwrap();
         // Sleeping JSON shape (players forced 0 by caller values).
         let sj: serde_json::Value =
-            serde_json::from_str(&sleeping_join_json("BDS-Minimal", 786, "1.26.66.1", 5, 0)).unwrap();
+            serde_json::from_str(&sleeping_join_json("BDS-Minimal", 786, "1.26.66.1", 5, 0, "")).unwrap();
         assert_eq!(sj["players"], 0);
         assert_eq!(sj["maxPlayers"], 5);
         assert_eq!(sj["name"], "BDS-Minimal");

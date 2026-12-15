@@ -68,6 +68,11 @@ struct Inner {
     bedrock_version: Option<String>,
     bedrock_name: Option<String>,
     bedrock_max: Option<u32>,
+    /// Last-known gamemode/level/UID for sleeping synthesis fidelity
+    /// (audit: sleeping entries previously hardcoded Survival/world).
+    bedrock_gamemode: Option<String>,
+    bedrock_level: Option<String>,
+    bedrock_uid: Option<String>,
     bedrock_cache: Option<(Instant, crate::bedrock::BedrockStatus)>,
     bedrock_last_failure: Option<Instant>,
     /// Last Crafty-reported running flag for this backend (wrong-server
@@ -83,6 +88,10 @@ pub struct BackendHandle {
     pub cfg: BackendConfig,
     crafty: Arc<CraftyClient>,
     inner: Mutex<Inner>,
+    /// Single-flight gate for crafty_running_fresh (audit M3): timestamp
+    /// of the last completed fresh fetch; held across the fetch so
+    /// concurrent callers coalesce instead of stampeding Crafty.
+    crafty_fresh_at: tokio::sync::Mutex<Option<Instant>>,
     probe_lock: tokio::sync::Mutex<()>,
     wake_slot: Mutex<Option<Arc<Wake>>>,
     /// Runtime epoch: bumped when this handle's listener is torn down
@@ -187,6 +196,9 @@ impl BackendHandle {
                 bedrock_version: None,
                 bedrock_name: None,
                 bedrock_max: None,
+                bedrock_gamemode: None,
+                bedrock_level: None,
+                bedrock_uid: None,
                 bedrock_cache: None,
                 bedrock_last_failure: None,
                 crafty_running_cache: None,
@@ -195,6 +207,7 @@ impl BackendHandle {
                 last_activity: Instant::now(),
                 generation: 0,
             }),
+            crafty_fresh_at: tokio::sync::Mutex::new(None),
             probe_lock: tokio::sync::Mutex::new(()),
             wake_slot: Mutex::new(None),
             epoch: AtomicU64::new(0),
@@ -411,11 +424,23 @@ impl BackendHandle {
         self.fetch_crafty_running().await
     }
 
-    /// Like `crafty_running` but always re-fetches (still updates the
-    /// cache). Refusal paths use this so a just-started backend is not
-    /// refused on a stale cached `Some(false)` (and vice versa).
+    /// Like `crafty_running` but re-fetches (still updates the cache).
+    /// Refusal paths use this so a just-started backend is not refused
+    /// on a stale cached `Some(false)` (and vice versa). Concurrent
+    /// callers within 400ms of a completed fetch coalesce onto that
+    /// result instead of stampeding the Crafty status endpoint per
+    /// login attempt (audit M3); the mutex is held across the fetch
+    /// on purpose (single-flight) and waiters re-check the timestamp.
     pub async fn crafty_running_fresh(&self) -> Option<bool> {
-        self.fetch_crafty_running().await
+        let mut slot = self.crafty_fresh_at.lock().await;
+        if let Some(at) = *slot {
+            if at.elapsed() < Duration::from_millis(400) {
+                return self.crafty_running().await;
+            }
+        }
+        let v = self.fetch_crafty_running().await;
+        *slot = Some(Instant::now());
+        v
     }
 
     async fn fetch_crafty_running(&self) -> Option<bool> {
@@ -453,12 +478,12 @@ impl BackendHandle {
     }
 
     /// Protocol number to claim in our status-probe handshake: the
-    /// backend's known protocol, else any profile's, else 0 (vanilla
-    /// status answers with its own version regardless).
+    /// backend's known protocol, else -1 (the wiki Server List Ping
+    /// convention for "ping to learn the version"; strict/modded
+    /// servers may close on bogus claims like 0 or an arbitrary
+    /// profile's protocol — audit finding).
     fn probe_protocol(&self) -> i32 {
-        self.known_backend_protocol()
-            .or_else(|| crate::proto::first_profile().map(|p| p.protocol))
-            .unwrap_or(0)
+        self.known_backend_protocol().unwrap_or(-1)
     }
 
     /// Probe the Bedrock backend's status endpoint (never wakes).
@@ -472,7 +497,7 @@ impl BackendHandle {
             return None;
         }
         {
-            let g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock().unwrap();
             if let Some((at, st)) = &g.bedrock_cache {
                 if at.elapsed() < Duration::from_secs(2) {
                     return Some(st.clone());
@@ -483,6 +508,12 @@ impl BackendHandle {
                     return None;
                 }
             }
+            // Stamp the attempt NOW (audit H2): if this probe is
+            // cancelled by a caller's timeout (demux 500ms wraps), the
+            // negative cache still throttles the next attempt instead
+            // of re-probing (and stalling the demux loop) per packet.
+            // Success clears the stamp in update_bedrock_discovery.
+            g.bedrock_last_failure = Some(Instant::now());
         }
         // Transport auto-detection per backend: NetherNet HTTP first
         // (26.50+ BDS binds TCP signaling), RakNet UDP fallback (older BDS).
@@ -498,8 +529,16 @@ impl BackendHandle {
                 "bedrock probe answered but Crafty reports backend stopped; not committing discovery (possible foreign squatter)"
             );
             // Throttle re-probes (2s negative cache) without touching
-            // previously committed discovery state.
-            self.inner.lock().unwrap().bedrock_last_failure = Some(Instant::now());
+            // previously committed discovery state. Crafty says our
+            // backend is stopped, so lifecycle Running is stale: flip
+            // to Stopped so a Ready wake is not reused (audit H1).
+            {
+                let mut g = self.inner.lock().unwrap();
+                g.bedrock_last_failure = Some(Instant::now());
+                if matches!(g.lifecycle, LifecycleState::Running) {
+                    g.lifecycle = LifecycleState::Stopped;
+                }
+            }
             return st;
         }
         self.update_bedrock_discovery(st.as_ref());
@@ -524,33 +563,71 @@ impl BackendHandle {
                 if s.max > 0 {
                     g.bedrock_max = Some(s.max);
                 }
+                if !s.gamemode.is_empty() {
+                    g.bedrock_gamemode = Some(s.gamemode.clone());
+                }
+                if !s.level.is_empty() {
+                    g.bedrock_level = Some(s.level.clone());
+                }
+                if !s.server_uid.is_empty() {
+                    g.bedrock_uid = Some(s.server_uid.clone());
+                }
             }
             None => {
                 g.bedrock_last_failure = Some(Instant::now());
+                // Mirror the Java probe (probe_once Err path): a
+                // backend that stops answering is no longer Running,
+                // so a stale Ready wake must not be reused — Bedrock
+                // wake sites call ensure_waking() right after probes
+                // like this, and previously deadlocked forever after
+                // an external stop/crash (audit H1).
+                if matches!(g.lifecycle, LifecycleState::Running) {
+                    g.lifecycle = LifecycleState::Stopped;
+                }
             }
         }
     }
 
     /// Fetch the backend's raw NetherNet `/v1/join` JSON (live proxying).
+    /// Discovery is committed only when Crafty does not positively
+    /// report the backend stopped (audit M2: a foreign squatter's
+    /// identity must not overwrite trusted discovery before callers
+    /// run their own guardrail; the POST path commits explicitly via
+    /// [`Self::commit_bedrock_discovery`] after its grace loop).
     pub async fn probe_nethernet_raw(&self) -> Option<(String, crate::bedrock::BedrockStatus)> {
         let r = crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.local_port).await;
         if let Some((_, st)) = &r {
-            self.update_bedrock_discovery(Some(st));
+            if self.crafty_running().await != Some(false) {
+                self.update_bedrock_discovery(Some(st));
+            }
         }
         r
     }
 
+    /// Commit a previously probed Bedrock status as trusted discovery
+    /// (callers that re-checked the wrong-server guardrail themselves).
+    pub fn commit_bedrock_discovery(&self, st: &crate::bedrock::BedrockStatus) {
+        self.update_bedrock_discovery(Some(st));
+    }
+
     /// Sleeping identity for Bedrock status synthesis: last-known backend
-    /// name/protocol/version/max, else its server.properties
-    /// (server-name / max-players), else config seeds.
-    pub async fn bedrock_sleeping_identity(&self) -> (String, i32, String, u32) {
-        let (proto, ver, bname, bmax) = {
+    /// name/protocol/version/max/level/gamemode/UID (backend-faithful —
+    /// audit: these were previously hardcoded), else its
+    /// server.properties (server-name / max-players), else config seeds.
+    /// Returns (name, protocol, version, max, level, gamemode, uid).
+    pub async fn bedrock_sleeping_identity(
+        &self,
+    ) -> (String, i32, String, u32, String, String, String) {
+        let (proto, ver, bname, bmax, bgamemode, blevel, buid) = {
             let g = self.inner.lock().unwrap();
             (
                 g.bedrock_protocol,
                 g.bedrock_version.clone(),
                 g.bedrock_name.clone(),
                 g.bedrock_max,
+                g.bedrock_gamemode.clone(),
+                g.bedrock_level.clone(),
+                g.bedrock_uid.clone(),
             )
         };
         let name = match bname {
@@ -564,38 +641,63 @@ impl BackendHandle {
             Some(m) => m,
             None => self.backend_max_players_fallback().await,
         };
-        (name, proto.unwrap_or(0), ver.unwrap_or_default(), max)
+        let uid = buid.unwrap_or_else(|| {
+            crate::bedrock::server_guid_for(&self.cfg.id, &self.cfg.crafty_server_id).to_string()
+        });
+        (
+            name,
+            proto.unwrap_or(0),
+            ver.unwrap_or_default(),
+            max,
+            blevel.unwrap_or_else(|| "world".to_string()),
+            bgamemode.unwrap_or_else(|| "Survival".to_string()),
+            uid,
+        )
     }
 
-    /// MOTD string for Bedrock server-list pings: live backend values when
-    /// reachable, otherwise sleeping synthesis (online hardcoded 0, max =
-    /// backend limit via last pong → server.properties → config seed).
-    pub async fn bedrock_motd(&self) -> String {
-        let guid = crate::bedrock::server_guid_for(&self.cfg.id, &self.cfg.crafty_server_id);
-        if let Some(st) = self.probe_bedrock().await {
-            // Live: the backend's own name/version/players/gamemode/uid,
-            // only the port fields point at Front Door's public UDP port.
-            return crate::bedrock::build_motd(
-                &st.server_name,
-                st.protocol,
-                &st.version,
-                st.online,
-                st.max,
-                &st.server_uid,
-                &st.gamemode,
-                self.cfg.public_udp_port,
+    /// Cache-only MOTD for the shared Bedrock demux loop (audit H2):
+    /// never probes the network and never fetches Crafty status — the
+    /// demux loop must not stall on I/O. Live values only from a fresh
+    /// (<2s) positive cache whose Crafty verdict is not a fresh
+    /// `Some(false)`; otherwise sleeping synthesis. Callers refresh
+    /// discovery in a spawned single-flight task.
+    pub async fn bedrock_motd_cached(&self) -> String {
+        let (cached, foreign) = {
+            let g = self.inner.lock().unwrap();
+            let cached = match &g.bedrock_cache {
+                Some((at, st)) if at.elapsed() < Duration::from_secs(2) => Some(st.clone()),
+                _ => None,
+            };
+            let foreign = matches!(
+                &g.crafty_running_cache,
+                Some((at, Some(false))) if at.elapsed() < Duration::from_secs(1)
             );
+            (cached, foreign)
+        };
+        if let Some(st) = cached {
+            if !foreign {
+                return crate::bedrock::build_motd(
+                    &st.server_name,
+                    st.protocol,
+                    &st.version,
+                    st.online,
+                    st.max,
+                    &st.server_uid,
+                    &st.gamemode,
+                    self.cfg.public_udp_port,
+                );
+            }
         }
-        // Sleeping: backend-derived identity (see bedrock_sleeping_identity).
-        let (name, proto, ver, max) = self.bedrock_sleeping_identity().await;
+        let (name, proto, ver, max, _level, gamemode, uid) =
+            self.bedrock_sleeping_identity().await;
         crate::bedrock::build_motd(
             &name,
             proto,
             &ver,
             0,
             max,
-            &guid.to_string(),
-            "Survival",
+            &uid,
+            &gamemode,
             self.cfg.public_udp_port,
         )
     }
@@ -715,7 +817,11 @@ impl BackendHandle {
             }
         }
         if let Some(info) = self.probe_once().await {
-            return (info.raw, true);
+            // Foreign squatter answered while Crafty says stopped:
+            // never serve its status as ours (audit M2).
+            if self.crafty_running().await != Some(false) {
+                return (info.raw, true);
+            }
         }
         let (last_seen, starting) = {
             let g = self.inner.lock().unwrap();
@@ -982,6 +1088,9 @@ impl BackendHandle {
                 }
             } else {
                 conflict_since = None;
+                // Polls separated by a non-answering gap must not
+                // combine into the two-poll Ready streak (audit L14).
+                ready_streak = 0;
             }
             if Instant::now() >= deadline {
                 let msg = format!(
@@ -1167,7 +1276,12 @@ mod tests {
             std::env::temp_dir().join(format!("fd-backend-test-{}-{}", std::process::id(), n));
         std::fs::create_dir_all(&dir).unwrap();
         let token = dir.join("token");
-        std::fs::write(&token, "tok").unwrap();
+        std::fs::write(&token, "test-token-123456").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600));
+        }
         let crafty = Arc::new(
             CraftyClient::new(&CraftyConfig {
                 base_url: base_url.into(),

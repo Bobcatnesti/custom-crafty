@@ -288,7 +288,13 @@ fn load_journal(jpath: &Path) -> Result<Journal> {
 
 /// Apply one loaded journal's originals to its properties file (only the
 /// managed keys are ever restored), then delete the journal.
-fn restore_journal(jpath: &Path, journal: &Journal) -> Result<()> {
+/// `allow_missing`: when the properties file itself is gone (server dir
+/// deleted out from under Front Door), there is nothing to restore —
+/// drop the journal loudly instead of failing forever. Only used on
+/// unregister/orphan paths where the backend is going away for good;
+/// disable/enable flows stay strict so a temporarily missing file
+/// cannot silently strand desired values as future "originals".
+fn restore_journal(jpath: &Path, journal: &Journal, allow_missing: bool) -> Result<()> {
     if journal.server_dir.trim().is_empty() {
         // Properties were never ours to edit (or a pre-identity journal with
         // no recoverable target): just drop the journal, loudly.
@@ -302,6 +308,16 @@ fn restore_journal(jpath: &Path, journal: &Journal) -> Result<()> {
     }
     let props = properties_path(&journal.server_dir);
     if !props.is_file() {
+        if allow_missing {
+            tracing::warn!(
+                props = %props.display(),
+                journal = %jpath.display(),
+                "server.properties missing; dropping journal without restoring (target gone)"
+            );
+            std::fs::remove_file(jpath)
+                .with_context(|| format!("deleting journal {}", jpath.display()))?;
+            return Ok(());
+        }
         bail!("cannot restore {}: file missing", props.display());
     }
     let mut lines = read_lines(&props)?;
@@ -320,12 +336,39 @@ fn restore_journal(jpath: &Path, journal: &Journal) -> Result<()> {
 /// Restore journaled originals for `cfg` and delete the journal. Returns
 /// false when there was no journal (nothing to restore). The journal's
 /// recorded identity must match `cfg` (id, server_dir, Crafty UUID).
+/// Strict: a missing properties file is an error.
 pub fn restore(state_dir: &Path, cfg: &BackendConfig) -> Result<bool> {
+    restore_inner(state_dir, cfg, false)
+}
+
+/// Like [`restore`], but tolerates a missing server.properties (drops
+/// the journal with a warning). For unregister: the backend entry must
+/// be removable even when its server dir was deleted externally.
+pub fn restore_allowing_missing(state_dir: &Path, cfg: &BackendConfig) -> Result<bool> {
+    restore_inner(state_dir, cfg, true)
+}
+
+fn restore_inner(state_dir: &Path, cfg: &BackendConfig, allow_missing: bool) -> Result<bool> {
     let jpath = journal_path(state_dir, &cfg.id);
     if !jpath.is_file() {
         return Ok(false);
     }
     let journal = load_journal(&jpath)?;
+    if allow_missing && !properties_path(&journal.server_dir).is_file() {
+        // Unregister path (audit L6): the recorded server.properties
+        // is gone (dir deleted/moved), so identity validation has
+        // nothing left to protect — drop the journal loudly instead
+        // of wedging unregister forever. Strict restore (disable)
+        // never takes this branch.
+        tracing::warn!(
+            journal = %jpath.display(),
+            backend = %cfg.id,
+            "server.properties missing for journal; dropping journal without restoring (unregister path)"
+        );
+        std::fs::remove_file(&jpath)
+            .with_context(|| format!("deleting journal {}", jpath.display()))?;
+        return Ok(true);
+    }
     journal.validate_for(cfg).with_context(|| {
         format!(
             "journal {} does not belong to backend {}",
@@ -333,7 +376,7 @@ pub fn restore(state_dir: &Path, cfg: &BackendConfig) -> Result<bool> {
             cfg.id
         )
     })?;
-    restore_journal(&jpath, &journal)?;
+    restore_journal(&jpath, &journal, allow_missing)?;
     Ok(true)
 }
 
@@ -370,7 +413,7 @@ pub fn restore_orphans(state_dir: &Path, known_ids: &HashSet<String>) -> Vec<Str
                     );
                     continue;
                 }
-                match restore_journal(&jpath, &journal) {
+                match restore_journal(&jpath, &journal, true) {
                     Ok(()) => {
                         tracing::info!(backend = %id, "restored orphaned properties journal (backend no longer registered)");
                         restored.push(id.to_string());
@@ -498,6 +541,22 @@ mod tests {
         let lines = read_props(Path::new(&cfg.server_dir));
         assert_eq!(get_value(&lines, "server-ip").as_deref(), Some("0.0.0.0"));
         assert_eq!(get_value(&lines, "server-port").as_deref(), Some("1"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn restore_allowing_missing_drops_journal_when_props_deleted() {
+        // Regression (real-test cleanup): server dir deleted externally
+        // after a journal was written. Strict restore must fail (and
+        // keep the journal); the unregister-tolerant restore must
+        // succeed and drop the journal so the entry can be removed.
+        let (base, state_dir, cfg) = setup("server-ip=0.0.0.0\nserver-port=25599\n");
+        assert!(apply(&state_dir, &cfg, &desired_values(&cfg)).unwrap());
+        std::fs::remove_file(Path::new(&cfg.server_dir).join("server.properties")).unwrap();
+        assert!(restore(&state_dir, &cfg).is_err());
+        assert!(journal_exists(&state_dir, &cfg.id));
+        assert!(restore_allowing_missing(&state_dir, &cfg).unwrap());
+        assert!(!journal_exists(&state_dir, &cfg.id));
         let _ = std::fs::remove_dir_all(&base);
     }
 

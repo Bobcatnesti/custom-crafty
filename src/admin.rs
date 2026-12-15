@@ -512,7 +512,13 @@ mod tests {
         )
         .unwrap();
         let token_file = base.join("token");
-        std::fs::write(&token_file, "tok").unwrap();
+        std::fs::write(&token_file, "test-token-123456").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ =
+                std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
+        }
         let crafty = Arc::new(
             CraftyClient::new(&CraftyConfig {
                 base_url: "http://127.0.0.1:9".into(),
@@ -726,7 +732,13 @@ mod tests {
             )
             .unwrap();
             let token_file = base.join("token");
-            std::fs::write(&token_file, "tok").unwrap();
+            std::fs::write(&token_file, "test-token-123456").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ =
+                std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
+        }
             let crafty = Arc::new(
                 CraftyClient::new(&CraftyConfig {
                     base_url: "http://127.0.0.1:9".into(),

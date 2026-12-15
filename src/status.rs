@@ -33,6 +33,7 @@ pub async fn ping_status(host: &str, port: u16, probe_protocol: i32) -> Result<S
         tokio::net::TcpStream::connect((host, port)),
     );
     let mut stream = connect.await.context("status connect timeout")??;
+    let _ = stream.set_nodelay(true);
 
     let mut hs = crate::proto::varint_bytes(probe_protocol);
     hs.extend(mc_string(host));
@@ -41,9 +42,11 @@ pub async fn ping_status(host: &str, port: u16, probe_protocol: i32) -> Result<S
     stream.write_all(&frame(0, &hs)).await?;
     stream.write_all(&frame(0, &[])).await?;
 
+    // Buffered: the length-prefix VarInt is read byte-by-byte.
+    let mut buffered = tokio::io::BufReader::with_capacity(8192, stream);
     let pkt = tokio::time::timeout(
         Duration::from_secs(5),
-        crate::proto::read_packet(&mut stream, 4_000_000),
+        crate::proto::read_packet(&mut buffered, 4_000_000),
     )
     .await
     .context("status read timeout")??;

@@ -231,7 +231,36 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    timeouts, split/ordering caps, unacked cap, chunked-overflow guard,
    probe identity gating, ready-streak, SDP grace window — the last
    from a slice-1 false-refusal on Crafty status lag seen live).
-6. **Optional:** live-run the 27 non-representative candidate protocols.
+6. **Bot-player sweep — IN FLIGHT 2026-12-15 (checkpoint before compaction):**
+   Full in-world bot (`tests/e2e_bot_client.py` + `tools/bot_profiles.json`
+   from `tools/gen_bot_profiles.py`; `tools/crafty_bot_run.py` = per-version
+   Crafty create/import → java_selection patch → provision → FD+bot →
+   idle-stop assert → DELETE server+dir; restart-retry on Crafty wedge).
+   User directive: sweep through REAL Crafty (no stub). Era fixes applied
+   + smoke-verified via Crafty: settings-after-join (LOGIN-state race),
+   signed chat 759–765 (generic md-layout encoder; chat_command ≥766),
+   particleStatus field ≥768, teleport accept position echo ≥777 +
+   id-first teleport parse ≥777 + movement gated on confirm, status-only
+   (fly) movement default ≥777, keepalive echo with SERVERBOUND id
+   (config+play — was the 755/756 "packet 33" killer), generator
+   borrowing bug fixed (`max(lower)`; appends unsorted), jar reports for
+   ≥1.20.5 (packets.json provider absent pre-1.20; md exact/sibling for
+   older; 753/754 borrow 751). Smoke PASS via Crafty: 753, 754, 755, 756,
+   757, 758, 759, 761, 764, 766, 767, 768, 774, 775, 776, 777 (fly), 47.
+   **Full 51-version Crafty batch RUNNING** (`crafty_bot_run.py --all`,
+   log `/tmp/crafty-batch-all.out` + heartbeat `/tmp/crafty-batch-heartbeat.log`
+   on Wyse; results `~/dev/mc-matrix/bot-crafty-results.jsonl`). On
+   completion: fix any failures (jar-exact profiles for FD ids where bot
+   proves them wrong), flip candidate profiles `auto_generated:false`
+   only on bot PASS, then: patch minimization/survival (move switch JS
+   into handler-served file, compact credits, anchor-based reapply
+   script) → optimization pass (TCP_NODELAY, buffered preamble/probe
+   reads, Crafty client timeouts; measure before/after) → audit sequence
+   → detailed INSTALL guide → Crafty backport attempt. Bedrock RakNet
+   full-login bot (offline JWT → StartGame) still TODO after Java sweep;
+   NetherNet bot blocked (37 gate). Waker rule: every long task gets
+   hard timeouts + line-buffered progress/heartbeat logs (user directive
+   after a silent 3h44m hang).
 7. **Then:** Crafty patch backport to older 4.x (per-version live-tested),
    M9 hardening/load, M10 packaging/release.
 

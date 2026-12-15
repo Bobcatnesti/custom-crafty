@@ -132,6 +132,7 @@ Nothing here is deployed to production.
 
 Dig deeper:
 
+- [docs/INSTALL.md](docs/INSTALL.md) — install & operations guide: build, both deployment shapes, ports, enrollment, troubleshooting, and the full Crafty-patch repair/port manual
 - [docs/CRAFTY-API.md](docs/CRAFTY-API.md) — complete verified Crafty API reference (required endpoints, auth model, spec discrepancies)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — design, verified Crafty API facts, risks
 - [docs/DECISIONS.md](docs/DECISIONS.md) — decision log (D-001 real Crafty first, D-008 clean rewrite, D-009 UI route)

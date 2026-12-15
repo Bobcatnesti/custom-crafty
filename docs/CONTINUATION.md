@@ -247,22 +247,101 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    ≥1.20.5 (packets.json provider absent pre-1.20; md exact/sibling for
    older; 753/754 borrow 751). Smoke PASS via Crafty: 753, 754, 755, 756,
    757, 758, 759, 761, 764, 766, 767, 768, 774, 775, 776, 777 (fly), 47.
-   **Full 51-version Crafty batch RUNNING** (`crafty_bot_run.py --all`,
-   log `/tmp/crafty-batch-all.out` + heartbeat `/tmp/crafty-batch-heartbeat.log`
-   on Wyse; results `~/dev/mc-matrix/bot-crafty-results.jsonl`). On
-   completion: fix any failures (jar-exact profiles for FD ids where bot
-   proves them wrong), flip candidate profiles `auto_generated:false`
-   only on bot PASS, then: patch minimization/survival (move switch JS
-   into handler-served file, compact credits, anchor-based reapply
-   script) → optimization pass (TCP_NODELAY, buffered preamble/probe
-   reads, Crafty client timeouts; measure before/after) → audit sequence
-   → detailed INSTALL guide → Crafty backport attempt. Bedrock RakNet
-   full-login bot (offline JWT → StartGame) still TODO after Java sweep;
-   NetherNet bot blocked (37 gate). Waker rule: every long task gets
+   **Full 51-version Crafty batch COMPLETE 2026-12-15: 51/51 PASS**
+   (only initial failure 760, bot-side; fixed + live-rerun PASS).
+   All 51 `profiles.json` rows now `auto_generated:false` (26 flipped
+   on bot PASS). Runner reworked per directives below: stop-and-reuse
+   SAME world + parallel slots (heap-budget gated, per-slot ports,
+   20s start stagger — Crafty consumer wedges on simultaneous starts;
+   parallel workers never restart the container). Parallel proof:
+   760+47 concurrently PASS in 86s wall (vs 697s sequential), RAM flat.
+   Optimization pass DONE + built/tested (70 unit tests pass, clippy
+   clean after mut fix): TCP_NODELAY (accept/relay/probe/Bedrock TCP),
+   BufReader preamble+probe reads, Crafty connect_timeout 5s +
+   zero-copy JSON parse; 776 live smoke PASS (wall delta noise-level —
+   wins are structural). Patch minimization DONE + live-deployed:
+   templates 105→22 added lines (JS served at
+   `GET .../front-door/script.js` from new-file handler), credits
+   57→29, pristine apply+compile OK, panel/enroll-path verified;
+   `crafty-patch/reapply.py` anchor+git reapply verified byte-identical
+   & idempotent. Unregister missing-dir tolerance fixed
+   (`restore_allowing_missing`, strict elsewhere) + regression test.
+   **Audit sequence IN FLIGHT 2026-12-15 (pre-reboot checkpoint —
+   resume here):** Static subagent DONE (no criticals; 3 High/3 Med/
+   ~16 Low — full report in chat history; fixes applied locally for
+   H1 stale-Ready-wake, H2 demux inline probes, H3 split/ordering byte
+   caps, M1 signaling deadline, M2 discovery commit gating, M3 fresh-
+   fetch coalescing, L1/L6/L8/L9/L14/L15 + tooling). Wiki subagent
+   DONE (ZIM offline file): confirmed fixes applied locally —
+   RakNet split header ZIM order (count u32be, id u16be, index u32be;
+   was silently dropped by BDS), disconnect 0x15 + accept 0x19,
+   ConnectedPong 17B, OCR1 protocol-byte validation + MTU=len+28,
+   764 config-disconnect JSON (NBT only ≥765), hold keep-alive
+   payload-echo validation + 20s silence kick, transfer-intent
+   asleep pre-check (wake + Login Disconnect), probe_protocol −1,
+   sleeping Bedrock level/gamemode/UID fidelity, bot 777 teleport
+   velocity offset fix. **Audit COMPLETE 2026-12-15:** all fixes
+   scp'd + built (70 unit tests pass, clippy clean), dynamic
+   regressions PASS (RakNet e2e, parallel bot spots 776/47/764/777
+   incl. reuse paths, decoy guardrail), cross-validation clean.
+   Deferred lesser findings (documented, no live impact): L2
+   stopping-wait accounting, L3 task-await on restart, L4 admin-port
+   recheck on register, L5 admin deadline vs mutation time, L7
+   registry key/id validation, L10 chunked raw-probe parsing,
+   L11 UDP media relay client pinning, L12 trusted-endpoint read
+   caps, L13 RSA gen spawn_blocking + Mojang throttle, L16 lock-poison
+   recovery. **INSTALL.md DONE** (incl. §12 patch-repair manual) →
+   detailed INSTALL guide **including a
+   super-detailed patch repair/port guide** (user directive
+   2026-12-15: keeping FUTURE ports easy is the priority agenda;
+   finish line = through INSTALL.md). Crafty backport to older 4.x
+   is OPTIONAL after that. **Bedrock RakNet full-login bot**
+   (`tests/e2e_bedrock_login_bot.py`): codec SOLVED (Bedrock algo
+   byte 0=zlib; batch = type byte + zlib; robust receive) and JWT
+   per BDS packet-statistics). **PARKED 2026-12-15 (post-reboot
+   conclusion):** md42 Login framing ([i32BE protocol][varint tokens:
+   identity+client LittleStrings], NO trailing fields — minecraft-data
+   bedrock 1.21.42) LIVE-PROVEN to dispatch (incl. 23KB image-skin
+   Login reassembled by BDS through FD splits — ZIM split fix
+   validated under load both directions). RequestNetworkSettings
+   ClientNetworkVersion is i32 BE (=748 = BDS protocol; BE747 →
+   outdatedClient). Remaining blocker: BDS 1.21.44 rejects EVERY
+   self-signed offline chain variant with
+   `disconnectionScreen.notAuthenticated` (claim sets ×3, skin
+   minimal/full/image, pubkey SPKI/raw-point, x5c SPKI/X.509-cert —
+   all dispatched cleanly, all rejected at chain validation; no
+   PlayStatus success ever observed — earlier "LOGIN_SUCCESS" reads
+   were varint-misreads of BE i32 status 1/2). Likely BDS chain
+   policy requiring Xbox-signed chain even offline — NOT an FD
+   defect (transparent relay; real clients unaffected). Bot
+   defaults = md42 layout; variants behind BOT_CHAIN_VARIANT /
+   BOT_SKIN_VARIANT / BOT_PUBKEY_FMT / BOT_X5C / BOT_LOGIN_PROTO_MODE
+   envs. Resume only with a new hypothesis (e.g. 3-token chain,
+   ServerToClientHandshake encryption expectation). Scan scripts:
+   /tmp/login-scan*.sh + /tmp/scan*.out on Wyse; md 1.21.42 cached
+   at /tmp/bedrock-1.21.42-protocol.json. NetherNet bot blocked (37
+   gate). Waker rule: every long task gets
    hard timeouts + line-buffered progress/heartbeat logs (user directive
-   after a silent 3h44m hang).
-7. **Then:** Crafty patch backport to older 4.x (per-version live-tested),
-   M9 hardening/load, M10 packaging/release.
+   after a silent 3h44m hang). Runner directive (user, 2026-12-15):
+   stop-and-reuse test servers — change `crafty_bot_run.py` to create
+   once per version, STOP after tests, reuse on reruns with the SAME
+   world/server dir (no re-import, no world regeneration, no
+   delete/download/recreate cycle; user directive: no time for
+   import+generate every run). Parallel directive (user): runner must
+   support multiple concurrent test servers gated by RAM overhead —
+   Wyse measured 3.4 GiB total / ~2.4 GiB available; heap-budget
+   scheduler (sum of mem_max ≤ ~1.5 GiB, max 3 slots, never two
+   1G-heap together) + free-RAM gate before each start; per-slot ports (local inside 25600-25699 publish
+   range, public ≥26057 stepping) since one Crafty container = one
+   netns. Applies from the 760 rerun onward,
+   current batch finishes as-is. All 51 jars pre-downloaded to
+   `~/dev/mc-matrix/jars/` (51/51 sha1 OK). 760 encoder fix done locally
+   (`previousMessages`/`lastRejectedMessage` fields) + regression test
+   `tests/test_bot_chat_encode.py`; live rerun PASS (parallel proof).
+7. **Then (optional, after INSTALL.md finish line):** Crafty patch
+   backport to older 4.x (per-version live-tested), M9 hardening/load,
+   M10 packaging/release. The patch repair/port guide (step 6 above) is
+   the required future-port insurance; backport itself is discretionary.
 
 ## Final audit sequence (mandatory before final commit/push)
 1. **Dynamic search:** functional/integration/error/boundary/perf/security/

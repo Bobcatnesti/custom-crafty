@@ -519,10 +519,11 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
         && !b.public_bind_specific()
     {
         // Same-host Bedrock: Front Door public UDP and the backend's own
-        // UDP bind would collide on one host. (effective defaults to
-        // public when local_udp_port=0, so this only fires on explicit
-        // equal values — same-host Bedrock needs distinct ports, e.g.
-        // public 19132 / local 19133, with the backend bound to local.)
+        // UDP bind would collide on one host. effective_local_udp_port()
+        // defaults 0 -> public, so this fires for a plain public_udp_port
+        // with local_udp_port unset too (audit L-G) — same-host Bedrock
+        // needs distinct ports, e.g. public 19132 / local 19133 with the
+        // backend bound to local, unless public_bind is specific.
         bail!(
             "backend {}: public_udp_port and local_udp_port must differ \
              (same-host Bedrock: Front Door listener and backend bind need distinct UDP ports)",

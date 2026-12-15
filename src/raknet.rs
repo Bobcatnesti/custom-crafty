@@ -942,8 +942,14 @@ pub async fn run_raknet_session(
             }
             maybe = client_rx_chan.recv() => {
                 let Some(data) = maybe else { break 'outer };
-                last_client_activity = Instant::now();
-                match parse_datagram(&data) {
+                // Audit L-K: only successfully parsed datagrams count
+                // as client activity — junk must not keep the session
+                // (and its idle-stop guard) alive forever.
+                let parsed = parse_datagram(&data);
+                if parsed.is_some() {
+                    last_client_activity = Instant::now();
+                }
+                match parsed {
                     Some(Datagram::Ack(seqs)) => {
                         // Client ACKs acknowledge FD->client datagrams.
                         for s in seqs { client_tx.unacked.remove(&s); }
@@ -1195,6 +1201,18 @@ pub async fn run_raknet_session(
             payload: vec![ID_DISCONNECTION_NOTIFICATION],
         };
         send_payloads(&back_socket, backend_addr, &mut back_tx, backend_mtu, vec![p]).await;
+    }
+    // Audit L-A (wiki RakNet Disconnection Notification): mirror the
+    // notification to the client too — whichever side ended the
+    // session, the peer should not have to wait out its own timeout.
+    // Best-effort: harmless if the client never completed handshake.
+    {
+        let p = OutgoingPayload {
+            reliability: reliability::RELIABLE_ORDERED,
+            ordering_channel: 0,
+            payload: vec![ID_DISCONNECTION_NOTIFICATION],
+        };
+        send_payloads(&cfg.public_socket, client_addr, &mut client_tx, client_mtu, vec![p]).await;
     }
 }
 

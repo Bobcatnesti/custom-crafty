@@ -25,8 +25,18 @@ pub fn parse_properties(text: &str) -> HashMap<String, String> {
         if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            map.insert(k.trim().to_string(), v.trim().to_string());
+        // Java Properties accepts `=` or `:` (or whitespace) as the
+        // key separator (audit L-N): a hand-edited `online-mode: false`
+        // must parse, not read as absent -> fail-closed lockout.
+        let sep = line
+            .char_indices()
+            .find(|(_, c)| *c == '=' || *c == ':')
+            .map(|(i, _)| i);
+        if let Some(i) = sep {
+            map.insert(
+                line[..i].trim().to_string(),
+                line[i + 1..].trim().to_string(),
+            );
         }
     }
     map
@@ -42,7 +52,15 @@ fn parse_bool(map: &HashMap<String, String>, key: &str) -> Option<bool> {
 
 fn settings_from(map: &HashMap<String, String>) -> BackendSettings {
     BackendSettings {
-        online_mode: parse_bool(map, "online-mode"),
+        // Wiki (Server.properties): online-mode defaults to true in
+        // every era — an ABSENT key means online. A present but
+        // unparseable value stays None (fail-closed in precheck).
+        // (white-list's default flipped to true only in 26.3, so an
+        // absent white-list stays None -> fail-closed in precheck.)
+        online_mode: match map.get("online-mode") {
+            None => Some(true),
+            Some(_) => parse_bool(map, "online-mode"),
+        },
         white_list: parse_bool(map, "white-list"),
         prevent_proxy_connections: parse_bool(map, "prevent-proxy-connections").unwrap_or(false),
     }
@@ -264,6 +282,11 @@ mod tests {
         assert!(s.prevent_proxy_connections);
         let m2 = parse_properties("online-mode=yes\n");
         assert_eq!(settings_from(&m2).online_mode, None);
+        // Wiki defaults + Java-properties `:` separator (audit L-N):
+        // absent online-mode means true; `white-list: false` parses.
+        let m3 = parse_properties("white-list: false\n");
+        assert_eq!(settings_from(&m3).online_mode, Some(true));
+        assert_eq!(settings_from(&m3).white_list, Some(false));
     }
 
     #[test]

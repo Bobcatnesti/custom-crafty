@@ -781,7 +781,9 @@ where
             maybe_pkt = pkt_rx.recv() => {
                 match maybe_pkt {
                     Some(pkt) => {
-                        last_client_seen = Instant::now();
+                        // Liveness (audit L-J): only a valid keep-alive
+                        // echo resets the silence timer below — junk
+                        // dribbled every <20s must not hold a slot.
                         // Keep-alive reply validation (audit): the reply
                         // arrives under the SERVERBOUND keep-alive id,
                         // a different namespace from the clientbound id
@@ -795,6 +797,7 @@ where
                                 let got = i64::from_be_bytes(pkt.data[..8].try_into().unwrap());
                                 if got == want {
                                     expected_keepalive = None;
+                                    last_client_seen = Instant::now();
                                 } else if pkt.id == profile.config_keep_alive {
                                     tracing::warn!(backend = %backend.cfg.id, player = %player_name, "config keep-alive id mismatch; disconnecting held player");
                                     return Ok(());
@@ -802,7 +805,8 @@ where
                             }
                         }
                         // Other config packets (known packs, settings...):
-                        // consumed in hold; activity already recorded above.
+                        // consumed in hold; they do not reset the
+                        // silence timer (only valid echoes do, above).
                     }
                     None => {
                         tracing::debug!(backend = %backend.cfg.id, player = %player_name, "held player disconnected");

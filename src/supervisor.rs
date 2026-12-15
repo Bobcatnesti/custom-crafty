@@ -275,17 +275,34 @@ impl Supervisor {
                 "backend {id} has no server_dir configured; set it (host path of the Crafty server directory) before enabling"
             )));
         }
-        // Port conflict with a currently listening backend? The combined
-        // public+local port space must be disjoint across live runtimes.
+        // Port conflict with a currently listening backend? Mirror
+        // validate_backend_set (audit M-1): publics key by (bind IP,
+        // port) — a specific-IP bind may share a port NUMBER with a
+        // loopback local target (D-022) — locals must be disjoint, and
+        // public<->local cross-checks apply only in the direction of
+        // the non-specific bind.
         {
             let inner = self.lock_inner();
             for (other_id, rt) in &inner.runtimes {
                 let oc = &rt.backend.cfg;
-                if other_id != id
-                    && (oc.public_port == cfg.public_port
-                        || oc.public_port == cfg.local_port
-                        || oc.local_port == cfg.public_port
-                        || oc.local_port == cfg.local_port)
+                if other_id == id {
+                    continue;
+                }
+                let public_clash = cfg.effective_public_bind() == oc.effective_public_bind()
+                    && cfg.public_port == oc.public_port;
+                let local_clash = cfg.local_port == oc.local_port;
+                let cross_a =
+                    !cfg.public_bind_specific() && cfg.public_port == oc.local_port;
+                let cross_b =
+                    !oc.public_bind_specific() && oc.public_port == cfg.local_port;
+                let udp_clash = cfg.public_udp_port > 0
+                    && oc.public_udp_port > 0
+                    && cfg.effective_public_bind() == oc.effective_public_bind()
+                    && cfg.public_udp_port == oc.public_udp_port;
+                let local_udp_clash = cfg.public_udp_port > 0
+                    && oc.public_udp_port > 0
+                    && cfg.effective_local_udp_port() == oc.effective_local_udp_port();
+                if public_clash || local_clash || cross_a || cross_b || udp_clash || local_udp_clash
                 {
                     return Err(AdminError::Conflict(format!(
                         "ports of backend {id} conflict with listening backend {other_id}"
@@ -698,23 +715,50 @@ impl Supervisor {
                         cfg.crafty_server_id, e.id
                     )));
                 }
-                if e.public_port == cfg.public_port {
+                // Port-space checks mirror validate_backend_set (audit
+                // M-1/L-M): publics key by (bind IP, port) so a
+                // specific-IP bind may share a port number with a
+                // loopback local (D-022); cross-checks only against
+                // the non-specific side; UDP space checked too.
+                let ec = e.effective_config();
+                if ec.effective_public_bind() == cfg.effective_public_bind()
+                    && ec.public_port == cfg.public_port
+                {
                     return Err(AdminError::Conflict(format!(
                         "public_port {} already used by backend {:?}",
                         cfg.public_port, e.id
                     )));
                 }
-                if e.local_port == cfg.local_port {
+                if ec.local_port == cfg.local_port {
                     return Err(AdminError::Conflict(format!(
                         "local_port {} already used by backend {:?}",
                         cfg.local_port, e.id
                     )));
                 }
-                if cfg.public_port == e.local_port || cfg.local_port == e.public_port {
+                if (!cfg.public_bind_specific() && cfg.public_port == ec.local_port)
+                    || (!ec.public_bind_specific() && ec.public_port == cfg.local_port)
+                {
                     return Err(AdminError::Conflict(format!(
                         "ports of backend {:?} cross-conflict with backend {:?}",
                         cfg.id, e.id
                     )));
+                }
+                if cfg.public_udp_port > 0 && ec.public_udp_port > 0 {
+                    if cfg.effective_public_bind() == ec.effective_public_bind()
+                        && cfg.public_udp_port == ec.public_udp_port
+                    {
+                        return Err(AdminError::Conflict(format!(
+                            "public_udp_port {} already used by backend {:?}",
+                            cfg.public_udp_port, e.id
+                        )));
+                    }
+                    if cfg.effective_local_udp_port() == ec.effective_local_udp_port() {
+                        return Err(AdminError::Conflict(format!(
+                            "local_udp_port {} already used by backend {:?}",
+                            cfg.effective_local_udp_port(),
+                            e.id
+                        )));
+                    }
                 }
                 if e.id == cfg.crafty_server_id || e.crafty_server_id == cfg.id {
                     return Err(AdminError::Conflict(format!(

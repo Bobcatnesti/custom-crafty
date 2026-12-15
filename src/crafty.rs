@@ -222,6 +222,10 @@ impl CraftyClient {
     /// Used by M5 enrollment/admin flows.
     #[allow(dead_code)]
     pub async fn server_detail(&self, server_id: &str) -> Result<Value> {
+        // Same path-interpolation guard as action() (audit L-L).
+        if !crate::config::valid_uuid_like(server_id) {
+            bail!("invalid Crafty server id {server_id:?}");
+        }
         let v = self
             .request_json(
                 reqwest::Method::GET,

@@ -112,6 +112,17 @@ pub fn build_motd(
     gamemode: &str,
     port: u16,
 ) -> String {
+    // Audit L-D: fields are `;`-separated — a `;` (or control char) in
+    // a backend/config-supplied string would shift every later field.
+    let clean = |s: &str| -> String {
+        s.chars()
+            .map(|c| if c == ';' || c.is_control() { ' ' } else { c })
+            .collect()
+    };
+    let name = clean(name);
+    let version = clean(version);
+    let server_uid = clean(server_uid);
+    let gamemode = clean(gamemode);
     format!(
         "MCPE;{name};{protocol};{version};{online};{max};{server_uid};{gamemode};0;{port};{port};"
     )
@@ -576,13 +587,13 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                 .unwrap_or_else(|_| "127.0.0.1".to_string());
             let mut req = format!(
                 "POST {p} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                backend.cfg.local_port,
+                backend.cfg.effective_local_udp_port(),
                 body.len()
             )
             .into_bytes();
             req.extend_from_slice(&body);
             let Some((status, resp_body)) =
-                http_exchange("127.0.0.1", backend.cfg.local_port, &req).await
+                http_exchange("127.0.0.1", backend.cfg.effective_local_udp_port(), &req).await
             else {
                 http_respond(&mut stream, 502, "Bad Gateway", "text/plain", "backend signaling failed").await;
                 return;
@@ -633,6 +644,10 @@ pub async fn run_bedrock_udp(
     mut shutdown: watch::Receiver<bool>,
     ready: Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
+    // Readiness signals only after BOTH binds succeed (audit M-2):
+    // UDP-ready-then-TCP-fails used to report "listening" with dead
+    // NetherNet signaling.
+    let mut ready = ready;
     let socket = match UdpSocket::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port))
         .await
         .with_context(|| {
@@ -641,14 +656,9 @@ pub async fn run_bedrock_udp(
                 backend.cfg.id, backend.cfg.public_udp_port
             )
         }) {
-        Ok(s) => {
-            if let Some(tx) = ready {
-                let _ = tx.send(Ok(()));
-            }
-            s
-        }
+        Ok(s) => s,
         Err(e) => {
-            if let Some(tx) = ready {
+            if let Some(tx) = ready.take() {
                 let _ = tx.send(Err(e));
             }
             return Err(anyhow::anyhow!("bedrock UDP listener failed to bind"));
@@ -704,12 +714,22 @@ pub async fn run_bedrock_udp(
             });
         }
         Err(e) => {
-            tracing::warn!(
-                backend = %backend.cfg.id,
-                error = %e,
-                "bedrock HTTP signaling bind failed (UDP status still active)"
-            );
+            // Audit M-2: signaling is half this listener. Fail startup
+            // (ready err -> supervisor start_error/409) instead of
+            // warn-only while reporting listening.
+            if let Some(tx) = ready.take() {
+                let _ = tx.send(Err(anyhow::Error::from(e).context(format!(
+                    "binding backend {} Bedrock TCP signaling port {}",
+                    backend.cfg.id, backend.cfg.public_udp_port
+                ))));
+            }
+            return Err(anyhow::anyhow!(
+                "bedrock TCP signaling listener failed to bind"
+            ));
         }
+    }
+    if let Some(tx) = ready.take() {
+        let _ = tx.send(Ok(()));
     }
     let guid = server_guid_for(&backend.cfg.id, &backend.cfg.crafty_server_id);
     tracing::info!(
@@ -783,7 +803,7 @@ pub async fn run_bedrock_udp(
                             let _ = socket.send_to(&inc, src).await;
                             continue;
                         }
-                        if magic_ok {
+                        if magic_ok && data.len() >= 18 {
                             // MTU inferred from datagram length incl.
                             // IP/UDP overhead: Reply1 mtu = min(len+28, 1400)
                             // (D-026 capture-verified).
@@ -809,6 +829,12 @@ pub async fn run_bedrock_udp(
                             let reply = crate::raknet::build_open_connection_reply_1(guid as i64, mtu);
                             let _ = socket.send_to(&reply, src).await;
                             let _wake = backend.ensure_waking();
+                        } else if magic_ok {
+                            // Audit L-C: magic present but the fork
+                            // protocol byte (offset 17) is absent —
+                            // truncated/forged OCR1; drop it quietly
+                            // instead of admitting to OCR2.
+                            tracing::debug!(backend = %backend.cfg.id, peer = %src, "raknet OCR1 missing protocol byte; dropping");
                         } else {
                             tracing::debug!(backend = %backend.cfg.id, peer = %src, "raknet OCR1 bad magic; triggering wake");
                             let _wake = backend.ensure_waking();

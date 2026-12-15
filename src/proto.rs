@@ -267,13 +267,21 @@ impl ProfileTable {
         // never reach the file — it would fail load validation at the
         // next start.
         let persistable = validate_profile(&row).is_ok();
-        if !persistable {
+        // Audit L-F: an invalid derived row must not be USED either
+        // (e.g. config_disconnect=-1 would frame packet id -1) — fall
+        // back to the universal template in memory, still unpersisted.
+        let row = if persistable {
+            row
+        } else {
             tracing::warn!(
                 protocol = row.protocol,
                 version = %row.version_name,
-                "auto-derived profile failed validation; keeping it in memory only (not persisted)"
+                "auto-derived profile failed validation; using universal fallback in memory only (not persisted)"
             );
-        }
+            let mut u = universal_profile(row.protocol, &row.version_name);
+            u.auto_generated = true;
+            u
+        };
         let snapshot = {
             let mut g = self.profiles.write().unwrap();
             if let Some(existing) = g.iter().find(|p| p.protocol == row.protocol) {

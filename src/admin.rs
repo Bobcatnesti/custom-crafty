@@ -158,6 +158,8 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request> {
     let method = parts.next().unwrap_or_default().to_string();
     let path = parts.next().unwrap_or_default().to_string();
     let mut content_length: usize = 0;
+    let mut seen_content_length = false;
+    let mut chunked = false;
     let mut authorization: Option<String> = None;
     let mut content_type: Option<String> = None;
     let mut origin: Option<String> = None;
@@ -167,7 +169,17 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request> {
             let value = value.trim();
             match name.as_str() {
                 "content-length" => {
+                    // Duplicate Content-Length is ambiguous (audit L-O).
+                    if seen_content_length {
+                        anyhow::bail!("duplicate Content-Length header");
+                    }
+                    seen_content_length = true;
                     content_length = value.parse().unwrap_or(usize::MAX);
+                }
+                "transfer-encoding" => {
+                    if value.to_ascii_lowercase().contains("chunked") {
+                        chunked = true;
+                    }
                 }
                 "authorization" => authorization = Some(value.to_string()),
                 "content-type" => content_type = Some(value.to_string()),
@@ -175,6 +187,13 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request> {
                 _ => {}
             }
         }
+    }
+    // Chunked bodies are rejected explicitly (audit L-O): treating
+    // them as empty (no Content-Length) produced misleading 400s.
+    // Our only API caller (the Crafty handler) always sends
+    // Content-Length.
+    if chunked {
+        anyhow::bail!("chunked request bodies not supported by the admin API");
     }
     if content_length > MAX_BODY_BYTES {
         anyhow::bail!("request body too large");

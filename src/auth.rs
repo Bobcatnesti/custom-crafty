@@ -166,8 +166,11 @@ where
         urlencode(&server_hash)
     );
     if prevent_proxy_connections {
-        if let Some(ip) = peer_ip {
-            url.push_str(&format!("&ip={}", urlencode(&ip.to_string())));
+        // Audit L-E: demanding the ip check but unable to supply the
+        // peer IP must fail closed, not silently skip the parameter.
+        match peer_ip {
+            Some(ip) => url.push_str(&format!("&ip={}", urlencode(&ip.to_string()))),
+            None => bail!("prevent-proxy-connections is on but the peer IP is unknown"),
         }
     }
     let resp = http
@@ -186,10 +189,12 @@ where
         .get("id")
         .and_then(|v| v.as_str())
         .context("hasJoined response missing profile id")?;
+    // Audit L-E: a missing name must fail, not default to the login
+    // username (which would make the mismatch check below vacuous).
     let profile_name = body
         .get("name")
         .and_then(|v| v.as_str())
-        .unwrap_or(username);
+        .context("hasJoined response missing profile name")?;
     if !profile_name.eq_ignore_ascii_case(username) {
         bail!("hasJoined profile name {profile_name:?} does not match login name {username:?}");
     }

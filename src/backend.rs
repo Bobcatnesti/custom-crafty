@@ -517,7 +517,8 @@ impl BackendHandle {
         }
         // Transport auto-detection per backend: NetherNet HTTP first
         // (26.50+ BDS binds TCP signaling), RakNet UDP fallback (older BDS).
-        let mut st = crate::bedrock::ping_nethernet("127.0.0.1", self.cfg.local_port).await;
+        let mut st =
+            crate::bedrock::ping_nethernet("127.0.0.1", self.cfg.effective_local_udp_port()).await;
         if st.is_none() {
             st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
         }
@@ -595,7 +596,9 @@ impl BackendHandle {
     /// run their own guardrail; the POST path commits explicitly via
     /// [`Self::commit_bedrock_discovery`] after its grace loop).
     pub async fn probe_nethernet_raw(&self) -> Option<(String, crate::bedrock::BedrockStatus)> {
-        let r = crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.local_port).await;
+        let r =
+            crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.effective_local_udp_port())
+                .await;
         if let Some((_, st)) = &r {
             if self.crafty_running().await != Some(false) {
                 self.update_bedrock_discovery(Some(st));
@@ -808,13 +811,26 @@ impl BackendHandle {
     /// for 15s with single-flight refresh), otherwise sleeping synthesis.
     /// Never wakes the backend.
     pub async fn status_for_list(&self) -> (String, bool) {
-        {
+        // Cache-hit path gets the same wrong-server gate as the fresh
+        // probe (audit L-I): a stopped backend whose port was taken
+        // over within the 15s window must not serve stale live JSON.
+        let cached_raw = {
             let g = self.inner.lock().unwrap();
-            if let Some((at, info)) = &g.status_cache {
-                if at.elapsed() < Duration::from_secs(15) {
-                    return (info.raw.clone(), true);
+            match &g.status_cache {
+                Some((at, info)) if at.elapsed() < Duration::from_secs(15) => {
+                    Some(info.raw.clone())
                 }
+                _ => None,
             }
+        };
+        if let Some(raw) = cached_raw {
+            if self.crafty_running().await != Some(false) {
+                return (raw, true);
+            }
+            tracing::debug!(
+                backend = %self.cfg.id,
+                "status cache suppressed: Crafty reports backend stopped (possible foreign squatter)"
+            );
         }
         if let Some(info) = self.probe_once().await {
             // Foreign squatter answered while Crafty says stopped:
@@ -1217,39 +1233,21 @@ impl BackendHandle {
     }
 }
 
-/// Parse `server-name` from server.properties content (comments ignored).
+/// Parse `server-name` from server.properties content. Reuses the
+/// shared parser (audit L-N: `=`/`:` separators, comments handled).
 fn parse_server_name(text: &str) -> Option<String> {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some(v) = line.strip_prefix("server-name=") {
-            let v = v.trim();
-            if !v.is_empty() {
-                return Some(v.to_string());
-            }
-        }
-    }
-    None
+    crate::admission::parse_properties(text)
+        .get("server-name")
+        .cloned()
+        .filter(|v| !v.is_empty())
 }
 
-/// Parse `max-players` from server.properties content (comments ignored).
+/// Parse `max-players` from server.properties content.
 fn parse_max_players(text: &str) -> Option<u32> {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some(v) = line.strip_prefix("max-players=") {
-            if let Ok(n) = v.trim().parse::<u32>() {
-                if n > 0 {
-                    return Some(n);
-                }
-            }
-        }
-    }
-    None
+    crate::admission::parse_properties(text)
+        .get("max-players")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| *n > 0)
 }
 
 async fn tok_io_write(path: &std::path::Path, text: &str) -> std::io::Result<()> {

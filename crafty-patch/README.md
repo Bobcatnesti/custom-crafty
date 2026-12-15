@@ -6,7 +6,12 @@ development instance. It adds:
 - a **Front Door** switch on each Minecraft Java/Bedrock server's **Config** page
   (`panel/server_config.html`, inside the form above the Save buttons with no `name` attribute —
   saved by the existing Save submit handler via a separate POST after the config PATCH succeeds;
-  if that POST fails the config stays saved and an alert explains the Front Door state was not saved),
+  if that POST fails the config stays saved and an alert explains the Front Door state was not saved).
+  The switch's JavaScript is **served by the handler** at
+  `GET /api/v2/servers/{id}/front-door/script.js` — templates carry only the
+  switch HTML (~17 lines), a 3-line save hook, and a 1-line `<script src>`
+  include, so a Crafty update is unlikely to conflict (minimized 2026-12-15;
+  see "Re-applying after a Crafty update" below),
 - a dedicated API handler `front_door.py` at `POST/GET /api/v2/servers/{id}/front-door/`
   (CONFIG permission, Minecraft Java/Bedrock types only, explicit audit log),
 - route registration in `api_handlers.py`,
@@ -31,6 +36,26 @@ and decisions D-009/D-016/D-017 in [docs/DECISIONS.md](../docs/DECISIONS.md).
 Apply: in a Crafty 4.11.1 checkout, `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`,
 rebuild/redeploy Crafty (template/handler changes need a Crafty restart; there is no autoreload).
 Scope note: Minecraft Java and Bedrock only — this project does not touch other game types.
+
+## Re-applying after a Crafty update
+
+`reapply.py` (beside this README) re-applies the patch to a Crafty checkout:
+
+```
+python3 crafty-patch/reapply.py /path/to/crafty-checkout
+```
+
+Fast path: `git apply` when it applies cleanly. Fallback: anchor-based
+insertion — each snippet goes in at a unique anchor string, and
+`front_door.py` (a new file, immune to update conflicts) is extracted
+from the `.patch` itself, so it can never drift. Every anchor must match
+exactly once or the script aborts that file loudly. The script is
+idempotent (already-patched trees are left untouched) and verifies markers
++ Python syntax afterwards. Use `--force-anchors` to exercise the fallback.
+
+If an anchor stops matching after a Crafty update, the tree moved — do not
+guess. `docs/INSTALL.md` ("Repairing the Crafty patch after a Crafty
+update") has the full diagnosis-and-repair procedure.
 
 Auto-enroll: flipping the switch **on** for a server the Front Door has never seen grants the
 automation role `COMMANDS` on it (preserving existing grants, audit-logged) and calls the Rust

@@ -1,18 +1,19 @@
 diff --git a/app/classes/web/routes/api/api_handlers.py b/app/classes/web/routes/api/api_handlers.py
-index 2af2508..a007a36 100644
+index 2af2508..025dad5 100644
 --- a/app/classes/web/routes/api/api_handlers.py
 +++ b/app/classes/web/routes/api/api_handlers.py
-@@ -40,6 +40,9 @@ from app.classes.web.routes.api.servers.server.history import (
+@@ -40,6 +40,10 @@ from app.classes.web.routes.api.servers.server.history import (
      ApiServersServerHistoryHandler,
  )
  from app.classes.web.routes.api.servers.server.stdin import ApiServersServerStdinHandler
 +from app.classes.web.routes.api.servers.server.front_door import (
 +    ApiServersServerFrontDoorHandler,
++    ApiServersServerFrontDoorScriptHandler,
 +)
  from app.classes.web.routes.api.servers.server.tasks.index import (
      ApiServersServerTasksIndexHandler,
  )
-@@ -501,6 +504,11 @@ def api_handlers(handler_args):
+@@ -501,6 +505,16 @@ def api_handlers(handler_args):
              ApiServersServerActionHandler,
              handler_args,
          ),
@@ -21,15 +22,20 @@ index 2af2508..a007a36 100644
 +            ApiServersServerFrontDoorHandler,
 +            handler_args,
 +        ),
++        (
++            r"/api/v2/servers/([a-z0-9-]+)/front-door/script\.js/?",
++            ApiServersServerFrontDoorScriptHandler,
++            handler_args,
++        ),
          (
              r"/api/v2/servers/([a-z0-9-]+)/logs/?",
              ApiServersServerLogsHandler,
 diff --git a/app/classes/web/routes/api/servers/server/front_door.py b/app/classes/web/routes/api/servers/server/front_door.py
 new file mode 100644
-index 0000000..eba4d2d
+index 0000000..bf5101b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,506 @@
 +import json
 +import logging
 +import os
@@ -413,157 +419,62 @@ index 0000000..eba4d2d
 +        )
 +        self.finish_json(503, {"status": "error", "error": "FRONTDOOR_UNAVAILABLE",
 +                               "error_data": "Front Door service unavailable"})
-diff --git a/app/frontend/templates/panel/credits.html b/app/frontend/templates/panel/credits.html
-index b0574c1..70cc8d7 100644
---- a/app/frontend/templates/panel/credits.html
-+++ b/app/frontend/templates/panel/credits.html
-@@ -324,6 +324,63 @@
-     </div>
- 
-   </div>
 +
-+  <br />
-+  <div class="card">
-+    <div class="card-header header-sm">
-+      <h4><i class="ph-bold ph-git-merge"></i> &nbsp;Front Door Patch</h4>
-+    </div>
-+    <div class="card-body">
-+      <div class="row">
-+        <div class="col-12 col-lg-6">
-+          <div class="row no-gutters border rounded overflow-hidden flex-md-row mb-4 shadow-sm h-md-250 position-relative">
-+            <div class="col-12 col-sm-auto col-lg-12 col-xl-auto px-4 pb-2 pt-4 px-lg-4 pb-lg-2 pt-lg-4 py-sm-4 pr-sm-2 pl-sm-4 py-xl-4 pr-xl-2 pl-xl-4">
-+              <div class="user-avatar pl-2 pb-2">
-+                <div alt="profil image" class="profile-img img-lg rounded-circle">
-+                  <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
-+                </div>
-+              </div>
-+              <div class="align-items-center">
-+                <h4 class="font-weight-medium">Muse Ember 1.1</h4>
-+              </div>
-+            </div>
-+            <div class="col px-4 pt-2 pb-4 px-lg-4 pt-lg-2 pb-lg-4 py-sm-4 pl-sm-2 pr-sm-4 py-xl-4 pr-xl-2 pl-xl-4 d-flex flex-column position-static">
-+              <div name="tags" class="my-2 align-items-start">
-+                <span class="btn btn-sm btn-info m-1">Front Door Patch</span>
-+              </div>
-+              <div name="blurb" class="m-2 align-items-start">
-+                <h5><strong>Front Door Patch &mdash; AI Assistant</strong></h5>
-+                <p>Implemented the Front Door patch and Rust service together with BOBCATNESTI.</p>
-+              </div>
-+            </div>
-+          </div>
-+        </div>
-+        <div class="col-12 col-lg-6">
-+          <div class="row no-gutters border rounded overflow-hidden flex-md-row mb-4 shadow-sm h-md-250 position-relative">
-+            <div class="col-12 col-sm-auto col-lg-12 col-xl-auto px-4 pb-2 pt-4 px-lg-4 pb-lg-2 pt-lg-4 py-sm-4 pr-sm-2 pl-sm-4 py-xl-4 pr-xl-2 pl-xl-4">
-+              <div class="user-avatar pl-2 pb-2">
-+                <div alt="profil image" class="profile-img img-lg rounded-circle">
-+                  <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
-+                </div>
-+              </div>
-+              <div class="align-items-center">
-+                <h4 class="font-weight-medium">BOBCATNESTI</h4>
-+              </div>
-+            </div>
-+            <div class="col px-4 pt-2 pb-4 px-lg-4 pt-lg-2 pb-lg-4 py-sm-4 pl-sm-2 pr-sm-4 py-xl-4 pr-xl-2 pl-xl-4 d-flex flex-column position-static">
-+              <div name="tags" class="my-2 align-items-start">
-+                <span class="btn btn-sm btn-info m-1">Front Door Patch</span>
-+              </div>
-+              <div name="blurb" class="m-2 align-items-start">
-+                <h5><strong>Front Door Patch &mdash; Creator</strong></h5>
-+                <p>Created the Front Door patch project and directed its development.</p>
-+              </div>
-+            </div>
-+          </div>
-+        </div>
-+      </div>
-+    </div>
-+  </div>
- </div>
- <!-- content-wrapper ends -->
- 
-diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
-index 13dd24d..00df017 100644
---- a/app/frontend/templates/panel/server_config.html
-+++ b/app/frontend/templates/panel/server_config.html
-@@ -246,6 +246,27 @@
-                       {% end %}
-                     </div>
-                   </div>
-+                  {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
-+                  <div class="form-group" id="front-door-control">
-+                    <div class="custom-control custom-switch">
-+                      <input type="checkbox" class="custom-control-input" id="front_door_enabled">
-+                      <label class="custom-control-label" for="front_door_enabled">&nbsp;&nbsp;Front Door</label>
-+                    </div>
-+                    <small class="text-muted" id="front_door_status">Loading Front Door state...</small>
-+                <div class="custom-control custom-switch mt-2">
-+                  <input type="checkbox" class="custom-control-input" id="front_door_auto_shutdown">
-+                  <label class="custom-control-label" for="front_door_auto_shutdown">&nbsp;&nbsp;Auto shutdown when idle</label>
-+                </div>
-+                <style>
-+                  #front_door_idle_timeout { background-color: #282a40; color: #b9c0d3; border-color: #383e5d; }
-+                  #front_door_idle_timeout:disabled { opacity: 0.55; }
-+                </style>
-+                <div class="form-group mt-2" id="front-door-idle-group">
-+                  <label for="front_door_idle_timeout">Minutes with no players before auto shutdown</label>
-+                  <input type="number" class="form-control" id="front_door_idle_timeout" min="0" max="1440" step="0.25" value="5">
-+                </div>
-+                  </div>
-+                  {% end %}
-                   <div class="text-center">
-                     <button type="submit" class="btn btn-success mr-2"><i class="ph ph-floppy-disk"></i> {{
-                       translate('serverConfig', 'save', data['lang']) }}</button>
-@@ -571,6 +592,16 @@
-       formDataObject.crash_detection = $("#crash_detection").prop('checked');
-       formDataObject.auto_start = $("#auto_start").prop('checked');
-       formDataObject.count_players = $("#count_players").prop('checked');
-+      // Front Door switch has no name attribute (never sent to the config PATCH);
-+      // it is saved separately below once the config save succeeds.
-+      const fdSwitchEl = document.getElementById("front_door_enabled");
-+      const fdAutoEl = document.getElementById("front_door_auto_shutdown");
-+      const fdIdleEl = document.getElementById("front_door_idle_timeout");
-+      const fdDesired = fdSwitchEl ? {
-+        enabled: fdSwitchEl.checked,
-+        auto_shutdown: fdAutoEl ? fdAutoEl.checked : false,
-+        idle_timeout_secs: Math.round((Number(fdIdleEl ? fdIdleEl.value : 0) || 0) * 60)
-+      } : null;
-       console.log(formDataObject);
-       // Format the plain form data as JSON
-       let formDataJsonString = JSON.stringify(formDataObject, replacer);
-@@ -588,6 +619,26 @@
-       });
-       let responseData = await res.json();
-       if (responseData.status === "ok") {
-+        if (fdSwitchEl) {
-+          try {
-+            const fdRes = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
-+              method: 'POST',
-+              headers: { 'Content-Type': 'application/json', 'X-XSRFToken': token },
-+              body: JSON.stringify(fdDesired)
-+            });
-+            const fdBody = await fdRes.json();
-+            if (fdBody.status !== "ok") {
-+              bootbox.alert({
-+                title: fdBody.error,
-+                message: "Server config was saved. Front Door could not be saved: " + fdBody.error_data
-+              });
-+              return;
-+            }
-+          } catch (err) {
-+            bootbox.alert({ title: "FRONTDOOR_UNAVAILABLE", message: "Server config was saved. Could not reach the Front Door endpoint." });
-+            return;
-+          }
-+        }
-         location.reload(true);
-       } else {
- 
-@@ -598,6 +649,62 @@
-       }
-     });
-   });
 +
-+  // Front Door switch (Config page): loaded here, saved by the existing
-+  // config Save submit handler above (separate POST, never in FormData).
++# Config-page switch JavaScript, served at
++# GET /api/v2/servers/<id>/front-door/script.js. Kept here (a new file,
++# update-proof) so server_config.html only carries a one-line
++# <script src> include plus a 3-line save hook — templates are the
++# conflict-prone part when Crafty updates. Behavior is identical to
++# the previous inline blocks: load state on ready, __fdSave() POSTs
++# after the config save succeeds (returning false stops the reload).
++_FRONT_DOOR_JS = r"""
++(function () {
++  var fdServerId = new URLSearchParams(document.location.search).get('id');
++  var fdCookie = document.cookie.match(/\b_xsrf=([^;]*)\b/);
++  var fdToken = fdCookie ? fdCookie[1] : undefined;
++  var fdStyle = document.createElement('style');
++  fdStyle.textContent = '#front_door_idle_timeout { background-color: #282a40; color: #b9c0d3; border-color: #383e5d; } #front_door_idle_timeout:disabled { opacity: 0.55; }';
++  document.head.appendChild(fdStyle);
++
++  // Called by the config Save handler after the config PATCH succeeds.
++  // The switch has no name attribute (never sent to the config PATCH);
++  // its state is saved here by a separate POST. Returns false (and
++  // alerts) when the save fails so the handler stops before reload —
++  // the server config itself stays saved either way.
++  window.__fdSave = async function () {
++    var fdSwitchEl = document.getElementById("front_door_enabled");
++    if (!fdSwitchEl) return true;
++    var fdAutoEl = document.getElementById("front_door_auto_shutdown");
++    var fdIdleEl = document.getElementById("front_door_idle_timeout");
++    var fdDesired = {
++      enabled: fdSwitchEl.checked,
++      auto_shutdown: fdAutoEl ? fdAutoEl.checked : false,
++      idle_timeout_secs: Math.round((Number(fdIdleEl ? fdIdleEl.value : 0) || 0) * 60)
++    };
++    try {
++      var fdRes = await fetch(`/api/v2/servers/${fdServerId}/front-door/`, {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json', 'X-XSRFToken': fdToken },
++        body: JSON.stringify(fdDesired)
++      });
++      var fdBody = await fdRes.json();
++      if (fdBody.status !== "ok") {
++        bootbox.alert({
++          title: fdBody.error,
++          message: "Server config was saved. Front Door could not be saved: " + fdBody.error_data
++        });
++        return false;
++      }
++      return true;
++    } catch (err) {
++      bootbox.alert({ title: "FRONTDOOR_UNAVAILABLE", message: "Server config was saved. Could not reach the Front Door endpoint." });
++      return false;
++    }
++  };
++
++  // Front Door switch (Config page): load state on ready; Cancel
++  // reverts to the last loaded state.
 +  $(document).ready(async function () {
 +    const fdSwitch = document.getElementById("front_door_enabled");
 +    if (!fdSwitch) {
@@ -575,7 +486,6 @@ index 13dd24d..00df017 100644
 +    let fdLastEnabled = false;
 +    let fdLastAuto = false;
 +    let fdLastIdleSecs = 300;
-+    const fdToken = getCookie("_xsrf");
 +    async function fdApply(data) {
 +      fdSwitch.checked = !!data.enabled;
 +      fdLastEnabled = !!data.enabled;
@@ -588,7 +498,7 @@ index 13dd24d..00df017 100644
 +        : ("Unavailable - " + (data.detail || "Front Door service not installed yet"));
 +    }
 +    try {
-+      const res = await fetch(`/api/v2/servers/${serverId}/front-door/`, {
++      const res = await fetch(`/api/v2/servers/${fdServerId}/front-door/`, {
 +        method: 'GET',
 +        headers: { 'X-XSRFToken': fdToken }
 +      });
@@ -617,6 +527,104 @@ index 13dd24d..00df017 100644
 +      });
 +    }
 +  });
++})();
++"""
++
++
++class ApiServersServerFrontDoorScriptHandler(ApiServersServerFrontDoorHandler):
++    """GET /api/v2/servers/<id>/front-door/script.js — serves the
++    Config-page switch JavaScript (see _FRONT_DOOR_JS). Same CONFIG
++    authorization as the state endpoint; the JS itself no-ops on
++    pages without the switch."""
++
++    def get(self, server_id: str):
++        if self._authorize(server_id) is None:
++            return
++        self.set_header("Content-Type", "application/javascript; charset=utf-8")
++        self.finish(_FRONT_DOOR_JS)
+diff --git a/app/frontend/templates/panel/credits.html b/app/frontend/templates/panel/credits.html
+index b0574c1..df9c9c3 100644
+--- a/app/frontend/templates/panel/credits.html
++++ b/app/frontend/templates/panel/credits.html
+@@ -324,6 +324,35 @@
+     </div>
+ 
+   </div>
++
++  <br />
++  <div class="card">
++    <div class="card-header header-sm">
++      <h4><i class="ph-bold ph-git-merge"></i> &nbsp;Front Door Patch</h4>
++    </div>
++    <div class="card-body">
++      <div class="row">
++        <div class="col-12 col-lg-6">
++          <div class="border rounded p-3 mb-4 h-100">
++            <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
++            <h4 class="font-weight-medium d-inline align-middle">&nbsp;Muse Ember 1.1</h4>
++            <div><span class="btn btn-sm btn-info m-1">Front Door Patch</span></div>
++            <h5><strong>Front Door Patch &mdash; AI Assistant</strong></h5>
++            <p>Implemented the Front Door patch and Rust service together with BOBCATNESTI.</p>
++          </div>
++        </div>
++        <div class="col-12 col-lg-6">
++          <div class="border rounded p-3 mb-4 h-100">
++            <img src="/static/assets/images/credits/user-circle-solid.svg" alt="profile image" class="profile-img img-lg rounded-circle">
++            <h4 class="font-weight-medium d-inline align-middle">&nbsp;BOBCATNESTI</h4>
++            <div><span class="btn btn-sm btn-info m-1">Front Door Patch</span></div>
++            <h5><strong>Front Door Patch &mdash; Creator</strong></h5>
++            <p>Created the Front Door patch project and directed its development.</p>
++          </div>
++        </div>
++      </div>
++    </div>
++  </div>
+ </div>
+ <!-- content-wrapper ends -->
+ 
+diff --git a/app/frontend/templates/panel/server_config.html b/app/frontend/templates/panel/server_config.html
+index 13dd24d..bd47e27 100644
+--- a/app/frontend/templates/panel/server_config.html
++++ b/app/frontend/templates/panel/server_config.html
+@@ -246,6 +246,23 @@
+                       {% end %}
+                     </div>
+                   </div>
++                  {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
++                  <div class="form-group" id="front-door-control">
++                    <div class="custom-control custom-switch">
++                      <input type="checkbox" class="custom-control-input" id="front_door_enabled">
++                      <label class="custom-control-label" for="front_door_enabled">&nbsp;&nbsp;Front Door</label>
++                    </div>
++                    <small class="text-muted" id="front_door_status">Loading Front Door state...</small>
++                <div class="custom-control custom-switch mt-2">
++                  <input type="checkbox" class="custom-control-input" id="front_door_auto_shutdown">
++                  <label class="custom-control-label" for="front_door_auto_shutdown">&nbsp;&nbsp;Auto shutdown when idle</label>
++                </div>
++                <div class="form-group mt-2" id="front-door-idle-group">
++                  <label for="front_door_idle_timeout">Minutes with no players before auto shutdown</label>
++                  <input type="number" class="form-control" id="front_door_idle_timeout" min="0" max="1440" step="0.25" value="5">
++                </div>
++                  </div>
++                  {% end %}
+                   <div class="text-center">
+                     <button type="submit" class="btn btn-success mr-2"><i class="ph ph-floppy-disk"></i> {{
+                       translate('serverConfig', 'save', data['lang']) }}</button>
+@@ -588,6 +605,10 @@
+       });
+       let responseData = await res.json();
+       if (responseData.status === "ok") {
++        // Front Door switch (no name attr): saved via script.js __fdSave.
++        if (document.getElementById("front_door_enabled") && window.__fdSave) {
++          if (!(await window.__fdSave())) { return; }
++        }
+         location.reload(true);
+       } else {
+ 
+@@ -599,5 +620,6 @@
+     });
+   });
  </script>
++<script src="/api/v2/servers/{{ data['server_stats']['server_id']['server_id'] }}/front-door/script.js"></script>
  
  {% end %}

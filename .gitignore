@@ -9,6 +9,11 @@ default-creds.txt
 minecraft.wiki_en_all_full_2026-11/
 references/minecraft-wiki/cache/
 references/minecraft-wiki/tools/
+# Downloaded jars + credential/key material (never commit; audit F10)
+*.jar
+*token*.txt
+*.pem
+*.key
 # Generated Front Door runtime artefacts (state, journals, caches, secrets sidecars)
 frontdoor-state.json
 *-properties-journal.json

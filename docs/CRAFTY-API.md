@@ -45,7 +45,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - **Roles** link users → servers with a per-server permission mask
   (`POST /roles {name, servers:[{server_id,permissions}], manager, mfa_required}`; role names are lowercased by
   Crafty). A user needs a role containing a server before any key of theirs can act on it. **LIVE**
-- **Provisioning script:** `tools/provision-frontdoor-user.py` (repo) performs role+user+key creation idempotently via the APIs below (admin-creds file or env; `--check` verifies role coverage, user/key existence and scoped-key shape — not a live action; an existing token file is verified against the current key and must match unless `--overwrite-token`; tested live against both Docker and host instances 2026-12-13). Keys cannot exist account-less — every key needs an owning user, which is why a dedicated least-privilege user (not admin) is the pattern.
+- **Provisioning script:** `tools/provision-frontdoor-user.py` (repo) performs role+user+key creation idempotently via the APIs below (admin-creds file or env; `--check` verifies role coverage, user/key existence and scoped-key shape — not a live action; an existing token file is validated against the API (a re-fetched bearer differs byte-wise each mint, so the provisioner checks it lists the intended servers rather than comparing strings) unless `--overwrite-token`; tested live against both Docker and host instances 2026-12-13). Keys cannot exist account-less — every key needs an owning user, which is why a dedicated least-privilege user (not admin) is the pattern.
 - **API-key lifecycle:** create `PATCH /users/{id}/key/` (session auth required; admin may mint for another user —
   the fd user's own session minting once returned an auth 403, admin minting works), list `GET /users/{id}/key/`,
   retrieve bearer `GET /users/{id}/key/{key_id}/` (session required — this is how a minted key's token is read once),
@@ -74,8 +74,9 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - `POST /api/v2/servers/{id}/action/start_server` — requires server `COMMANDS` (after mask AND-ing) + authorized server.
   Response `200 {status:"ok"}` means **queued**, not started: handler audits + enqueues; `tasks.py` maps it to
   `run_threaded_server`. Re-start while running also returns 200 (observed no-op, no duplicate process). **LIVE/SPEC/SRC**
-- `POST …/action/stop_server` — same gate; maps to `stop_threaded_server()` (console `stop` by default). Poll
-  `/servers/status/` until `running:false` (observed ≈5 s incl. world save). **LIVE/SPEC/SRC**
+- `POST …/action/stop_server` — same gate; maps to `stop_threaded_server()` (console `stop` by default).
+  Front Door marks its backend stopped immediately on a successful stop call and clears its status
+  cache — no `/servers/status/` poll (Crafty stats lag ≈5 s incl. world save regardless). **LIVE/SPEC/SRC**
 - `POST …/action/restart_server` — exists (spec enum); **not used by Front Door design** (stop+start keeps states explicit). **SRC/SPEC**
 - ⚠️ Do **not** invent new action strings: unknown actions fall through `send_command` to the **server console**
   (`tasks.py` default case, verified). Other enum values (`kill_server`, `backup_server`, `update_executable`,
@@ -103,7 +104,9 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 
 ### Front Door's own trial endpoint (OUR patch — not upstream)
 - `GET/POST /api/v2/servers/{id}/front-door/` — `CONFIG` permission, Minecraft Java/Bedrock types only;
-  POST body requires all of `{enabled, auto_shutdown, idle_timeout_secs}`. Currently returns
+  POST body requires all of `{enabled, auto_shutdown, idle_timeout_secs}`.
+  `GET …/front-door/script.js` (same gate; registered before the generic tuple) serves the switch
+  JavaScript from the handler itself. Currently returns
   `available:false` (GET envelope `{status:"ok", data:{enabled, auto_shutdown, idle_timeout_secs, available, detail}}`)
   / `503 FRONTDOOR_UNAVAILABLE` (POST) when the Rust admin API is unreachable/unconfigured (proxy implemented since M7 on top of the M5 Rust admin API). **LIVE** (isolated instance only)
 
@@ -122,23 +125,29 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 | # | Spec says | Source/live truth |
 |---|---|---|
 | A1 | API keys: nothing | Full key lifecycle exists and is required (`/users/{id}/key…`); names globally unique |
-| A2 | No `/servers/status/` | Exists live/source (used for diagnostics in G-C1; wake readiness uses the MC probe) |
+| A2 | No `/servers/status/` | Exists live/source (diagnostics in G-C1; since D-025 also gates wake-ready/refusals on an explicit not-running verdict — readiness itself remains the MC probe) |
 | A3 | Create server → 200 | **201** (live + source) |
 | A4 | GET-server example = role schema (spec itself: “Likely incorrect”) | Real fields: `path`, `execution_command`, `server_ip/port`, `type`, … |
 | A5 | `/api/v2/server/{id}/webhook/{id}` (singular “server”) | Source route is `/api/v2/servers/{id}/webhook/{id}` — spec path is a typo (404 in practice) |
 | A6 | `customize`: GET/PATCH; `tasks`: POST only; task: PATCH/DELETE | Source also has DELETE customize, GET tasks, GET task |
 | A7 | Action enum as listed | Source also special-cases `eula` (undocumented); unknown actions go to the console |
 
-## Front Door client contract (implemented M1/M3; M6 hardening pending)
+## Front Door client contract (implemented M1/M3/M6)
 - Base URL + bearer token from TOML `[crafty] base_url` + `token_file` (never logged; token file `0600` outside the repo; the Rust client has no env-var config support).
   **Minting runbook:** admin session → create role (server mask `10000000…` COMMANDS-only, or as needed) →
   create dedicated user → admin-session `PATCH …/key/` → retrieve bearer once → store `0600` → delete any admin-owned test keys.
 - Treat every action `200` as *queued*: probe the backend's own Minecraft status endpoint on
   `127.0.0.1:<local port>` (2 s cadence, per-backend wake timeout) — only that probe proves readiness
-  (G-C1 measured Crafty stats lagging the process; `GET /servers/status/` is diagnostics only and is
-  not in the wake path). Stop likewise: probe until the port stops answering.
+  (G-C1 measured Crafty stats lagging the process; since D-025 `GET /servers/status/` also gates
+  wake-ready/refusals on an explicit not-running verdict, but readiness is never taken from it).
+  Stop likewise: on a successful stop call Front Door marks the backend stopped immediately and
+  clears its status cache (no port-probe poll of either kind).
 - Idempotency observed: start-while-running → 200, no duplicate. Retry policy (implemented, M6): typed HTTP errors distinguish permanent from transient — 403/404 (and other 4xx) fail the wake fast with a provisioning-actionable message and are never retried; transient failures (network/timeout/5xx) retry `start_server` up to 3 attempts with 1s/2s backoff, then readiness polling continues to the per-backend wake timeout (the start may have queued server-side despite the response error).
 - Enrollment of an additional backend = add it to the fd user's role (`PATCH /roles/{id}`) — no new key needed.
+- `PATCH /api/v2/servers/{id}/ {"java_selection": "<container JDK binary path>"}` — used by the
+  **test tooling only** (`tools/crafty_bot_run.py`) to select the era JDK inside the Crafty
+  container (`/usr/lib/jvm/java-{8,11,17,21,25}-openjdk-amd64/bin/java` on the pinned image; 8
+  via `jre/bin/java`), verified by re-GETting `execution_command`. Front Door itself never calls this. **LIVE/SRC**
 
 ## Appendix — complete upstream route catalogue (v4.11.1)
 Generated 2026-12-13 from the pinned source (`api_handlers.py` + metrics handlers at `HEAD`) cross-checked
@@ -226,3 +235,4 @@ official OpenAPI spec at all (methods may still differ — see mismatches in Dis
 | `/metrics/host` | get | get | ApiOpenMetricsCraftyHandler | `metrics/host.py` |
 | `/metrics/servers/{}` | get | get | ApiOpenMetricsServersHandler | `metrics/servers.py` |
 | `/api/v2/servers/{}/front-door` (**our trial patch, not upstream**) | get,post | — | ApiServersServerFrontDoorHandler | `api/servers/server/front_door.py` |
+| `/api/v2/servers/{}/front-door/script.js` (**our trial patch**) | get | — | ApiServersServerFrontDoorScriptHandler | `api/servers/server/front_door.py` |

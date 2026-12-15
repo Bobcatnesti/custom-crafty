@@ -4,26 +4,33 @@ Front Door is a small Rust service that sits in front of Minecraft servers
 managed by [Crafty Controller](https://craftycontrol.com). Players connect to
 Front Door instead of directly to the Minecraft server:
 
-- Server asleep → Front Door shows a **"☾ Sleeping"** entry in the server list
-  (the backend's own last-known status, faithfully reproduced) and **wakes the
-  server via Crafty** when a player joins.
+- Server asleep → Front Door answers the server-list ping with the backend's
+  own last-known status at 0 players (Front Door is invisible in the list —
+  no special "sleeping" branding), and **wakes the server via Crafty** when a
+  player actually joins.
 - The player is held on the login/config screen with keep-alives while the
-  backend starts, then **transferred** (modern eras) or relayed straight
-  through (pre-transfer eras) into the real server.
+  backend starts, then **transferred** (1.20.5+/protocol 766 and later). On
+  pre-transfer eras the client is asked to reconnect once the backend is up —
+  it is never relayed into a still-sleeping backend.
 - When nobody has played for the configured idle timeout, Front Door asks
   Crafty to **stop the server** again.
-- A Crafty **Config-page switch** enrolls servers automatically: flip it
-  on and Front Door allocates ports, starts listening, and manages the
-  server's lifecycle. State truth always lives in Front Door (`frontdoor.toml`
-  + the JSON state file), never in Crafty.
+- A Crafty **Config-page switch** enrolls servers automatically: flip it on
+  **and click Save** and Front Door provisions the automation role grant,
+  allocates ports, starts listening, and manages the lifecycle. State truth
+  always lives in Front Door (`frontdoor.toml` + the JSON state file), never
+  in Crafty.
 
-This guide covers building, deploying (both supported shapes), the Crafty
-patch, day-to-day operations, troubleshooting, and — in depth — how to repair
-the Crafty patch after a Crafty update breaks it.
+**Order of work in this guide: patch Crafty first (§3)** — the switch cannot
+appear until the patch is in — then build/configure Front Door (§§4–7),
+enroll (§8), and verify a real first wake (§10).
 
 > **Finish-line document.** If you only read one file before deploying, read
-> §2 (deployment shapes) and §8 (ports). If Crafty updates break the patch,
-> go straight to §12.
+> §2 (deployment shapes), §9 (ports & firewall), and §16 (limitations — read
+> the online-mode warning before choosing server settings). If Crafty updates
+> break the patch, go straight to §14.
+
+> Visual companion (patch-first screenshot walkthrough, captured in Edge
+> against the dev instance): [INSTALL-SCREENSHOTS.md](INSTALL-SCREENSHOTS.md).
 
 ---
 
@@ -31,10 +38,16 @@ the Crafty patch after a Crafty update breaks it.
 
 | Component | Requirement |
 |---|---|
-| Crafty Controller | 4.x (patch verified live on **4.11.1**, commit `c5c08eff`). Minecraft Java + Bedrock servers only. |
-| Rust toolchain | stable via rustup (user-local install is fine, no admin rights needed). `cargo` must be on your PATH for the build machine only. |
-| A JDK per Minecraft era | Only needed if Crafty runs servers on the host without its own JVMs. The official Crafty Docker image bundles JDK 8/11/17/21/25 — nothing extra to install for the Docker shape. |
-| OS | Linux x86_64 recommended (the documented Docker shape). The Rust binary also builds/runs on Windows/macOS for same-host loopback deployments and tests. |
+| Crafty Controller | **4.11.1** (commit `c5c08eff…`, image digest pinned in [DECISIONS.md](DECISIONS.md) D-002). The patch is verified live only on this version; §3's gates refuse other versions unless you deliberately override. Minecraft Java + Bedrock servers only. |
+| Rust toolchain | Stable via rustup (user-local install is fine, no admin rights). The project sets `rust-version = "1.85"` in `Cargo.toml` — older toolchains fail with cryptic errors. Build machine only; the deploy host needs no Rust. |
+| Python 3 | For `tools/provision-frontdoor-user.py` and `crafty-patch/reapply.py` (both stdlib-only). |
+| git, curl, openssl | Clone/apply commands, API smoke tests, token generation. |
+| Docker + compose | Shape §2a only. |
+| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the pinned image ships JDK 8/11/17/21/25 — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
+
+OS: **Linux x86_64 is the supported deploy target** (both shapes below are
+documented/tested there). The binary also builds for same-host dev use on
+Windows/macOS, but that path is untested in this repo — don't deploy it there.
 
 Front Door itself has **no runtime dependencies** beyond the single binary,
 its TOML config, the JSON state file, and `profiles.json`.
@@ -44,7 +57,7 @@ its TOML config, the JSON state file, and `profiles.json`.
 Front Door always runs as a **separate host process next to Crafty** — never
 inside the Crafty container (its wake/stop calls go through the Crafty HTTP
 API; the container's `sudo -u crafty` launcher strips environment variables,
-which is why configuration reaches the patch through files — see §5).
+which is why configuration reaches the patch through files — §5).
 
 ### 2a. Docker Crafty (recommended, the tested shape)
 
@@ -54,308 +67,444 @@ players ──► Front Door (host process) ──► 127.0.0.1:<published port>
                 └──────────── Crafty HTTP API (scoped token) ◄───────────────┘
 ```
 
-- Minecraft servers bind **loopback/container ports only**; docker-proxy
-  publishes a port range (the reference compose publishes `25600-25699`).
-  Front Door's public listeners must bind **outside** that range.
+- Minecraft servers bind **container ports only**; compose publishes a host
+  range (the reference compose publishes `25600-25699`, host port = container
+  port). Front Door's public listeners bind **outside** that range.
 - Crafty reaches Front Door's admin API at `http://host.docker.internal:<port>`
-  — your compose needs `extra_hosts: ["host.docker.internal:host-gateway"]`
-  (examples below).
+  — compose needs `extra_hosts: ["host.docker.internal:host-gateway"]`.
+  ⚠ That name resolves to the Docker **gateway** IP, not loopback, so in this
+  shape `[admin] bind` must be the gateway IP (§6), discoverable with
+  `ip -4 addr show docker0` (dev instance: `172.17.0.1`). A `127.0.0.1` bind
+  silently never accepts container connections — the panel switch would show
+  "Unavailable" forever.
 - Token/URL files live in Crafty's persisted `app/config` volume (§5), so
   they survive container recreates. The patch files themselves live in the
-  container layer — §12 covers re-applying them after recreates/updates.
+  container layer — §3/§14 cover re-applying them after recreates/updates.
 
 ### 2b. Same-host (Crafty on bare metal, loopback backends)
 
 Crafty launches Minecraft on the host; servers bind `127.0.0.1`. Front Door
-runs beside it, backends use `loopback_bind = true` (the default), and ports
-are allocated from disjoint public/local ranges (§7). Simpler networking,
-same patch and enrollment flow.
+runs beside it, backends use `loopback_bind = true` (the default), the admin
+API binds `127.0.0.1`, and ports are allocated from disjoint public/local
+ranges (§9). Simpler networking, same patch and enrollment flow.
 
-## 3. Build Front Door
+## 3. Patch Crafty first
+
+The patch adds the Config-page Front Door switch, its API handler, and a
+credits card. It is deliberately minimal — the config template carries ~22
+added lines (the switch JavaScript is served by the handler itself at
+`…/front-door/script.js`), so Crafty updates rarely conflict. Rationale:
+[crafty-patch/README.md](../crafty-patch/README.md). Visual walkthrough of
+this whole section: [INSTALL-SCREENSHOTS.md](INSTALL-SCREENSHOTS.md) Step 0.
+
+```bash
+# 1. Fresh checkout of the pinned Crafty (4.11.1). Keep it: you rebuild from it.
+git clone <crafty-repo> <crafty-clone> && git -C <crafty-clone> checkout v4.11.1
+
+# 2a. Fast path — apply the shipped patch (absolute path, run in the clone):
+git -C <crafty-clone> apply /abs/path/to/custom-crafty/crafty-patch/front_door_config_switch.patch
+
+# 2b. …or the reapply script (same fast path + anchor fallback + safety gates):
+python3 crafty-patch/reapply.py /path/to/crafty-checkout
+```
+
+`reapply.py` gates (each refusal is loud and writes nothing): tree
+`app/config/version.json` must be the pinned **(4, 11, 1)** unless
+`--allow-untested` (a missing/unparseable `version.json` warns and skips
+this gate — fixture trees only); the `.patch` must touch exactly the expected 4 files;
+the Crafty symbols the handler couples to must exist (probe); in anchor mode
+every anchor must match exactly once before anything is written. The credits
+card is cosmetic — a missing credits anchor warns and skips.
+
+Then rebuild/redeploy Crafty from the patched source and restart it
+(template/handler changes need a restart; there is no autoreload). For a
+dev/test container, copying the four files in is equivalent **for testing
+only** (use YOUR container name — there is no canonical `crafty` name):
+
+```bash
+docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
+docker cp <clone>/app/classes/web/routes/api/api_handlers.py             <your-container>:/crafty/app/classes/web/routes/api/api_handlers.py
+docker cp <clone>/app/frontend/templates/panel/server_config.html        <your-container>:/crafty/app/frontend/templates/panel/server_config.html
+docker cp <clone>/app/frontend/templates/panel/credits.html              <your-container>:/crafty/app/frontend/templates/panel/credits.html
+docker restart <your-container>
+```
+
+Survival rule: files copied into a container survive `docker restart` but
+**not** a recreate/rebuild. Anything durable must be baked into the image you
+deploy from. Verify in the panel: log in → open a Minecraft server → Config
+page shows the Front Door switch + auto-shutdown + idle-minutes above Save,
+and Credits shows the Front Door Patch card (screenshots in the companion
+doc). If the switch settles on "Unavailable", that's §§5–6, not the patch.
+
+## 4. Build Front Door and lay out the install
 
 ```bash
 git clone https://github.com/Bobcatnesti/custom-crafty.git
 cd custom-crafty
 cargo build --release
+cargo test && cargo clippy --all-targets   # sanity: 70 unit tests pass, clippy clean
 # binary: target/release/frontdoor
 ```
 
 If `cargo` is missing, install rustup user-local (no sudo):
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, then
+`export PATH="$HOME/.cargo/bin:$PATH"`. (Windows: rustup installer from
+<https://rustup.rs>; dev only, see §1.)
+
+Install layout (used by the config example and the systemd unit in §7):
 
 ```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-export PATH="$HOME/.cargo/bin:$PATH"
+sudo mkdir -p /etc/frontdoor /var/lib/frontdoor /opt/frontdoor
+sudo cp target/release/frontdoor /opt/frontdoor/
+sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD updates rows in place
 ```
 
-(Windows: use the rustup installer from <https://rustup.rs>; the same-host
-shape works, Docker does not.)
+**Preflight checklist** (do all of it before first start):
 
-Sanity checks before first deploy:
-
-```bash
-cargo test            # 70 unit tests, all must pass
-cargo clippy --all-targets
-```
-
-## 4. Apply the Crafty patch
-
-The patch adds the Config-page Front Door switch, its API handler, and a
-credits card. It is deliberately minimal — templates carry ~22 added lines on
-the config page (the switch JavaScript is served by the handler itself), so
-Crafty updates rarely conflict. Full rationale: `crafty-patch/README.md`.
-
-```bash
-# In a pristine Crafty 4.11.1 checkout:
-git -C <crafty-clone> apply /abs/path/to/custom-crafty/crafty-patch/front_door_config_switch.patch
-```
-
-Or use the reapply script (§12), which does the same thing with an
-anchor-based fallback:
-
-```bash
-python3 crafty-patch/reapply.py /path/to/crafty-checkout
-```
-
-Then rebuild/redeploy Crafty (template/handler changes need a Crafty
-**restart**; there is no autoreload). For the Docker shape used during
-development, copying the four patched files into the container and restarting
-it is equivalent:
-
-```bash
-docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py \
-  crafty:/crafty/app/classes/web/routes/api/servers/server/front_door.py
-docker cp <clone>/app/classes/web/routes/api/api_handlers.py \
-  crafty:/crafty/app/classes/web/routes/api/api_handlers.py
-docker cp <clone>/app/frontend/templates/panel/server_config.html \
-  crafty:/crafty/app/frontend/templates/panel/server_config.html
-docker cp <clone>/app/frontend/templates/panel/credits.html \
-  crafty:/crafty/app/frontend/templates/panel/credits.html
-docker restart crafty
-```
+- [ ] **Tokens generated, both sides, same strings.** Admin token:
+      `openssl rand -hex 32 > /etc/frontdoor/admin-token.txt; chmod 600 …`
+      The *same string* goes into Crafty's `frontdoor-admin-token.txt` (§5)
+      — and that in-container copy must be readable by the in-container
+      `crafty` user (`docker exec <your-container> id crafty` tells you who;
+      a host-owned `0600` file it cannot read is the #1 "Unavailable" cause).
+- [ ] **Directories** above exist, owned by the user Front Door will run as
+      (it must write the state dir, update `profiles.json` for auto-created
+      rows, and write journal temp files inside each backend's `server_dir`).
+- [ ] **A seed backend is kept forever.** Startup validation hard-requires
+      ≥1 `[[backends]]` entry — even enroll-only installs bail with
+      `at least one [[backends]] entry is required` without one. Hand-write
+      your first backend in §6 (you need its Crafty UUID — it's the `id=` in
+      the panel URL — and its host `server_dir`, i.e. your compose servers
+      volume path + `/<uuid>`).
+- [ ] **Absolute paths everywhere** in the config (relative paths resolve
+      against the working directory — `profiles_file` tries the config
+      directory first, then the cwd; `state_file` is cwd-relative. Absolute
+      paths remove the ambiguity under systemd).
+- [ ] Docker shape only: admin `bind` = gateway IP (§2a/§6), compose
+      publishes the `bind_port_base` range (§§6/9).
 
 ## 5. Provision Crafty access (one-time)
 
 Front Door needs a **scoped** Crafty API key limited to lifecycle actions on
-enrolled servers — never the admin password.
+enrolled servers — never the admin password. ⚠ Trap: a scoped key created on
+the **superuser/admin account sees zero servers**. The supported route is a
+dedicated user + role (the bundled provisioner does exactly this,
+idempotently; `--check` re-verifies role/user/key coverage afterwards):
 
-1. In Crafty, create a user (convention: `frontdoor`) and an API key for it,
-   or use the bundled provisioner (recommended; idempotent):
+```bash
+python3 tools/provision-frontdoor-user.py \
+  --base-url https://<crafty-host>:8444 --insecure \
+  --admin-creds-file /path/to/default-creds.txt \
+  --server-id <crafty-server-uuid> \
+  --key-name frontdoor \
+  --token-out /etc/frontdoor/crafty-token.txt
+```
 
-   ```bash
-   python3 tools/provision-frontdoor-user.py \
-     --base-url https://<crafty-host>:8444 --insecure \
-     --admin-creds-file /path/to/default-creds.txt \
-     --server-id <crafty-server-uuid> \
-     --key-name frontdoor \
-     --token-out /path/to/frontdoor-token.txt
-   ```
+The provisioner merges the automation role grant per server and writes the
+token to a **0600** file (on first user creation it also writes a
+`<token>.user-password` sidecar — keep it with the token file, same
+permissions). Front Door refuses token
+files that are group/world-readable or shorter than 8 characters. **Token
+rotation:** Front Door reads its Crafty token once at startup — after
+rotating the key on the Crafty side, restart Front Door.
 
-   The provisioner creates/merges the automation role grant per server and
-   writes the token to a **0600** file. Front Door refuses token files that
-   are group/world-readable or shorter than 8 characters.
+Point the patch at Front Door's admin API. In Docker the launcher strips
+`FRONTDOOR_*` env vars, so use the config-dir files (persisted volume):
 
-2. Point the patch at Front Door's admin API. In Docker the launcher strips
-   `FRONTDOOR_*` env vars, so use the config-dir files (persisted volume):
+```
+/crafty/app/config/frontdoor-admin-url.txt        → http://host.docker.internal:26565
+/crafty/app/config/frontdoor-admin-token.txt      → the admin token from §4 (same string)
+/crafty/app/config/frontdoor-server-dir-prefix.txt → host-side servers-dir prefix
+```
 
-   ```
-   /crafty/app/config/frontdoor-admin-url.txt      → http://host.docker.internal:26565
-   /crafty/app/config/frontdoor-admin-token.txt    → the admin bearer token (0600)
-   /crafty/app/config/frontdoor-server-dir-prefix.txt → host-side servers-dir prefix
-   ```
-
-   (Same-host installs may use env vars `FRONTDOOR_ADMIN_URL`,
-   `FRONTDOOR_ADMIN_TOKEN`, `FRONTDOOR_SERVER_DIR_PREFIX` instead.)
-
-3. Front Door reads its own Crafty token from `token_file` in
-   `frontdoor.toml` (§6) — the same 0600 file.
+(The automation role **must already exist** before anyone flips a switch —
+provision first, enroll second; the handler aborts enrollment if the role is
+missing. A wrong server-dir prefix makes auto-register fall back to the
+in-container path, which Front Door on the host cannot see.) Same-host
+installs may use env vars `FRONTDOOR_ADMIN_URL` / `FRONTDOOR_ADMIN_TOKEN` /
+`FRONTDOOR_SERVER_DIR_PREFIX` instead.
 
 ## 6. `frontdoor.toml` reference
 
-Minimal same-host example (one backend — usually you enroll via the switch
-instead of hand-writing backends; see §7):
+Minimal **same-host** example (Docker-shape differences flagged inline).
+⚠ At least one `[[backends]]` seed is mandatory (§4) — enrollments add more:
 
 ```toml
 state_file = "/var/lib/frontdoor/state.json"
-profiles_file = "/opt/frontdoor/profiles.json"   # ship the repo's profiles.json
+profiles_file = "/opt/frontdoor/profiles.json"
 
 [crafty]
-base_url = "https://192.168.1.244:8444"
+base_url = "https://<crafty-host>:8444"     # your Crafty's real address (e.g. its LAN IP on a trusted LAN)
 token_file = "/etc/frontdoor/crafty-token.txt"
-allow_insecure_tls = false   # true only for dev instances with self-signed certs
+allow_insecure_tls = true   # stock Crafty ships a self-signed cert; see TLS note below
 
-[limits]
+[limits]                                # optional; shown at reduced values — defaults are 1000 / 50
 max_total_connections = 100
 max_waiting_per_backend = 10
 
 [admin]
-bind = "127.0.0.1"           # loopback only (host.docker.internal reaches it in Docker shape via gateway)
+bind = "127.0.0.1"        # same-host. Docker shape: bind = "<docker gateway IP>" instead (§2a)
 port = 26565
-token_file = "/etc/frontdoor/admin-token.txt"
+token_file = "/etc/frontdoor/admin-token.txt"   # required whenever bind is set; 0600, >= 8 chars, same string as §5
 
 [enroll]
-enabled = true               # required for Config-page switch auto-enroll
-transfer_host = "192.168.1.10"  # host/IP players use in Transfer packets
-loopback_bind = false        # false = Docker shape (allocate bind port), true = same-host
-port_mode = "allocate"       # "allocate" (FD picks ports) or "crafty" (Crafty record port is truth)
+enabled = true            # required for Config-page auto-enroll (§8)
+transfer_host = "192.168.1.10"   # host/IP players use in Transfer packets (must be reachable BY players)
+loopback_bind = true      # same-host. Docker shape: false (allocate + journal bind_port)
+port_mode = "allocate"    # "allocate" (FD picks ports) or "crafty" (Crafty record port is truth)
+# public_port_base = 25700   # optional; defaults shown. Public ports allocated from here…
+# bind_port_base = 25600     # …and backend bind ports from here. Size your compose publish range to match.
 
 [[backends]]
 id = "my-server"
 name = "My Server"
-crafty_server_id = "<crafty-uuid>"
-public_port = 25565
-local_port = 25566
+crafty_server_id = "<crafty-uuid>"          # panel URL id=…
+public_port = 25565                          # player-facing, outside any Docker publish range
+local_port = 25566                           # same-host: backend's loopback port.
+                                             # Docker: the HOST published port (see bind_port).
+# bind_port = 25566                        # Docker offset publishes only: the CONTAINER port
+                                             # journaled into server.properties (25570->25565 style).
 transfer_host = "192.168.1.10"
-server_dir = "/path/to/crafty/data/servers/<crafty-uuid>"
-loopback_bind = false
+server_dir = "/path/to/crafty/data/servers/<crafty-uuid>"   # host-side path (journaling writes here)
+loopback_bind = true                         # Docker shape: false
 max_players = 20
 wake_timeout_secs = 240
 idle_timeout_secs = 300
 auto_shutdown = true
 ```
 
-Key semantics:
+TLS, honestly: a stock Crafty serves a self-signed certificate (SANs
+typically `localhost`/its LAN IP as generated). `allow_insecure_tls = true`
+accepts that and is **only accepted for private/LAN Crafty addresses** — use
+it on a trusted LAN, never across untrusted networks. With verification on
+(`false`), Crafty needs a certificate chaining to a **publicly trusted** CA
+with a SAN matching `base_url` — the client uses webpki roots only; there is
+no custom-CA config option, so "add your internal CA to the system store"
+does not work. Provisioner `--insecure` is the CLI equivalent for that tool.
 
-- **`state_file`** — JSON registry of admin-enrolled backends. Back it up;
-  TOML `[[backends]]` are seeds reconciled into it at startup.
-- **`profiles_file`** — packet IDs/era flags per Minecraft protocol
-  (data, not code). Missing rows are auto-created from backend status pings
-  and marked `auto_generated` — verify/correct them with
-  `tools/extract_profile.py` before trusting exotic versions (§10).
-- **`[admin]`** — loopback admin API used by the Crafty patch. Token file is
-  required for any bind and must be 0600, ≥8 chars. Omit `bind` to disable.
-- **`[enroll]`** — auto-enroll requires `enabled = true`. Port modes:
-  - `allocate`: Front Door allocates disjoint public/bind ports from the
-    `[enroll]` bases and journals the bind port into `server.properties`;
-    the Crafty record port is synced to the allocated bind port.
-  - `crafty`: the Crafty record port is authoritative (bind = public =
-    record port, requires `public_bind` on a specific non-loopback IP);
-    Front Door only wakes/stops. Use when your compose already publishes
-    per-server ports deliberately.
-- **Per-backend** `wake_timeout_secs` (how long a held player waits),
-  `idle_timeout_secs` + `auto_shutdown` (idle-stop policy, also switchable
-  from the Config page — UI minutes ↔ Rust seconds internally).
-- **Bedrock backends** add `public_udp_port` / `local_udp_port` (same number
-  serves RakNet UDP and NetherNet TCP signaling). See `docs/ARCHITECTURE.md`
-  for the dual-transport details.
+Field semantics (complete list — anything not here doesn't exist):
 
-Run it:
+| Area | Field | Default / notes |
+|---|---|---|
+| top | `state_file` | JSON registry of enrolled backends (backup it, §11). TOML backends are seeds reconciled into it at startup. |
+| top | `profiles_file` | Packet IDs/era flags per protocol. Missing rows auto-created from status pings (`auto_generated` candidates — §12). |
+| `[crafty]` | `base_url`, `token_file`, `allow_insecure_tls` | Token read once at startup (restart FD after rotating it). |
+| `[admin]` | `bind` (omit = **disabled**), `port`, `token_file` | Token required for any bind, 0600, ≥8 chars. |
+| `[limits]` | `max_total_connections`, `max_waiting_per_backend` | Defaults **1000 / 50**. |
+| `[runtime]` | `worker_threads` | Optional Tokio worker count; leave unset unless measured (D-015). |
+| `[enroll]` | `enabled`, `transfer_host`, `loopback_bind`, `port_mode` | `allocate`: FD allocates disjoint public/bind ports from the bases and journals the bind port; Crafty record port synced to it. `crafty`: Crafty record port is authoritative (bind = public = record **when `public_bind` is set**; Front Door only wakes/stops). |
+| `[enroll]` | `public_port_base`, `bind_port_base` | Defaults **25700 / 25600**. |
+| `[enroll]` / backend | `public_bind` | Optional specific IP for the public listener. In `crafty` mode this is what makes public == record port legal; a specific non-loopback IP may also reuse a publish-range number (D-022) — never bind `0.0.0.0` into the Docker range. |
+| backend | `id`, `name`, `crafty_server_id`, `server_dir` | Identity + host paths. |
+| backend | `public_port`, `local_port`, `bind_port` | `bind_port` unset/0 = `local_port`. Docker offset publish (`host 25666 → container 25565`): `local_port = 25666`, `bind_port = 25565`. Must be settable or such publishes are inexpressible. |
+| backend | `wake_timeout_secs`, `idle_timeout_secs`, `auto_shutdown`, `max_players` | Hold wait; idle-stop policy (UI minutes ↔ Rust seconds). |
+| backend | `loopback_bind` | `true` = same-host (journal writes `server-ip=127.0.0.1`); `false` = Docker (blank `server-ip`, journals `bind_port`). |
+| `[enroll]` | `protocol_version`, `version_name` | Optional seeds for auto-enrolled backends' sleeping status before first discovery (otherwise a minimal stub until the first ping). |
+| backend | `transfer_host` | Overrides `[enroll]` for this backend. |
+| backend | `protocol_version`, `server_version_name`, `motd` | Optional seeds for the sleeping status before first discovery (otherwise the first sleeping entry is a minimal stub until the backend runs once). |
+| backend (Bedrock) | `public_udp_port`, `local_udp_port` | `0` = disabled / same-as-public. Same number serves RakNet UDP + NetherNet TCP signaling (TCP/UDP spaces are separate — sharing the number across transports is by design). Same-host shapes need public ≠ effective local UDP (config validation enforces it unless `public_bind` is specific). |
+
+⚠ **Bedrock auto-enroll limitation:** flipping the switch enrolls a
+Java-shaped backend (`public_udp_port = 0`) — no Bedrock listener spawns
+until you add the UDP fields above to that backend (add them to its TOML
+entry under the **same backend id** and restart Front Door — or unregister
+it via `POST /backends/{id}/unregister` and re-register with the fields;
+a fresh register under a new id collides on the Crafty UUID) and confirm with
+`GET /backends` that `public_udp_port > 0`. A Bedrock server enrolled only via
+the switch will answer Java status on its public TCP port and nothing on UDP.
+
+## 7. Run Front Door
 
 ```bash
-frontdoor --config /etc/frontdoor/frontdoor.toml
-# logs go to stdout/stderr; use systemd/journald or your supervisor of choice
+/opt/frontdoor/frontdoor --config /etc/frontdoor/frontdoor.toml
+# logs to stdout/stderr; RUST_LOG=debug for troubleshooting (INFO is default)
+curl -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" \
+  http://127.0.0.1:26565/health     # same-host; Docker shape: use the gateway bind IP from the HOST
 ```
 
-## 7. Ports & firewall
-
-| Listener | Default | Notes |
-|---|---|---|
-| Player-facing TCP per backend | allocated (≥26000s in examples) | Must **never** collide with the Docker publish range (`25600-25699` in the reference compose) — docker-proxy holds those host ports. |
-| Backend local TCP | loopback / published range | Inside Crafty container or host loopback only. Never bind `0.0.0.0` publicly. |
-| Bedrock UDP per backend | allocated | Same number also used for NetherNet TCP signaling. |
-| Admin API | `127.0.0.1:26565` | Loopback only. In Docker shape the container reaches it via `host.docker.internal` — firewall the host gateway accordingly; never expose publicly. |
-| Crafty API | your Crafty bind | **Never public.** Front Door reaches it over LAN/localhost with the scoped token. |
-
-Startup validates port disjointness and fails loudly on conflicts
-(`PORT_IN_USE` surfaces in the admin status, logs, and the Crafty panel).
+Recommended: the shipped sample unit [`examples/frontdoor.service`](../examples/frontdoor.service)
+(user, `WorkingDirectory=/opt/frontdoor`, restart-on-failure, ordered after
+Docker). Adjust the user/paths to §4's layout, then
+`systemctl enable --now frontdoor`. Token-file permission/length refusals
+and the ≥1-backend validation bail appear at startup — read the first error
+lines (raise verbosity with `RUST_LOG=debug` if needed) before touching
+anything else.
 
 ## 8. Enrolling a server (day-one walkthrough)
 
-1. Start Front Door with `[enroll] enabled = true`.
-2. Open the server's **Config** page in Crafty → flip **Front Door** on
-   (the switch only renders for Minecraft Java/Bedrock servers, and saving
-   requires the CONFIG permission).
-3. On first enable Front Door auto-enrolls: grants its automation role
-   `COMMANDS` on that server (existing grants preserved, audit-logged),
-   allocates ports, journals `server.properties`, and starts listening.
-   Disabling reverts `server.properties` from the journal.
-4. Test: ping the public port in your server list — asleep servers show the
-   sleeping entry; join → server wakes, you are held briefly, then dropped
-   into the world. Leave → after the idle timeout the server stops itself.
+Prerequisites, in order: patch live (§3) → provisioner run (§5, role exists)
+→ Front Door running with `[enroll] enabled = true` (§§6–7) → seed backend
+kept (§4).
+
+1. Open the server's **Config** page in Crafty (Minecraft Java/Bedrock only;
+   saving requires the CONFIG permission).
+2. Flip **Front Door** on — **and click Save**. The switch has no form
+   `name`; it is POSTed only by the Save handler. Flipping and navigating
+   away does nothing.
+3. On save-enable Front Door auto-enrolls: grants its automation role
+   `COMMANDS` (existing grants preserved, audit-logged), allocates ports,
+   journals `server.properties`, and starts listening. Flip off **and Save**
+   to revert `server.properties` from the journal and stop listening.
 
 Manual enrollment (API, for scripting):
 
 ```bash
-curl -H "Authorization: Bearer $(cat admin-token.txt)" \
+curl -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" \
   -H 'Content-Type: application/json' \
-  -d '{"crafty_server_id":"<uuid>","name":"My Server","server_dir":"/path/servers/<uuid>","enabled":true}' \
-  http://127.0.0.1:26565/backends/auto-register
+  -d '{"crafty_server_id":"<uuid>","name":"My Server","server_dir":"/path/servers/<uuid>","enabled":true,"bind_port_hint":25566}' \
+  http://<admin-bind>:26565/backends/auto-register
+curl -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" http://<admin-bind>:26565/backends
+curl -X POST -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" \
+  http://<admin-bind>:26565/backends/<id>/unregister
 ```
 
-## 9. Operations
+`<admin-bind>` is `127.0.0.1` same-host, the gateway IP from the host in the
+Docker shape. `bind_port_hint` is **required** in loopback and `crafty`
+port modes, ignored in `allocate`. There is no `DELETE` route (405) — the
+unregister route above is the only one; TOML-managed backends cannot be
+unregistered via API by design (startup would resurrect them).
 
-- **Logs**: Front Door logs to stdout (INFO/WARN/ERROR). Wake, hold, transfer
-  and idle-stop decisions are all logged with the backend id. Crafty-side
+## 9. Ports & firewall
+
+| Listener | Default | Notes |
+|---|---|---|
+| Player-facing TCP per backend | allocated from `public_port_base` (**25700**) | Must **never** collide with the Docker publish range (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback `public_bind` IP may reuse a range number (D-022). |
+| Backend local TCP | `bind_port_base` (**25600**) in allocate mode | Loopback (same-host) or container-published (Docker) only. Never bind `0.0.0.0` publicly. |
+| Bedrock | allocated | `public_udp_port` (UDP) + same number (TCP signaling). |
+| Admin API | off unless `[admin] bind` set (`26565` in examples) | Loopback or Docker gateway only. **Never** forward it at your router. |
+| Crafty API | your Crafty bind | **Never public.** Front Door reaches it over LAN/localhost with the scoped token. |
+
+Router/host firewall: forward **only** Front Door's public ports (TCP, plus
+UDP+TCP for Bedrock). Never forward admin, the backend/publish range, or
+Crafty. On the host firewall, allow the public ports from the internet and
+the admin bind only from loopback / the Docker bridge. Startup validation
+bails the whole process on TOML-level duplicate/conflicting ports;
+`FRONTDOOR_PORT_IN_USE` is different — a per-backend listener bind failure
+recorded as `start_error` (enroll returns 409) while other backends keep
+running (§13).
+
+## 10. Verify the first wake (checklist)
+
+- [ ] **Sleeping entry looks like the backend itself**: same name/MOTD/
+      max-players as the real server, `players.online = 0` — Front Door adds
+      no "sleeping" text. A never-started backend shows a minimal stub until
+      it has run once or you seed `protocol_version`/`server_version_name`.
+- [ ] **Pinging never wakes** (status probes don't start servers) — that's
+      success, not failure. Joining does.
+- [ ] Join an asleep server: you may be held for up to `wake_timeout_secs`
+      (first boot + worldgen can take minutes). Modern eras then Transfer
+      you in; pre-transfer/mismatched clients are asked to reconnect once
+      up — "hang, then a reconnect message" there is by design.
+- [ ] Admission can kick you **without waking anything**: non-whitelisted
+      players, and `online-mode` servers (all versions — see §16) may be
+      refused by design before wake. Don't debug the backend for an
+      admission kick; check FD logs.
+- [ ] `transfer_host` must be an address **players** can reach (a LAN IP for
+      LAN players, a public name/IP beyond it — `127.0.0.1` only works for
+      same-machine testing).
+- [ ] Confirm the loop end-to-end: `GET /backends` shows it live → leave →
+      after `idle_timeout_secs` Crafty stops it and the entry goes back to
+      the sleeping (0-player) form. Crafty audit log shows start/stop;
+      FD logs show wake/hold/transfer/idle-stop with the backend id.
+
+## 11. Operations
+
+- **Logs**: stdout (INFO/WARN/ERROR); `RUST_LOG=debug` for detail. Crafty-side
   actions appear in Crafty's audit log.
 - **State files**: `state.json` (registry), `<id>-properties-journal.json`
-  (journaled `server.properties` edits, next to the state file),
-  `<id>-last-seen.json` (sleeping-status cache). Back up the state directory.
-- **`server.properties` journaling**: enabling a backend rewrites `server-ip`
-  / `server-port` / `accepts-transfers` to Front Door's values and journals
-  the originals; disabling restores them. If Front Door crashes mid-disable,
-  startup reconciliation restores automatically. Never hand-edit those keys
-  while a backend is enrolled — change them through the switch instead.
-- **Unregistering**: `DELETE /backends/{id}` (admin API) or remove from TOML
-  and restart. TOML-managed backends cannot be unregistered via API (by
-  design — startup would resurrect them).
-- **Upgrading Front Door**: rebuild, replace the binary, restart. State and
-  journals are forward-compatible; `profiles.json` rows are additive.
+  (journaled `server.properties` edits, beside the state file),
+  `<id>-last-seen.json` (sleeping-status cache, loaded once at startup).
+- **Backup**: stop Front Door, then snapshot **as one consistent set**:
+  `frontdoor.toml`, `profiles.json`, `state.json` + journals. If journals are
+  lost, enrolled `server.properties` keep Front Door's values — recover by
+  restoring `server-ip`/`server-port`/`accepts-transfers` from your pre-enroll
+  snapshot (or the Crafty record port), then flip the switch off/on to
+  re-journal cleanly.
+- **`server.properties` journaling**: enabling rewrites
+  `server-ip`/`server-port`/`accepts-transfers` and journals the originals;
+  disabling restores them; a crash mid-disable is reconciled at next startup.
+  Never hand-edit those keys while enrolled.
+- **Upgrading Front Door**: backup (§above) → replace binary → restart →
+  §10 checklist. The state schema is hard-versioned (`version == 1`, no
+  migration mechanism) — keep the previous binary + backup until the new one
+  passes §10; rollback = old binary + restored backup. `profiles.json` rows
+  are additive across upgrades.
+- **Token rotation**: Crafty token is read once at startup — rotate the key
+  in Crafty, then restart Front Door. Admin-token rotation likewise needs
+  the same new string on both sides (§5) before restart.
+- **Uninstall, in this order**: (1) flip every switch **off** and Save
+  (restores `server.properties`); (2) stop/disable the Front Door service;
+  (3) remove the Crafty patch per §14.7; (4) delete tokens/dirs. Stopping FD
+  alone leaves journaled properties in place.
 
-## 10. Minecraft versions & profiles
+## 12. Minecraft versions & profiles
 
-- Supported/tested set: see the verified table in `docs/ARCHITECTURE.md`
-  (all 51 Java protocol representatives 47–778 live-verified through real
-  Crafty with a bot player; Bedrock RakNet-era tested, NetherNet-era status
-  tested with reply relay — full NetherNet sessions need a real signed-in
-  Bedrock client, §14).
+- All **51 rows** in `profiles.json` (protocols 47–778) are live-verified
+  end-to-end through real Crafty with the bot player (2026-12-15 sweep; see
+  the table and per-era detail in [ARCHITECTURE.md](ARCHITECTURE.md) and the
+  record in [CONTINUATION.md](CONTINUATION.md)). Bedrock: RakNet-era tested;
+  NetherNet-era status/signaling tested, full sessions need a real signed-in
+  client (§16).
 - Front Door learns a backend's protocol from its own status ping. A missing
-  `profiles.json` row is auto-created (`auto_generated: true`) — treat those
-  as **candidates**: correct them from the version's jar data report with
-  `tools/extract_profile.py`, live-test, then the row is trustworthy.
-- **Never guess packet IDs.** IDs differ per version; sources in order:
-  jar data report → minecraft-data → wiki (which documents only the newest
-  protocol). See `docs/UPDATING.md`.
+  row is auto-created (`auto_generated: true`) — treat those as
+  **candidates**: correct them from the version's jar data report with
+  `tools/extract_profile.py`, live-test (tokens in
+  [SMALL-MODEL-GUIDE.md](SMALL-MODEL-GUIDE.md)), then the row is trustworthy.
+- **Never guess packet IDs.** IDs differ per version; sources in order: jar
+  data report → minecraft-data → wiki (which documents only the newest
+  protocol). Procedure: [UPDATING.md](UPDATING.md) §5.
 
-## 11. Troubleshooting
+## 13. Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|
-| Panel switch shows "Unavailable" | Front Door admin API unreachable from Crafty: check `frontdoor-admin-url.txt` (Docker: `host.docker.internal:<port>` + compose `extra_hosts`), token file present/0600, FD running. |
-| Switch flips but server never enrolls | `[enroll] enabled` false, automation role missing (run the provisioner once), or `server_dir` prefix wrong (auto-register needs the host-side servers path). Check Crafty audit log + FD logs. |
-| `FRONTDOOR_PORT_IN_USE` in panel | Another process owns the allocated/record port. Free it or change the allocation. FD refuses to relay (wrong-server guardrail) — this is protective, not a bug. |
-| Players hang in "logging in…" then drop | Backend failed to start: check Crafty console for the server; verify JDK selection matches the Minecraft version (`java_selection`); check FD wake timeout vs slow first boot (world generation). |
-| Server never idle-stops | `auto_shutdown` off (Config page switch), or players still connected. Check `idle_timeout_secs` (UI shows minutes). |
-| Sleeping entry shows wrong name/version | Stale last-seen cache from a previous jar in that dir; start the backend once so FD refreshes discovery, or delete `<id>-last-seen.json` while stopped. |
-| Crafty wedged (start issued, nothing launches) | Known Crafty command-consumer flake. Restart the Crafty container (`docker restart <crafty>`); patch files in the container layer survive, data volume untouched. The test runner does this automatically on retry. |
-| TLS errors to Crafty API | `allow_insecure_tls` is dev-only. For production, use a cert Crafty trusts (public CA or your internal CA in the system store) and leave verification on. |
+| Panel switch shows "Unavailable" | Admin API unreachable/unconfigured from Crafty. Check, in order: FD running; `frontdoor-admin-url.txt` correct; `[admin] bind` matches the shape (Docker = gateway IP, **not** loopback — §2a); token strings **match** on both sides (not just present), files 0600 **and readable by the in-container `crafty` user**; `extra_hosts` present. Note "not enrolled" is also reported honestly before first enable. |
+| Switch flips (and Saves) but server never enrolls | `[enroll] enabled` false; automation role missing (provisioner must run **before** first flip, §5); wrong `frontdoor-server-dir-prefix` (auto-register falls back to the in-container path FD-on-host can't see); renamed role vs `FRONTDOOR_ROLE_NAME`. Check Crafty audit log + FD logs. |
+| Startup bail: `at least one [[backends]] entry is required` | Enroll-only config with no seed backend. Keep ≥1 `[[backends]]` forever (§4). |
+| `FRONTDOOR_PORT_IN_USE` in panel | The backend's **public listener** port is already taken (D-024): another FD backend, or docker-proxy holding a range port. Free it or change allocation; that backend is refused (409 + `start_error`) while others run. |
+| Player refused although something answers the backend port | Wrong-server guardrail (D-025): Crafty says this backend is **not running**, so FD refuses to relay to whatever squats its port. Protective — find and kill the squatter; don't "fix" FD. (Distinct symptom from `PORT_IN_USE`.) |
+| Players hang in "logging in…" then drop / reconnect | Expected on pre-transfer eras and protocol mismatch (wake-then-reconnect, §10). Else: backend failed to start (Crafty console; era JDK via `java_selection`), wake slower than `wake_timeout_secs` (first boot/worldgen), admission kick (whitelist/online-mode — §16), or `transfer_host` unreachable from the client. |
+| Server never idle-stops | `auto_shutdown` off (Config page), or players still connected. UI shows minutes; Rust config is seconds. |
+| Sleeping entry shows wrong name/version | Stale last-seen cache. Delete `<id>-last-seen.json` **while FD is stopped**, then start FD (the cache is loaded once at startup — deleting under a running FD changes nothing until restart), or just start the backend once so discovery refreshes. |
+| Crafty wedged (start issued, nothing launches) | Known Crafty command-consumer flake (simultaneous starts can wedge it). Restart the container (`docker restart <your-container>`, stagger starts); patch files in the container layer survive, data volume untouched. The test runner handles this automatically. |
+| TLS errors to Crafty API | Stock Crafty = self-signed. Private/LAN: `allow_insecure_tls = true` (§6). Verification-on requires a publicly-trusted cert on Crafty whose SAN matches `base_url`; there is no custom-CA/system-store option in the client. |
 
-## 12. Repairing the Crafty patch after a Crafty update
+## 14. Repairing the Crafty patch after a Crafty update
 
 The patch is small by design, but a Crafty update can still move lines.
 Work through this section in order; stop at the first step that succeeds.
 
-### 12.1 Symptoms
+### 14.1 Symptoms
 
-- `git apply` rejects one or more hunks, or
+- `git apply` rejects one or more hunks, or `reapply.py` refuses (version gate), or
 - the Config page renders without the Front Door switch, or
 - `/api/v2/servers/{id}/front-door/` returns 404, or
 - `frontdoor/script.js` fails to load (switch stuck on "Loading…").
 
-### 12.2 Fast path: `reapply.py`
+### 14.2 Fast path: `reapply.py`
 
 ```bash
-python3 crafty-patch/reapply.py /path/to/crafty-checkout
+python3 crafty-patch/reapply.py /path/to/crafty-checkout            # pinned 4.11.1
+python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # deliberate port to another 4.x
 ```
 
 - First tries `git apply` (clean on the pinned base and near versions).
 - Falls back to **anchor mode**: the new-file handler
   (`front_door.py`, update-proof) is extracted from the `.patch` itself;
-  the small template/handler snippets are inserted at unique anchor
-  strings. Any anchor matching ≠1 time aborts that file loudly — fix the
-  anchor (12.3), never guess-insert.
-- Idempotent: already-patched trees are detected by markers and left alone.
-- Verifies markers afterwards and byte-compiles both Python files.
+  the small template/handler snippets (route tuples **script.js first**,
+  then the generic handler) are inserted at unique anchor strings. Anchor
+  mode validates everything in memory first and **writes nothing** on any
+  failure; each snippet is marker-guarded individually, so a half-patched
+  tree heals on re-run. The credits anchor alone is non-fatal (warn + skip).
+- Idempotent: already-patched trees are fully verified, then left alone.
+- Gates before writing: version (above; missing/unparseable `version.json`
+  warns + skips — fixtures only), patch touches exactly the expected
+  4 files, and a probe for the Crafty symbols the handler couples to
+  (`BaseApiHandler`, `authenticate_user`, the five `RolesController`
+  methods, `EnumPermissionsServer.CONFIG`). Verifies markers + byte-compiles
+  both Python files afterwards.
 
-### 12.3 Anchor map (current, Crafty 4.11.1 pristine)
+### 14.3 Anchor map (current, Crafty 4.11.1 pristine)
 
 | File | Insertion | Anchor (must match exactly once) |
 |---|---|---|
@@ -363,7 +512,7 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout
 | same | Save hook (inside submit handler) | `      if (responseData.status === "ok") {\n` |
 | same | `<script src="…/front-door/script.js">` | `</script>\n\n{% end %}` (end of the `js` block) |
 | `app/frontend/templates/panel/credits.html` | Credits card | `  </div>\n</div>\n<!-- content-wrapper ends -->` |
-| `app/classes/web/routes/api/api_handlers.py` | Import + route tuples | stdin-import line; route tuples inserted before the `…/logs/?` tuple |
+| `app/classes/web/routes/api/api_handlers.py` | Import + route tuples (script.js tuple first) | stdin-import line; route tuples inserted before the `…/logs/?` tuple |
 | `app/classes/web/routes/api/servers/server/front_door.py` | whole new file | extracted from the `.patch` — no anchor needed |
 
 If an anchor moved, find the same logical spot in the new template
@@ -371,23 +520,26 @@ If an anchor moved, find the same logical spot in the new template
 `content-wrapper ends`), update the anchor string in **both**
 `crafty-patch/reapply.py` and this table, and re-run.
 
-### 12.4 Manual repair (when anchors moved semantically)
+### 14.4 Manual repair (when anchors moved semantically)
 
 1. Create a pristine worktree of the new Crafty version B:
    `git -C <clone> worktree add /tmp/crafty-vB <tag-B>`.
 2. Try `git apply` there; for each reject, open the `.rej` file and apply
    the change by hand at the equivalent location (the hunks are small: a
-   switch block, a 3-line save hook, a 1-line script include, route
+   switch block, a 4-line save hook, a 1-line script include, route
    registration, credits card).
 3. `python3 -m py_compile` the two Python files.
 4. Boot Crafty from that tree (or copy the four files into a test
-   container) and run the verification checklist (12.6).
-5. Regenerate the shipped patch **from a clean clone of the old base**:
-   apply your repaired files there, then
+   container) and run the verification checklist (14.6).
+5. Regenerate the shipped patch **from a clean clone of the old base**
+   (never your working dev clone — `git diff HEAD` there captures every
+   local modification): apply your repaired files there, then
+   `git add -N` the new handler file **first** (plain `git diff` silently
+   omits untracked files — `front_door.py` would be dropped), then
    `git -C <old-base-clone> diff HEAD > crafty-patch/front_door_config_switch.patch`.
    ⚠ Use `git diff HEAD`, not `git diff` — if the old patch was staged in
    the clone index, plain `git diff` produces only the incremental delta
-   (this exact trap bit us once; the changeset must show 4 files,
+   (this exact trap bit us once; the changeset must show **4 files**,
    ~22 added template lines on `server_config.html`).
 6. Verify the regenerated patch on a pristine worktree of the **old**
    base too (`git apply --check` + apply + `py_compile`), then update the
@@ -395,39 +547,47 @@ If an anchor moved, find the same logical spot in the new template
    changed. Re-run `reapply.py --force-anchors` on a pristine tree and
    diff the result against your repaired tree — it must be byte-identical.
 
-### 12.5 Redeploy
+### 14.5 Redeploy
 
-Copy the four files into the Crafty container/image and restart Crafty
-(no autoreload). In Docker dev setups:
+Bake the four files into the image you deploy from (durable), or — dev/test
+containers only — copy them in and restart (they survive restart, not
+recreate; use YOUR container name):
 
 ```bash
-docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py crafty:/crafty/app/classes/web/routes/api/servers/server/front_door.py
-docker cp <clone>/app/classes/web/routes/api/api_handlers.py             crafty:/crafty/app/classes/web/routes/api/api_handlers.py
-docker cp <clone>/app/frontend/templates/panel/server_config.html        crafty:/crafty/app/frontend/templates/panel/server_config.html
-docker cp <clone>/app/frontend/templates/panel/credits.html              crafty:/crafty/app/frontend/templates/panel/credits.html
-docker restart crafty
+docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
+docker cp <clone>/app/classes/web/routes/api/api_handlers.py             <your-container>:/crafty/app/classes/web/routes/api/api_handlers.py
+docker cp <clone>/app/frontend/templates/panel/server_config.html        <your-container>:/crafty/app/frontend/templates/panel/server_config.html
+docker cp <clone>/app/frontend/templates/panel/credits.html              <your-container>:/crafty/app/frontend/templates/panel/credits.html
+docker restart <your-container>
 ```
 
-### 12.6 Verification checklist (all must pass)
+### 14.6 Verification checklist (all must pass)
+
+Endpoints require CONFIG authorization — a bare unauthenticated `curl`
+correctly gets 401/403. Use the logged-in browser session, or send your
+Crafty session credentials.
 
 - [ ] `GET /api/v2/servers/{id}/front-door/script.js` → 200, JavaScript containing `__fdSave`.
-- [ ] `GET /api/v2/servers/{id}/front-door/` → 200 JSON state (`available` honest about FD reachability).
+- [ ] `GET /api/v2/servers/{id}/front-door/` → 200 JSON state (`available` honest about FD reachability; stop FD → it must report unavailable, never fake success).
 - [ ] Server Config page renders the Front Door switch, auto-shutdown
       switch, and idle-minutes input; status line leaves "Loading…".
+- [ ] Non-Minecraft server type shows **no** switch; COMMANDS-only user
+      gets 403 on save (negative tests).
 - [ ] Flip on a throwaway server → auto-enroll logs in both Crafty audit
       log and Front Door; ports allocated; `server.properties` journaled.
 - [ ] Flip off → properties restored, listener stops.
 - [ ] Credits page shows the Front Door Patch card.
 
-### 12.7 Rollback
+### 14.7 Rollback
 
-Remove the four patched files (restore pristine copies from the Crafty
-tag), restart Crafty. Front Door itself is unaffected — enrolled backends
-keep working via `frontdoor.toml`/state (the switch just disappears);
-re-apply when ready. To fully unenroll a server, flip the switch off
-first (restores `server.properties`), then stop Front Door.
+**Order matters:** flip every switch **off** and Save first (restores
+`server.properties` from the journal), then remove the four patched files
+(restore pristine copies from the Crafty tag), then restart Crafty. Front
+Door itself is unaffected — enrolled backends keep working via
+`frontdoor.toml`/state (the switch just disappears); re-apply when ready.
+Stopping Front Door alone does **not** unenroll anything.
 
-## 13. Testing & development
+## 15. Testing & development
 
 ```bash
 cargo test && cargo clippy --all-targets   # unit suite (no server needed)
@@ -436,38 +596,51 @@ cargo test && cargo clippy --all-targets   # unit suite (no server needed)
 Live verification uses the bot sweep (`tools/crafty_bot_run.py` — creates a
 real Crafty server per Minecraft version, drives a bot player through Front
 Door, asserts idle-stop; servers are **kept stopped for reuse**, `--purge`
-deletes). Grammars/recipes: `docs/SMALL-MODEL-GUIDE.md`. The one-server-at-a-time
-RAM rule on small hosts is handled by the runner's heap-budget scheduler
-(`--parallel N`); never point it at a production Crafty.
+deletes). Recipes: [SMALL-MODEL-GUIDE.md](SMALL-MODEL-GUIDE.md).
+The one-server-at-a-time rule on small hosts is handled by the runner's
+heap-budget scheduler (`--parallel N`, UPDATING §5.3); never point it at a
+production Crafty.
 
-## 14. Known limitations
+## 16. Known limitations (read before deploying)
 
-- **NetherNet (26.50+) full sessions**: signaling/status relay is live and
-  transparent, but a complete WebRTC session requires a real signed-in
-  Bedrock client (BDS gates fake-client SDP with a `37` response pending
-  Mojang identity / service registration). Front Door relays faithfully;
-  real clients work. RakNet-era Bedrock is fully tested incl. live login
-  packet dispatch through the proxy.
-- **Java online-mode on 26.4 (protocol 778)**: the new options-carrying
-  login packets are not yet supported on the fabricated path; offline-mode
-  servers are unaffected.
-- **Legacy 0xFE server-list ping** (pre-1.7 clients): not answered
-  (below the supported floor of 1.8.9).
+- **Java online-mode is NOT live-verified — for any version.** The Mojang
+  login takeover path is unit-tested only; no real account has ever run
+  through it. Since `online-mode=true` is the Minecraft default, either run
+  backends `offline-mode` (with your own whitelist/admission story), use the
+  `white-list=false` path (any valid login name wakes the backend, which
+  then re-authenticates the player itself after transfer), or accept the
+  takeover as unproven upstream-login behavior. (Protocol 778's new login
+  packet forms additionally break the online-mode takeover; the fabricated
+  offline path is unaffected — it is what the TESTED 778 sweep exercised.)
+- **NetherNet (26.50+) full sessions are PARTIAL:** status/signaling relay
+  is live and transparent, but a complete WebRTC session has never been
+  proven — BDS gates fake-client SDP offers with a `37` response pending
+  Mojang identity/service registration, and no real signed-in Bedrock client
+  has tested through Front Door yet. RakNet-era Bedrock is tested incl. live
+  login-packet dispatch through the proxy. Also: Bedrock auto-enroll needs
+  the manual UDP-field step (§6).
+- **Legacy 0xFE server-list ping** (pre-1.7 clients): not answered (below
+  the supported floor of 1.8.9).
 - **Bedrock IPv6** backends: RakNet address encoding follows the IPv4 fork
   format; IPv6 binds are untested.
-- **Pre-1.20.5 jar reports**: some profile rows rely on minecraft-data
-  (exact/sibling) rather than jar reports; all 51 representative protocols
-  are nonetheless live-verified end-to-end (see `docs/ARCHITECTURE.md`).
+- **Pre-1.20.5 jar reports:** some profile rows rely on minecraft-data
+  (exact/sibling) rather than jar reports; all 51 rows are nonetheless
+  live-verified end-to-end by the bot sweep (§12).
 
-## 15. Security notes
+## 17. Security notes
 
-- Admin API binds loopback by default; token file 0600, ≥8 chars, enforced.
-- Crafty access uses a **scoped** per-server key (provisioner), never the
+- Admin API is **disabled by default** (no `bind` = no listener). When
+  enabled: loopback (same-host) or Docker gateway (Docker shape) only,
+  token file 0600, ≥8 chars, enforced at startup. Never expose it publicly.
+- Crafty access uses a **scoped** per-server key (provisioner, §5), never the
   admin password; the token is never logged.
-- Wrong-server guardrail: Front Door verifies Crafty reports *this* backend
-  running before relaying/transferring (protects against a foreign process
-  squatting on the backend port). Port conflicts fail loudly
-  (`FRONTDOOR_PORT_IN_USE` in panel + logs) instead of silently joining the
-  wrong server.
+- Wrong-server guardrail: when Crafty **explicitly** reports this backend
+  not-running, Front Door refuses relay/Transfer instead of joining a
+  foreign process squatting on its port (D-025). On unknown/unreachable
+  Crafty status it deliberately **fails open** — a Crafty outage must not
+  block already-running servers — so treat this as protection against
+  squatters, not as authentication.
+- Port conflicts fail loudly (`FRONTDOOR_PORT_IN_USE` in panel + logs,
+  409 on enroll) instead of silently joining the wrong server.
 - Backends bind loopback/container ports only; the Crafty API must never be
-  exposed publicly.
+  exposed publicly (§9).

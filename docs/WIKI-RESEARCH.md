@@ -44,7 +44,7 @@ Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string
 1. Packets lead/`Definitions` + state tables → 2. FAQ login sequence + Offline mode → 3. Encryption article (Overview/Key Exchange/Symmetric/Authentication, incl. SHA-1 vectors) → 4. Packet detail sections in flow order → 5. Keep Alive/Ping/Disconnect/Transfer → 6. Server List Ping → 7. Server.properties Keys/Default/History → 8. Server `Whitelist` + UUID `Player UUID` → 9. History gating (24w03a, 1.20.5=766, 26.1=775, 26.2=776, 26.3=777 via data-values table).
 
 ## Snapshot gaps / honesty notes
-- No 26.2/26.3 transfer-or-config protocol change documented (searched); only 26.x holding-relevant change found is the 26.3 `white-list` default flip.
+- No 26.2/26.3 transfer-or-config protocol change documented (searched); only 26.x holding-relevant change found is the 26.3 `white-list` default flip. **(Later section below supersedes the first clause: the 777-vs-776 cross-check found Configuration Transfer moving 11→12.)**
 - "Development version" page says no packet changes vs 26.3 but its lead references an older snapshot than the data-values table lists (26.4) — re-check before ever targeting 26.4 snapshots.
 - Upcoming-only keys (`allowed-connection-ids`, `enable-legacy-status`, JE 26.4) must not be implemented as stable behavior.
 
@@ -59,7 +59,7 @@ login serverbound hello 0, key 1, **login_acknowledged 3**;
 configuration clientbound disconnect **2**, finish 3, keep-alive **4**, ping 5, **transfer 11** (777: 12),
 clear_dialog 17, show_dialog 18 (777: 19), code_of_conduct 19;
 configuration serverbound client_information 0, finish-configuration ack **3**, keep-alive 4, pong 5.
-Implemented subset (`src/proto.rs` constants, sent/parsed by the listener): login disconnect 0, encryption request 1, login success 2, login acknowledged 3, config disconnect 2, config keep-alive 4, transfer 11 (show_dialog 18 has a constant but no dialog is sent yet, per D-012; clear_dialog 17 / code_of_conduct 19 / config ping 5 are documented only).
+Implemented subset (packet IDs live in `profiles.json` rows since D-020 — no `src/proto.rs` constants; values below are the 776-era row, sent/parsed by the listener): login disconnect 0, encryption request 1, login success 2, login acknowledged 3, config disconnect 2, config keep-alive 4, transfer 11 (show_dialog would be 18 but no dialog packet is sent yet, per D-012; clear_dialog 17 / code_of_conduct 19 / config ping 5 are documented only).
 Field layouts jar-verified: LoginFinished = GameProfile + **sessionId UUID** (present in 776);
 EncryptionRequest = serverId String + publicKey/challenge prefixed bytes + shouldAuthenticate bool;
 Transfer = host String + port **VarInt**; KeepAlive = Long id.

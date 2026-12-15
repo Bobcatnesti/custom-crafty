@@ -1,7 +1,10 @@
 # CONTINUATION — resume point (read this first after any compaction)
 
-Last updated: 2026-12-14 (all planned phases complete incl. final audit;
-next work = Crafty patch backport > M9 hardening > M10 packaging).
+Last updated: 2026-12-16 (51/51 bot sweep, full audit cycle, and INSTALL
+guide complete; 2026-12-16 wiki/triple-check hardening fixes applied —
+see git log. Next: M10 packaging/release; Crafty backport optional.
+Dated entries below are a chronological log — later entries supersede
+earlier "in flight/uncommitted" notes in the same file.)
 If this file and the chat disagree, this file +
 `docs/ARCHITECTURE.md` compatibility table win.
 
@@ -11,16 +14,20 @@ servers in Crafty — sleeping status, wake-on-join via real Crafty, hold +
 Transfer, idle auto-shutdown, Config-page switch/auto-enroll. Java first
 (26.2→26.4 up, then 26.1→1.8 down), then Bedrock. Always use **real Crafty**
 as the manager (user directive) — host/stub runs only where CraftyInfo
-physically cannot (old Java eras on Crafty's JDK 25; matrix stub there).
+physically cannot (historical: pre-bot-sweep, before per-server JDK
+selection in Crafty was used; the bot sweep now runs all eras through
+real Crafty via `java_selection`).
 
 ## Done and committed (do not redo)
 - Java 21/21 era representatives live-verified (776–778 + 775→47); all 51
-  release-protocol rows in `profiles.json` (776–778 + 19 reps verified
-  `auto_generated:false`, other 27 candidates stay `true`).
+  release-protocol rows in `profiles.json` verified (no `auto_generated:true` rows)
+  (776–778 + 21 matrix reps + 760 + 26 bot-sweep flips = 51; the 2026-12-15
+  sweep flipped the last candidates — see dated record below).
 - Dynamic profiles (D-020): external `profiles.json`, protocol discovered
   by status ping, missing rows auto-created+persisted (`auto_generated`).
 - Backend-faithful sleeping status: last-known backend JSON verbatim
-  (MOTD/favicon/version/cap), only `online` forced true 0. No Front Door
+  (MOTD/favicon/version/cap), only `online` forced true 0 (plus config
+  `motd` override / filled `players.max` when absent). No Front Door
   pitch text anywhere.
 - `public_bind` (D-022): bind listeners to one specific IP so public port
   can equal backend port (`<device IP>:P → localhost:P`).
@@ -40,7 +47,7 @@ physically cannot (old Java eras on Crafty's JDK 25; matrix stub there).
   at bottom of `/panel/credits`) deployed in isolated instance + repo patch
   regenerated. Credits verified in Edge.
 
-## Bedrock state (current work)
+## Bedrock state (snapshot 2026-12-14 — superseded below: RakNet relay since TESTED, NetherNet PARTIAL, 70 tests; see ARCHITECTURE.md Bedrock track)
 Slice 1 DONE + live-verified (commit `514e2bf`): dual transport status/
 wake/discovery — RakNet UDP pong (≤26.59) + NetherNet HTTP `GET /v1/join`
 (26.50+), auto-detected per backend (HTTP probe first, UDP fallback).
@@ -96,7 +103,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   file 0 bytes — note BDS file logger is block-buffered, empty log ≠ dead).
   Manual `docker exec` launches worked reliably. Test scripts retry
   start/stop cycles; keep retries, don't debug-loop forever.
-- Mojang `networkId` = decimal u64 string (guide §9). Dashed UUID → BDS
+- Mojang `networkId` = decimal u64 string (offline-wiki Bedrock/NetherNet
+  articles). Dashed UUID → BDS
   `400 Expected /v1/join/{networkId}`.
 - BDS SDP answers use **chunked** HTTP encoding; `http_exchange` decodes
   it (unit-tested).
@@ -249,7 +257,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    757, 758, 759, 761, 764, 766, 767, 768, 774, 775, 776, 777 (fly), 47.
    **Full 51-version Crafty batch COMPLETE 2026-12-15: 51/51 PASS**
    (only initial failure 760, bot-side; fixed + live-rerun PASS).
-   All 51 `profiles.json` rows now `auto_generated:false` (26 flipped
+   All 51 `profiles.json` rows now with no `auto_generated:true` rows (26 flipped
    on bot PASS). Runner reworked per directives below: stop-and-reuse
    SAME world + parallel slots (heap-budget gated, per-slot ports,
    20s start stagger — Crafty consumer wedges on simultaneous starts;
@@ -290,7 +298,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    registry key/id validation, L10 chunked raw-probe parsing,
    L11 UDP media relay client pinning, L12 trusted-endpoint read
    caps, L13 RSA gen spawn_blocking + Mojang throttle, L16 lock-poison
-   recovery. **INSTALL.md DONE** (incl. §12 patch-repair manual) →
+   recovery. **INSTALL.md DONE** (incl. §14 patch-repair manual) →
    detailed INSTALL guide **including a
    super-detailed patch repair/port guide** (user directive
    2026-12-15: keeping FUTURE ports easy is the priority agenda;
@@ -330,8 +338,9 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    import+generate every run). Parallel directive (user): runner must
    support multiple concurrent test servers gated by RAM overhead —
    Wyse measured 3.4 GiB total / ~2.4 GiB available; heap-budget
-   scheduler (sum of mem_max ≤ ~1.5 GiB, max 3 slots, never two
-   1G-heap together) + free-RAM gate before each start; per-slot ports (local inside 25600-25699 publish
+   scheduler (sum of mem_max ≤ ~1.5 GiB, never two
+   1G-heap together; tool bound `--parallel` 1–8, concurrency limited by the
+   RAM budget not a fixed slot cap) + free-RAM gate before each start; per-slot ports (local inside 25600-25699 publish
    range, public ≥26057 stepping) since one Crafty container = one
    netns. Applies from the 760 rerun onward,
    current batch finishes as-is. All 51 jars pre-downloaded to
@@ -351,6 +360,44 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 3. **Cross-validation:** dynamic search again after static fixes; repeat
    cycle if needed; straight-line dynamic path checked separately.
 4. **Git:** only when all clean — review diff, commit, push.
+
+## 2026-12-16 hardening round (wiki + triple-check audits, all fixes verified)
+- **Wiki-vs-code audit** (local ZIM): 0 Critical/High. All new Rust fixes
+  re-compared against the wiki (RakNet OCR1 byte/disconnect 0x15, hasJoined
+  name field, Keep Alive echo rule, `online-mode` default true — all align).
+  **Two Mediums deferred — need wire captures, do not blind-fix:**
+  (a) RakNet sequenced-reliability framing (rel 1/4/7 channel byte vs wiki
+  "ordered or sequenced" grouping; wire 5/6/7→0/2/3 mapping) — capture a
+  rel-1/4 frame from BDS or the go-raknet reference first;
+  (b) ConnectionRequestAccepted/NIC tail fields (wiki says timestamps, code
+  writes GUIDs — sizes match, BDS/lib-client interop passes; byte-diff a
+  BDS-generated Accepted/NIC against the CR to decide).
+- **Rust triple-check:** 0 Critical/High. Fixed M1 (supervisor port checks
+  now IP-aware), M2 (Bedrock TCP bind failure fails startup loudly), M3
+  (NetherNet dials `effective_local_udp_port`), Lows A/C/D/E/F/I/J/K/L/N/O/G.
+  Deferred Lows: B (OCR cache-only answering), H (atomic-write tmp cleanup
+  on error paths), P (`server_dir` normalization), Q (supervisor lock
+  across registry IO). Deferred audit L2/L3/L4/L5/L7/L10/L11/L12/L13/L16
+  re-confirmed still present and accurately described above.
+- **Python triple-check:** 0 Critical. Fixed reapply H1/H2 guard collisions
+  (+ atomic writes, credits-file skip), matrix timeout process-group kill,
+  SIGTERM cleanup handlers in all drills, lazy creds in crafty_bot_run
+  (`--help` works off-box now), setup-failure cleanup, extract/profile
+  cache validation + unverified-append refusal, gen_all cap removal,
+  absolute download/read deadlines, bot/fake-client oracle asserts.
+- **Docs triple-verified** (scripted links/counts/stale sweep + two
+  read-through passes): 0 broken links; INSTALL rewritten patch-first;
+  screenshot guide added (Edge captures, no credentials).
+- **Verification:** cargo test 70/70 + clippy clean + build on Wyse;
+  `BEDROCK_RAKNET_PASS`, `DECOY_GUARDRAIL_PASS`, bot spots 776/47/764/777
+  `CRAFTY_BOT_PASS` on the new binary; reapply functional tests 8/8 +
+  H1/H2 partial-heal retests PASS on pristine scratch.
+- **Housekeeping:** a zombie `bedrock_server` from 2026-12-15 (Crafty
+  reported BDS-Minimal stopped while the process lived on) was found by
+  the bot-runner refusal, killed, and BDS-Minimal properly stopped via
+  the Crafty API. The bedrock-user-test Front Door instance was relaunched
+  on the new binary (sleeping entry shows protocol 0 until BDS-Minimal is
+  next started through Crafty/discovery commits).
 
 ## Key commands
 - Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`

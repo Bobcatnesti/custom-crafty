@@ -13,7 +13,7 @@ Minecraft servers usually run 24/7 and burn CPU/RAM (and cloud money) even when 
 This project adds a small always-on **Front Door** in front of your Crafty-managed Minecraft
 servers (Java and Bedrock) so that:
 
-- a stopped server still shows a **"sleeping — join to start"** status in the server list,
+- a stopped server still answers the server-list ping with **its own last-known status at 0 players** (Front Door is invisible in the list — no added "sleeping" text),
 - an authorized player joining **wakes the right backend through Crafty** (and only that one),
 - unauthorized players are turned away **without waking anything** (on backends that enforce a whitelist; with `white-list=false` any valid name wakes and the backend itself re-authenticates after transfer),
 - players with a matching protocol version wait through startup and are transferred in automatically when the backend is ready (other versions are woken in the background and asked to reconnect),
@@ -47,9 +47,12 @@ flowchart TD
 
 **No — and it's important to understand why before you install anything.** The Front Door is
 **not** a Crafty plugin you drop into Crafty (Crafty has no plugin system for this), and there is
-**no downloadable release yet** — the Rust core service including the M5 dynamic admin API is
-implemented and tested; the Crafty-handler proxy wiring (M7) and packaging (M10) are still to come.
-Until then you build from source (step 3) and connect three pieces that already exist around each other:
+**no downloadable release yet** — the Rust core service, the dynamic admin API, and the
+Crafty-handler proxy wiring (M7, implemented 2026-12-13) are implemented and tested; packaging a
+downloadable release (M10) is still to come. Until then you build from source (step 3) and connect
+the pieces below — **starting with patching Crafty (step 2)**, or the switch will never appear.
+Full walkthrough: [docs/INSTALL.md](docs/INSTALL.md) (patch-first), with screenshots in
+[docs/INSTALL-SCREENSHOTS.md](docs/INSTALL-SCREENSHOTS.md).
 
 ```mermaid
 flowchart LR
@@ -70,15 +73,14 @@ flowchart LR
 
 1. **Keep your Crafty install as-is** (the base platform — link at the top of this page).
    The Front Door talks to it through its official v2 API; it never replaces Crafty.
-2. **Create the automation identity in Crafty** (one-time, ~2 minutes):
-   a role granting the backend server(s) the `COMMANDS` permission, a dedicated user
-   (e.g. `frontdoor`) in that role, and an API key for that user with `full_access: false`.
-   (Why not just use your admin account? A scoped key on a superuser silently sees *zero*
-   servers — verified live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).)
-   Or let the included provisioner do all of it idempotently:
-   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --token-out <token-file>`
-   (on Linux/Wyse use `python3`, in the Windows workspace `python`; add `--insecure` only for the
-   self-signed dev cert; `--check` verifies role coverage, user/key existence and scoped-key shape).
+2. **Patch Crafty first** ([crafty-patch/](crafty-patch/) in this repo): in a fresh checkout of
+   the pinned Crafty 4.11.1, `git apply` the shipped 4-file patch (or run
+   `python3 crafty-patch/reapply.py <crafty-checkout>`), rebuild/redeploy Crafty with it, and
+   restart Crafty once. That adds the **Front Door switch on each Minecraft (Java/Bedrock)
+   server's Config page** — there is no plugin install button. The patch was verified live on an
+   isolated 4.11.1 instance (switch render/Save/Cancel/audit, handler proxy to the Rust admin
+   API); `reapply.py` carries a version gate + anchor fallback for future Crafty updates
+   (repair manual: [docs/INSTALL.md](docs/INSTALL.md) §14).
 3. **Build and place the Front Door binary next to Crafty** — same host or same LAN. There is no
    downloadable binary or Docker image yet (packaging is M10), so build from source on a Linux
    machine with a Rust toolchain: `cargo build --release` produces `target/release/frontdoor`;
@@ -88,51 +90,58 @@ flowchart LR
    (`public → 127.0.0.1:local`), the public hostname/IP players will use in transfer packets,
    and — if you enable the `[admin]` API — its bearer token from a `0600` token file (required
    for any admin bind).
-4. **Apply the small Crafty patch** ([crafty-patch/](crafty-patch/) in this repo) and restart Crafty once.
-   That adds the **Front Door switch on each Minecraft (Java/Bedrock) server's Config page**.
-   It is a 3-file patch against Crafty 4.11.1 — rebuild/redeploy Crafty with it; there is no
-   plugin install button. (The patch was trial-verified on an isolated Crafty. The Rust admin API
-   exists — M5 — but the Crafty handler doesn't proxy to it yet, so the switch still honestly
-   reports "unavailable" until the M7 wiring lands.)
-5. **Enable each backend.** The backend must already be registered (a `[[backends]]` entry in the
-   TOML, or added at runtime via the admin API's `POST /backends/register` with a full backend
-   config). Enabling — via the admin API now, via the Config-page switch once M7 lands —
-   journal-backs-up that server's `server.properties`, applies `server-ip` (127.0.0.1 for
-   same-host `loopback_bind`, blank for Docker-published), `server-port` (its in-namespace bind
-   port) and `accepts-transfers=true` while preserving its own `online-mode`/`white-list`, and
-   starts listening on the public port. It does **not** restart or stop the Minecraft server.
-   Disabling stops listening and restores the original properties from the journal, leaving any
-   running Minecraft server untouched. Changing auto-shutdown/idle settings on a listening
-   backend briefly restarts its listener so the new values take effect.
+4. **Create the automation identity in Crafty** (one-time; do this **before** anyone flips a
+   switch — enrollment aborts if the role is missing): a role granting the backend server(s) the
+   `COMMANDS` permission, a dedicated user (e.g. `frontdoor`) in that role, and an API key for
+   that user with `full_access: false`. (Why not just use your admin account? A scoped key on a
+   superuser silently sees *zero* servers — verified live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).)
+   Or let the included provisioner do all of it idempotently:
+   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --token-out <token-file>`
+   (on Linux/Wyse use `python3`, in the Windows workspace `python`; add `--insecure` only for the
+   self-signed dev cert; `--check` verifies role coverage, user/key existence and scoped-key shape).
+5. **Enable each backend.** Keep at least one `[[backends]]` seed entry in the TOML (startup
+   requires it — see [docs/INSTALL.md](docs/INSTALL.md) §4). With `[enroll] enabled = true`,
+   flipping the Config-page switch **and clicking Save** auto-enrolls the server: it grants the
+   automation role `COMMANDS` (existing grants preserved), allocates ports, journal-backs-up
+   that server's `server.properties`, applies `server-ip` (127.0.0.1 for same-host
+   `loopback_bind`, blank for Docker-published), `server-port` (its in-namespace bind port) and
+   `accepts-transfers=true` while preserving its own `online-mode`/`white-list`, and starts
+   listening on the public port. (Bedrock caveat: switch-enrolled backends are Java-shaped —
+   add `public_udp_port`/`local_udp_port` per [docs/INSTALL.md](docs/INSTALL.md) §6.) Enabling
+   does **not** restart or stop the Minecraft server. Disabling (flip off + Save) stops
+   listening and restores the original properties from the journal, leaving any running
+   Minecraft server untouched. Changing auto-shutdown/idle settings on a listening backend
+   briefly restarts its listener so the new values take effect.
 6. **Point players at the public ports** and forward *only those ports* (Front Door) at your
    router/firewall. Backends and the Crafty API stay off the public internet.
 
-So the honest one-liner: **download the Front Door binary + apply the tiny Crafty patch +
-create the scoped key + flip the switch per server** — after that first setup it runs
-automatically (wake on join, sleep when idle), with no per-player or per-join manual steps.
+So the honest one-liner: **patch Crafty + create the scoped key + build Front Door + flip the
+switch (and Save) per server** — after that first setup it runs automatically (wake on join,
+sleep when idle), with no per-player or per-join manual steps.
 
-> Status today: steps 2–5 are proven on an isolated Crafty at the Rust/admin-API level
-> (G-C1 plus the M5 live drills); the Config-page switch wiring itself is M7 (pending).
-> Until a release is published, clone this repo and build from source
-> (Rust toolchain on Linux) — see [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
+> Status today: all steps above are proven live on an isolated Crafty 4.11.1, including the
+> Config-page switch end-to-end (render/Save/Cancel/audit, auto-enroll, port-conflict alert)
+> and a bot-player sweep of all 51 Java protocols through real Crafty. Until a release is
+> published, clone this repo and build from source (Rust toolchain on Linux) — see
+> [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
 
 ## Status
 
-Implementation is underway (M1–M5, 2026-12-13): the Rust Front Door skeleton, status handling,
-26.2 lifecycle/hold/transfer, admission (offline live-tested; online-mode Mojang path
-unit-tested only, live-account test pending), dynamic admin API and journaled properties pass
-44 unit tests, cargo-audit (clean), and live end-to-end runs against real Minecraft 26.2/26.3/26.4 servers
-(two wake cycles + idle-stop regressions, admin enable/disable/crash drills, a dynamically
-registered second backend, and a real Prism 26.2 client login over the LAN — all green;
-online-mode live-account test still pending). The environment is fully verified
-first: real isolated Crafty 4.11.1, a minimized real Minecraft 26.2 test server (lifecycle
-proven through the Crafty API and UI), and the full Minecraft Wiki available offline for
-protocol research — see the milestone plan and compatibility notes in the docs below.
-Nothing here is deployed to production.
+Implementation is complete through the 2026-12-15 audit and install-guide milestone (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door (status/hold/transfer/
+relay, admission, dynamic admin API, journaled properties, Crafty Config-page switch with
+auto-enroll) passes **70 unit tests** with clippy clean, and is live-verified against real
+isolated Crafty 4.11.1 — **all 51 Java protocol rows (47–778) bot-verified end-to-end through
+real Crafty**, Bedrock RakNet-era tested (handshake/NetworkSettings relay), NetherNet-era
+status/signaling tested with full sessions pending a real signed-in client, online-mode Mojang
+login unit-tested only (no real account available — the one knowingly-unverified path). The
+environment is fully verified: real isolated Crafty 4.11.1, real Minecraft servers per era, and
+the full Minecraft Wiki available offline for protocol research — see the milestone plan and
+compatibility notes in the docs below. Nothing here is deployed to production.
 
 Dig deeper:
 
 - [docs/INSTALL.md](docs/INSTALL.md) — install & operations guide: build, both deployment shapes, ports, enrollment, troubleshooting, and the full Crafty-patch repair/port manual
+- [docs/INSTALL-SCREENSHOTS.md](docs/INSTALL-SCREENSHOTS.md) — screenshot walkthrough companion: patch Crafty first (Edge captures of login → server list → Config-page Front Door switch → credits card), then build/configure/enroll Front Door
 - [docs/CRAFTY-API.md](docs/CRAFTY-API.md) — complete verified Crafty API reference (required endpoints, auth model, spec discrepancies)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — design, verified Crafty API facts, risks
 - [docs/DECISIONS.md](docs/DECISIONS.md) — decision log (D-001 real Crafty first, D-008 clean rewrite, D-009 UI route)

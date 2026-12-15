@@ -22,14 +22,17 @@ adapted to *any* project/infrastructure, see
   and a Minecraft server at the same time (CPU/RAM contention, flaky tests).
   GPU VRAM and system RAM are separate pools, but both jobs are heavy.
 - **One Minecraft server at a time.** The test scripts already do this.
-  Never start two by hand.
+  Never start two by hand. Only exception: `tools/crafty_bot_run.py
+  --parallel` (heap-budget + MemAvailable gates make overcommit
+  impossible — see UPDATING §5.3).
 - **Never touch production.** Only the test scripts in `tools/` + `tests/`
   (and an isolated test Crafty, if you run one) are safe to use.
 - **Never put passwords or tokens in any file in this repo.**
 - **Never invent packet IDs.** Packet numbers change between Minecraft
   versions. Wrong numbers = broken game connections. Only use the tools below.
-- A version is only "supported" after a live test prints `MATRIX_PASS` or
-  `VERSION_CYCLE_PASS`. Until then it is a candidate, nothing more.
+- A version is only "supported" after a live test prints `MATRIX_PASS`,
+  `VERSION_CYCLE_PASS`, or `CRAFTY_BOT_PASS` (Bedrock RakNet:
+  `BEDROCK_RAKNET_PASS`). Until then it is a candidate, nothing more.
 
 ## Words (30-second glossary)
 
@@ -105,9 +108,11 @@ python3 tools/extract_profile.py 1.20.6 --protocol 766 --source md \
 
 - Change `1.20.6` to the version name, `766` to its protocol number,
   `jdk21` path only for `--source jar`.
-- If it says the protocol is already in the file: stop. The row exists.
-  Do not edit numbers by hand — ask the human (the correct fix is in
-  `docs/UPDATING.md` §5).
+- If it says the protocol is already in the file: stop. The row exists —
+  do not overwrite it. Fixing a WRONG row means editing/removing that row
+  by hand **only with evidence** (jar report / minecraft-data), then
+  restart + live-test; without evidence, ask the human. Full procedure:
+  `docs/UPDATING.md` §5.2.
 - The tool prints the row it added. New rows from `--append-to` are exact
   (`"auto_generated": false`); rows Front Door creates by itself at
   runtime say `true` until a live test passes.
@@ -152,16 +157,30 @@ downloads while the current test runs):
 python3 tools/matrix_batch.py --protocols 498,393,340
 ```
 
+Real-Crafty bot sweep (the current standard; needs an isolated Crafty like
+the Wyse one plus pre-cached jars — details in `docs/UPDATING.md` §5.3):
+
+```
+python3 tools/crafty_bot_run.py --version 1.20.6 --protocol 766
+```
+
+Prints `CRAFTY_BOT_PASS`; each server is stopped and **kept for reuse**
+(`--purge` deletes it). `--parallel N` runs slots concurrently under
+heap-budget + MemAvailable gates — the only allowed exception to the
+one-server-at-a-time rule.
+
 ## Recipe 4 — Update the docs after a passing test
 
-Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` in the output:
+Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` / `CRAFTY_BOT_PASS` in the output:
 
 1. In `docs/ARCHITECTURE.md`, compatibility table: move that protocol to a
    `TESTED (fake client)` row. Never write TESTED from memory — only from
    PASS output you actually saw.
 2. In `docs/MILESTONES.md` (M8 section): add it to the passed list.
 3. In `profiles.json`: if the row says `"auto_generated": true`, set it to
-   `false` only after the live pass (use `tools/merge_profiles.py --verified`).
+   `false` only after the live pass (use `tools/merge_profiles.py
+   --candidates <candidate-file> --verified <protocol>` — `--candidates`
+   is required; see UPDATING §5.1).
 4. Check every Markdown link you touched — open each target path and
    confirm the file really exists there.
 
@@ -198,7 +217,7 @@ Never change these flags without jar/minecraft-data evidence + a live test.
 |---|---|---|
 | `cargo: command not found` | Rust not installed, or terminal predates install | Install rustup (recipe 1), open a new terminal |
 | `Address already in use` | Old Front Door or server still running | Stop leftovers (Task Manager / `pkill -x frontdoor`); check ports 26057–26059 |
-| Sleeping status shows protocol `0`, name `Front Door` | Backend never pinged successfully yet | Normal before first start; run the live test once |
+| Sleeping status shows protocol `0` (minimal synthesized name/version) | Backend never pinged yet — no last-seen cache (the name is the backend's own, never "Front Door") | Normal before first start; run the live test once |
 | Backend "running" but status never sleeps | A previous test left it running | Stop it (Crafty panel or test cleanup), then retest |
 | `OutOfMemoryError` in server log | Java heap too small for that era | matrix_run already scales heap by era — do not lower it; stop other servers |
 | Download stalls / SSL timeout | Network hiccup | Downloader retries 3× automatically; just re-run the command |
@@ -213,14 +232,17 @@ Never change these flags without jar/minecraft-data evidence + a live test.
 - Do not "fix" a failing live test by editing `profiles.json` numbers
   until the test passes — that hides real bugs. Get evidence first
   (jar report / minecraft-data / wiki), then change, then retest.
-- Do not run two Minecraft servers at once to "save time".
+- Do not run two Minecraft servers at once to "save time" (only exception:
+  the RAM-gated `crafty_bot_run.py --parallel` slots, ground rules above).
 - Do not run the model and a Minecraft server at the same time on the same
   machine — sequence them (pause model → test → resume). Same machine is
   fine; simultaneous is not.
 - Do not commit downloaded jars, logs, tokens, or `target/` build output.
-- Do not claim "supported" for Bedrock — it is design-only so far
-  (see ARCHITECTURE.md Bedrock section). Java rows without a live PASS
-  are candidates, not support.
+- Do not claim Bedrock support beyond the verified table: RakNet-era is
+  TESTED (fake + library client), NetherNet-era is PARTIAL (status/signaling
+  proven; a full WebRTC session needs a real signed-in client) — see
+  ARCHITECTURE.md Bedrock section. Java rows without a live PASS are
+  candidates, not support.
 
 ## Where the deep answers live
 

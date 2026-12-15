@@ -1,0 +1,22 @@
+# Front Door — sample systemd unit.
+# Install: copy to /etc/systemd/system/frontdoor.service, adjust paths/user,
+# then: systemctl daemon-reload && systemctl enable --now frontdoor
+# Requires: the install layout in docs/INSTALL.md (binary + profiles.json in
+# /opt/frontdoor, config in /etc/frontdoor, state in /var/lib/frontdoor).
+[Unit]
+Description=Front Door (Minecraft front for Crafty Controller)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=frontdoor
+WorkingDirectory=/opt/frontdoor
+ExecStart=/opt/frontdoor/frontdoor --config /etc/frontdoor/frontdoor.toml
+Restart=on-failure
+RestartSec=3
+# Optional: RUST_LOG=info is the default; set debug for troubleshooting.
+#Environment=RUST_LOG=debug
+
+[Install]
+WantedBy=multi-user.target

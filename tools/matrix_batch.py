@@ -79,13 +79,18 @@ def jdk_for(protocol):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--protocols", default="")
+    ap.add_argument("--all", action="store_true",
+                    help="run every protocol row in profiles.json (bot sweep), newest first")
+    ap.add_argument("--bot", action="store_true",
+                    help="pass --bot to matrix_run (full in-world bot player instead of fake-client cycle)")
     ap.add_argument("--profiles", default=str(ROOT / "profiles.json"))
     ap.add_argument("--jdk-base", default=str(Path.home() / "dev" / "mc-matrix" / "jdks"))
     ap.add_argument("--results", default=str(Path.home() / "dev" / "mc-matrix" / "matrix-results.jsonl"))
     args = ap.parse_args()
     rows = {p["protocol"]: p for p in json.loads(Path(args.profiles).read_text())["profiles"]}
     protos = ([int(x) for x in args.protocols.split(",") if x.strip()]
-              if args.protocols else REPRESENTATIVES)
+              if args.protocols else
+              sorted(rows.keys(), reverse=True) if args.all else REPRESENTATIVES)
     results_path = Path(args.results)
     results_path.parent.mkdir(parents=True, exist_ok=True)
     prefetcher = Prefetcher(Path.home() / "dev" / "mc-matrix" / "jars")
@@ -103,12 +108,12 @@ def main():
             prefetcher.start(rows[protos[idx + 1]]["version_name"])
         java = str(Path(args.jdk_base) / f"jdk{jdk_for(proto)}" / "bin" / "java")
         t0 = time.time()
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / "matrix_run.py"),
-             "--version", version, "--protocol", str(proto), "--java", java,
-             "--profiles", args.profiles],
-            timeout=1800,
-        )
+        cmd = [sys.executable, str(ROOT / "tools" / "matrix_run.py"),
+               "--version", version, "--protocol", str(proto), "--java", java,
+               "--profiles", args.profiles]
+        if args.bot:
+            cmd.append("--bot")
+        r = subprocess.run(cmd, timeout=1800)
         rec = {"protocol": proto, "version": version, "java": java,
                "result": "pass" if r.returncode == 0 else "fail",
                "secs": round(time.time() - t0, 1)}

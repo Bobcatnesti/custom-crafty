@@ -60,7 +60,7 @@ def minimized_props(version, protocol, local_port):
     ]
     if protocol >= 758:  # simulation-distance exists from 1.18
         lines.append("simulation-distance=2")
-    if protocol >= 760:  # enforce-secure-profile from 1.19.1
+    if protocol >= 759:  # signed-chat eras: accept bot's placeholder signatures
         lines.append("enforce-secure-profile=false")
     lines += [
         "max-players=5",
@@ -158,6 +158,8 @@ def main():
     ap.add_argument("--runs-dir", default="")
     ap.add_argument("--keep", action="store_true",
                     help="keep the run directory (world/logs) afterwards; default cleans it up")
+    ap.add_argument("--bot", action="store_true",
+                    help="drive tests/e2e_bot_client.py (full in-world bot player) instead of the fake-client cycle")
     args = ap.parse_args()
 
     # Fake-client module reads these at import time (dynamic profile load).
@@ -251,8 +253,13 @@ auto_shutdown = true
             print(open(run_dir / "frontdoor.log").read()[-3000:])
             raise AssertionError("frontdoor exited at startup")
         assert wait_sleeping(30), "no sleeping status at start"
-        print(f"{args.version} ({args.protocol}): sleeping OK, running fake client...", flush=True)
-        fc.main()
+        if args.bot:
+            print(f"{args.version} ({args.protocol}): sleeping OK, running BOT player...", flush=True)
+            import e2e_bot_client as bot  # noqa: E402
+            bot.main()
+        else:
+            print(f"{args.version} ({args.protocol}): sleeping OK, running fake client...", flush=True)
+            fc.main()
         assert wait_sleeping(90), "did not return to sleeping after idle-stop"
         print(f"MATRIX_PASS {args.version} protocol={args.protocol}")
         return 0

@@ -1,0 +1,5235 @@
+{
+ "profiles": {
+  "47": {
+   "version_name": "1.8.9",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 1,
+     "join_game": null,
+     "keep_alive": 0,
+     "player_position_and_look": 8,
+     "disconnect": 64,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 2,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 43,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": null,
+     "chat": 1,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 4,
+     "player_look": null,
+     "player_position_and_look": 6,
+     "player_flying": 3,
+     "flying": 3,
+     "settings": 21,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 0
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "i8"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ]
+   }
+  },
+  "107": {
+   "version_name": "1.9",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "108": {
+   "version_name": "1.9.1",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "107",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "borrowed-from-107"
+  },
+  "109": {
+   "version_name": "1.9.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "110": {
+   "version_name": "1.9.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "210": {
+   "version_name": "1.10.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "315": {
+   "version_name": "1.11",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "316": {
+   "version_name": "1.11.2",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "315",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 12,
+     "player_look": null,
+     "player_position_and_look": 13,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "borrowed-from-315"
+  },
+  "335": {
+   "version_name": "1.12",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 46,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 14,
+     "player_look": null,
+     "player_position_and_look": 15,
+     "player_flying": 13,
+     "flying": 13,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 12
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "338": {
+   "version_name": "1.12.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 47,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 13,
+     "player_look": null,
+     "player_position_and_look": 14,
+     "player_flying": 12,
+     "flying": 12,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "340": {
+   "version_name": "1.12.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 47,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 13,
+     "player_look": null,
+     "player_position_and_look": 14,
+     "player_flying": 12,
+     "flying": 12,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 11
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "393": {
+   "version_name": "1.13",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 50,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 32,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 16,
+     "player_look": null,
+     "player_position_and_look": 17,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 14
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "401": {
+   "version_name": "1.13.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 50,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 32,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 16,
+     "player_look": null,
+     "player_position_and_look": 17,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 14
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "404": {
+   "version_name": "1.13.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 50,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 32,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 2,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 16,
+     "player_look": null,
+     "player_position_and_look": 17,
+     "player_flying": 15,
+     "flying": 15,
+     "settings": 4,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 14
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "477": {
+   "version_name": "1.14",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "480": {
+   "version_name": "1.14.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "485": {
+   "version_name": "1.14.2",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "480",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "borrowed-from-480"
+  },
+  "490": {
+   "version_name": "1.14.3",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "498": {
+   "version_name": "1.14.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "573": {
+   "version_name": "1.15",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 54,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 31,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "575": {
+   "version_name": "1.15.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 54,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 31,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "578": {
+   "version_name": "1.15.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 54,
+     "disconnect": 27,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 31,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "735": {
+   "version_name": "1.16",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 18,
+     "player_look": null,
+     "player_position_and_look": 19,
+     "player_flying": 21,
+     "flying": 21,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 16
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "736": {
+   "version_name": "1.16.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 53,
+     "disconnect": 26,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 18,
+     "player_look": null,
+     "player_position_and_look": 19,
+     "player_flying": 21,
+     "flying": 21,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 16
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "751": {
+   "version_name": "1.16.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 36,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 52,
+     "disconnect": 25,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 29,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 18,
+     "player_look": null,
+     "player_position_and_look": 19,
+     "player_flying": 21,
+     "flying": 21,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 16
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "753": {
+   "version_name": "1.16.3",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "751",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 36,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 52,
+     "disconnect": 25,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 29,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 18,
+     "player_look": null,
+     "player_position_and_look": 19,
+     "player_flying": 21,
+     "flying": 21,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 16
+    }
+   },
+   "ids_source": "borrowed-from-751"
+  },
+  "754": {
+   "version_name": "1.16.5",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ]
+    ],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "751",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 36,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 52,
+     "disconnect": 25,
+     "ping": null,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 14,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 29,
+     "set_title_text": null
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 18,
+     "player_look": null,
+     "player_position_and_look": 19,
+     "player_flying": 21,
+     "flying": 21,
+     "settings": 5,
+     "client_information": null,
+     "pong": null,
+     "keep_alive": 16
+    }
+   },
+   "ids_source": "borrowed-from-753"
+  },
+  "755": {
+   "version_name": "1.17",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 56,
+     "disconnect": 26,
+     "ping": 48,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": 89
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": 29,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "disableTextFiltering",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "756": {
+   "version_name": "1.17.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 56,
+     "disconnect": 26,
+     "ping": 48,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": 89
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": 29,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "disableTextFiltering",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "757": {
+   "version_name": "1.18.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 56,
+     "disconnect": 26,
+     "ping": 48,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": 90
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": 29,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "758": {
+   "version_name": "1.18.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 38,
+     "join_game": null,
+     "keep_alive": 33,
+     "player_position_and_look": 56,
+     "disconnect": 26,
+     "ping": 48,
+     "system_chat": null,
+     "player_chat_message": null,
+     "chat": 15,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 30,
+     "set_title_text": 90
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 3,
+     "chat_message": null,
+     "chat_command": null,
+     "chat_command_signed": null,
+     "player_position": 17,
+     "player_look": null,
+     "player_position_and_look": 18,
+     "player_flying": 20,
+     "flying": 20,
+     "settings": 5,
+     "client_information": null,
+     "pong": 29,
+     "keep_alive": 15
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "759": {
+   "version_name": "1.19",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 35,
+     "join_game": null,
+     "keep_alive": 30,
+     "player_position_and_look": 54,
+     "disconnect": 23,
+     "ping": 45,
+     "system_chat": 95,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 27,
+     "set_title_text": 90
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 4,
+     "chat_command": 3,
+     "chat_command_signed": null,
+     "player_position": 19,
+     "player_look": null,
+     "player_position_and_look": 20,
+     "player_flying": 22,
+     "flying": 22,
+     "settings": 7,
+     "client_information": null,
+     "pong": 31,
+     "keep_alive": 17
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['buffer', {'countType': 'varint'}]"
+     ],
+     [
+      "signedPreview",
+      "bool"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "760": {
+   "version_name": "1.19.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 37,
+     "join_game": null,
+     "keep_alive": 32,
+     "player_position_and_look": 57,
+     "disconnect": 25,
+     "ping": 47,
+     "system_chat": 98,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 29,
+     "set_title_text": 93
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 20,
+     "player_look": null,
+     "player_position_and_look": 21,
+     "player_flying": 23,
+     "flying": 23,
+     "settings": 8,
+     "client_information": null,
+     "pong": 32,
+     "keep_alive": 18
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['buffer', {'countType': 'varint'}]"
+     ],
+     [
+      "signedPreview",
+      "bool"
+     ],
+     [
+      "previousMessages",
+      "previousMessages"
+     ],
+     [
+      "lastRejectedMessage",
+      "['option', ['container', [{'name': 'sender', 'type': 'UUID'}, {'name': 'signature', 'type': ['buffer', {'countType': 'varint'}]}]]]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "761": {
+   "version_name": "1.19.3",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 36,
+     "join_game": null,
+     "keep_alive": 31,
+     "player_position_and_look": 56,
+     "disconnect": 23,
+     "ping": 46,
+     "system_chat": 96,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 28,
+     "set_title_text": 91
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 19,
+     "player_look": null,
+     "player_position_and_look": 20,
+     "player_flying": 22,
+     "flying": 22,
+     "settings": 7,
+     "client_information": null,
+     "pong": 31,
+     "keep_alive": 17
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "762": {
+   "version_name": "1.19.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 40,
+     "join_game": null,
+     "keep_alive": 35,
+     "player_position_and_look": 60,
+     "disconnect": 26,
+     "ping": 50,
+     "system_chat": 100,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 31,
+     "set_title_text": 95
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 20,
+     "player_look": null,
+     "player_position_and_look": 21,
+     "player_flying": 23,
+     "flying": 23,
+     "settings": 8,
+     "client_information": null,
+     "pong": 32,
+     "keep_alive": 18
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "763": {
+   "version_name": "1.20.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": null,
+     "disconnect": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "ping": null,
+     "registry_data": null,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": null,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": null,
+     "custom_payload": null,
+     "finish_configuration": null,
+     "keep_alive": null,
+     "known_packs": null,
+     "pong": null,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 40,
+     "join_game": null,
+     "keep_alive": 35,
+     "player_position_and_look": 60,
+     "disconnect": 26,
+     "ping": 50,
+     "system_chat": 100,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 31,
+     "set_title_text": 95
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 20,
+     "player_look": null,
+     "player_position_and_look": 21,
+     "player_flying": 23,
+     "flying": 23,
+     "settings": 8,
+     "client_information": null,
+     "pong": 32,
+     "keep_alive": 18
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "764": {
+   "version_name": "1.20.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 0,
+     "disconnect": 1,
+     "finish_configuration": 2,
+     "keep_alive": 3,
+     "ping": 4,
+     "registry_data": 5,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": 7,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 1,
+     "finish_configuration": 2,
+     "keep_alive": 3,
+     "known_packs": null,
+     "pong": 4,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 41,
+     "join_game": null,
+     "keep_alive": 36,
+     "player_position_and_look": 62,
+     "disconnect": 27,
+     "ping": 51,
+     "system_chat": 103,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 32,
+     "set_title_text": 97
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 22,
+     "player_look": null,
+     "player_position_and_look": 23,
+     "player_flying": 25,
+     "flying": 25,
+     "settings": 9,
+     "client_information": null,
+     "pong": 35,
+     "keep_alive": 20
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_config_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "765": {
+   "version_name": "1.20.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 0,
+     "disconnect": 1,
+     "finish_configuration": 2,
+     "keep_alive": 3,
+     "ping": 4,
+     "registry_data": 5,
+     "transfer": null,
+     "known_packs": null,
+     "cookie_request": null,
+     "update_tags": null,
+     "feature_flags": 8,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 1,
+     "finish_configuration": 2,
+     "keep_alive": 3,
+     "known_packs": null,
+     "pong": 4,
+     "resource_pack": null,
+     "cookie_response": null
+    },
+    "play:toClient": {
+     "login": 41,
+     "join_game": null,
+     "keep_alive": 36,
+     "player_position_and_look": 62,
+     "disconnect": 27,
+     "ping": 51,
+     "system_chat": 105,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 32,
+     "set_title_text": 99
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 5,
+     "chat_command": 4,
+     "chat_command_signed": null,
+     "player_position": 23,
+     "player_look": null,
+     "player_position_and_look": 24,
+     "player_flying": 26,
+     "flying": 26,
+     "settings": 9,
+     "client_information": null,
+     "pong": 36,
+     "keep_alive": 21
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "client_info_config_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "client_info_play_fields": [
+     [
+      "locale",
+      "string"
+     ],
+     [
+      "viewDistance",
+      "i8"
+     ],
+     [
+      "chatFlags",
+      "varint"
+     ],
+     [
+      "chatColors",
+      "bool"
+     ],
+     [
+      "skinParts",
+      "u8"
+     ],
+     [
+      "mainHand",
+      "varint"
+     ],
+     [
+      "enableTextFiltering",
+      "bool"
+     ],
+     [
+      "enableServerListing",
+      "bool"
+     ]
+    ],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "766": {
+   "version_name": "1.20.6",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": null,
+     "feature_flags": 12,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": null,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 43,
+     "join_game": null,
+     "keep_alive": 38,
+     "player_position_and_look": 64,
+     "disconnect": 29,
+     "ping": 53,
+     "system_chat": 108,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 34,
+     "set_title_text": 101
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 6,
+     "chat_command": 4,
+     "chat_command_signed": 5,
+     "player_position": 26,
+     "player_look": null,
+     "player_position_and_look": 27,
+     "player_flying": 29,
+     "flying": 29,
+     "settings": 10,
+     "client_information": null,
+     "pong": 39,
+     "keep_alive": 24
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "767": {
+   "version_name": "1.21.1",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": null,
+     "feature_flags": 12,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": null,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 43,
+     "join_game": null,
+     "keep_alive": 38,
+     "player_position_and_look": 64,
+     "disconnect": 29,
+     "ping": 53,
+     "system_chat": 108,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 34,
+     "set_title_text": 101
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 6,
+     "chat_command": 4,
+     "chat_command_signed": 5,
+     "player_position": 26,
+     "player_look": null,
+     "player_position_and_look": 27,
+     "player_flying": 29,
+     "flying": 29,
+     "settings": 10,
+     "client_information": null,
+     "pong": 39,
+     "keep_alive": 24
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "768": {
+   "version_name": "1.21.3",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 44,
+     "join_game": null,
+     "keep_alive": 39,
+     "player_position_and_look": 66,
+     "disconnect": 29,
+     "ping": 55,
+     "system_chat": 115,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 40,
+     "game_state_change": null,
+     "set_title_text": 108
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 7,
+     "chat_message": null,
+     "chat_command": 5,
+     "chat_command_signed": 6,
+     "player_position": 28,
+     "player_look": 30,
+     "player_position_and_look": 29,
+     "player_flying": 31,
+     "flying": null,
+     "settings": null,
+     "client_information": 12,
+     "pong": 41,
+     "keep_alive": 26
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "769": {
+   "version_name": "1.21.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 44,
+     "join_game": null,
+     "keep_alive": 39,
+     "player_position_and_look": 66,
+     "disconnect": 29,
+     "ping": 55,
+     "system_chat": 115,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 40,
+     "game_state_change": null,
+     "set_title_text": 108
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 7,
+     "chat_message": null,
+     "chat_command": 5,
+     "chat_command_signed": 6,
+     "player_position": 28,
+     "player_look": 30,
+     "player_position_and_look": 29,
+     "player_flying": 31,
+     "flying": null,
+     "settings": null,
+     "client_information": 12,
+     "pong": 43,
+     "keep_alive": 26
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "770": {
+   "version_name": "1.21.5",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 43,
+     "join_game": null,
+     "keep_alive": 38,
+     "player_position_and_look": 65,
+     "disconnect": 28,
+     "ping": 54,
+     "system_chat": 114,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 39,
+     "game_state_change": null,
+     "set_title_text": 107
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 7,
+     "chat_message": null,
+     "chat_command": 5,
+     "chat_command_signed": 6,
+     "player_position": 28,
+     "player_look": 30,
+     "player_position_and_look": 29,
+     "player_flying": 31,
+     "flying": null,
+     "settings": null,
+     "client_information": 12,
+     "pong": 43,
+     "keep_alive": 26
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "771": {
+   "version_name": "1.21.6",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 43,
+     "join_game": null,
+     "keep_alive": 38,
+     "player_position_and_look": 65,
+     "disconnect": 28,
+     "ping": 54,
+     "system_chat": 114,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 39,
+     "game_state_change": null,
+     "set_title_text": 107
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 8,
+     "chat_message": null,
+     "chat_command": 6,
+     "chat_command_signed": 7,
+     "player_position": 29,
+     "player_look": 31,
+     "player_position_and_look": 30,
+     "player_flying": 32,
+     "flying": null,
+     "settings": null,
+     "client_information": 13,
+     "pong": 44,
+     "keep_alive": 27
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "772": {
+   "version_name": "1.21.8",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 43,
+     "join_game": null,
+     "keep_alive": 38,
+     "player_position_and_look": 65,
+     "disconnect": 28,
+     "ping": 54,
+     "system_chat": 114,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 39,
+     "game_state_change": null,
+     "set_title_text": 107
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 8,
+     "chat_message": null,
+     "chat_command": 6,
+     "chat_command_signed": 7,
+     "player_position": 29,
+     "player_look": 31,
+     "player_position_and_look": 30,
+     "player_flying": 32,
+     "flying": null,
+     "settings": null,
+     "client_information": 13,
+     "pong": 44,
+     "keep_alive": 27
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "773": {
+   "version_name": "1.21.10",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 48,
+     "join_game": null,
+     "keep_alive": 43,
+     "player_position_and_look": 70,
+     "disconnect": 32,
+     "ping": 59,
+     "system_chat": 119,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 44,
+     "game_state_change": null,
+     "set_title_text": 112
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 8,
+     "chat_message": null,
+     "chat_command": 6,
+     "chat_command_signed": 7,
+     "player_position": 29,
+     "player_look": 31,
+     "player_position_and_look": 30,
+     "player_flying": 32,
+     "flying": null,
+     "settings": null,
+     "client_information": 13,
+     "pong": 44,
+     "keep_alive": 27
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "774": {
+   "version_name": "1.21.11",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 48,
+     "join_game": null,
+     "keep_alive": 43,
+     "player_position_and_look": 70,
+     "disconnect": 32,
+     "ping": 59,
+     "system_chat": 119,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 44,
+     "game_state_change": null,
+     "set_title_text": 112
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 8,
+     "chat_message": null,
+     "chat_command": 6,
+     "chat_command_signed": 7,
+     "player_position": 29,
+     "player_look": 31,
+     "player_position_and_look": 30,
+     "player_flying": 32,
+     "flying": null,
+     "settings": null,
+     "client_information": 13,
+     "pong": 44,
+     "keep_alive": 27
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "775": {
+   "version_name": "26.1.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": null,
+     "feature_flags": 12,
+     "resource_pack_push": null,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": null,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 49,
+     "join_game": null,
+     "keep_alive": 44,
+     "player_position_and_look": 72,
+     "disconnect": 32,
+     "ping": 61,
+     "system_chat": 121,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": null,
+     "game_state_change": 38,
+     "set_title_text": 114
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": null,
+     "chat_message": 9,
+     "chat_command": 7,
+     "chat_command_signed": 8,
+     "player_position": 30,
+     "player_look": null,
+     "player_position_and_look": 31,
+     "player_flying": 33,
+     "flying": 33,
+     "settings": 14,
+     "client_information": null,
+     "pong": 45,
+     "keep_alive": 28
+    }
+   },
+   "ids_source": "minecraft-data",
+   "layouts": {
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "teleport_id_type": "varint"
+   }
+  },
+  "776": {
+   "version_name": "26.2",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 11,
+     "known_packs": 14,
+     "cookie_request": 0,
+     "update_tags": 13,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 49,
+     "join_game": null,
+     "keep_alive": 44,
+     "player_position_and_look": 72,
+     "disconnect": 32,
+     "ping": 61,
+     "system_chat": 121,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 45,
+     "game_state_change": null,
+     "set_title_text": 114
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 9,
+     "chat_message": null,
+     "chat_command": 7,
+     "chat_command_signed": 8,
+     "player_position": 30,
+     "player_look": 32,
+     "player_position_and_look": 31,
+     "player_flying": 33,
+     "flying": null,
+     "settings": null,
+     "client_information": 14,
+     "pong": 45,
+     "keep_alive": 28
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "775"
+  },
+  "777": {
+   "version_name": "26.3",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 12,
+     "known_packs": 15,
+     "cookie_request": 0,
+     "update_tags": 14,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 50,
+     "join_game": null,
+     "keep_alive": 45,
+     "player_position_and_look": 73,
+     "disconnect": 32,
+     "ping": 62,
+     "system_chat": 124,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 46,
+     "game_state_change": null,
+     "set_title_text": 116
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 9,
+     "chat_message": null,
+     "chat_command": 7,
+     "chat_command_signed": 8,
+     "player_position": 30,
+     "player_look": 32,
+     "player_position_and_look": 31,
+     "player_flying": 33,
+     "flying": null,
+     "settings": null,
+     "client_information": 14,
+     "pong": 45,
+     "keep_alive": 28
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "775"
+  },
+  "778": {
+   "version_name": "26.4",
+   "ids": {
+    "configuration:toClient": {
+     "custom_payload": 1,
+     "disconnect": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "ping": 5,
+     "registry_data": 7,
+     "transfer": 12,
+     "known_packs": 15,
+     "cookie_request": 0,
+     "update_tags": 14,
+     "feature_flags": null,
+     "resource_pack_push": 9,
+     "store_cookies": null
+    },
+    "configuration:toServer": {
+     "client_information": 0,
+     "custom_payload": 2,
+     "finish_configuration": 3,
+     "keep_alive": 4,
+     "known_packs": 7,
+     "pong": 5,
+     "resource_pack": 6,
+     "cookie_response": 1
+    },
+    "play:toClient": {
+     "login": 51,
+     "join_game": null,
+     "keep_alive": 46,
+     "player_position_and_look": 74,
+     "disconnect": 33,
+     "ping": 63,
+     "system_chat": 125,
+     "player_chat_message": null,
+     "chat": null,
+     "chunk_data": null,
+     "level_chunk_with_light": 47,
+     "game_state_change": null,
+     "set_title_text": 117
+    },
+    "play:toServer": {
+     "confirm_teleport": 0,
+     "chat": 9,
+     "chat_message": null,
+     "chat_command": 7,
+     "chat_command_signed": 8,
+     "player_position": 30,
+     "player_look": 32,
+     "player_position_and_look": 31,
+     "player_flying": 33,
+     "flying": null,
+     "settings": null,
+     "client_information": 14,
+     "pong": 45,
+     "keep_alive": 28
+    }
+   },
+   "ids_source": "jar-report",
+   "layouts": {
+    "client_info_config_fields": [],
+    "client_info_play_fields": [],
+    "teleport_fields": [],
+    "chat_fields": [
+     [
+      "message",
+      "string"
+     ],
+     [
+      "timestamp",
+      "i64"
+     ],
+     [
+      "salt",
+      "i64"
+     ],
+     [
+      "signature",
+      "['option', ['buffer', {'count': 256}]]"
+     ],
+     [
+      "offset",
+      "varint"
+     ],
+     [
+      "acknowledged",
+      "['buffer', {'count': 3}]"
+     ],
+     [
+      "checksum",
+      "u8"
+     ]
+    ],
+    "move_poslook_fields": [],
+    "known_packs_fields": [],
+    "teleport_id_type": "varint"
+   },
+   "layouts_from": "775"
+  }
+ }
+}

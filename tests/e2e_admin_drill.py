@@ -146,6 +146,10 @@ def wait_sleeping(timeout=45):
 
 
 def main():
+    # SIGTERM -> KeyboardInterrupt so finally-cleanup runs (audit M13).
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     original_props = PROPS.read_bytes()
     proc = None
     try:
@@ -158,8 +162,11 @@ def main():
         PROPS.write_text("\n".join(lines) + "\n")
         for p in (STATE, JOURNAL):
             p.unlink(missing_ok=True)
-        TOKEN_FILE.write_text(TOKEN)
-        os.chmod(TOKEN_FILE, 0o600)
+        # 0600 from creation (audit M14): no world-readable window.
+        _fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(_fd, 0o600)
+        with os.fdopen(_fd, "w") as _f:
+            _f.write(TOKEN)
         CFG.write_text(f'''state_file = "{STATE}"
 
 [admin]
@@ -267,7 +274,7 @@ auto_shutdown = true
             PROPS.write_bytes(original_props)
         except Exception as e:
             print(f"WARNING restore GC1 props failed: {e}")
-        for p in (JOURNAL, STATE):
+        for p in (JOURNAL, STATE, TOKEN_FILE, CFG, LOG):
             try:
                 p.unlink(missing_ok=True)
             except Exception:

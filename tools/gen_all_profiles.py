@@ -27,14 +27,26 @@ PV_URL = "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/master/d
 
 def load_release_representatives(workdir):
     cache = Path(workdir) / "protocolVersions.json"
-    if not cache.is_file():
+    data = None
+    for _attempt in range(2):
+        if cache.is_file() and cache.stat().st_size >= 1000:
+            try:
+                data = json.loads(cache.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    break
+            except Exception:
+                pass
+            # Poisoned/truncated cache (audit M9): unlink + refetch.
+            cache.unlink(missing_ok=True)
+            data = None
         r = subprocess.run(
             ["curl", "-sL", "-m", "120", "-o", str(cache), PV_URL],
             capture_output=True, text=True,
         )
         if r.returncode != 0:
             raise SystemExit(f"protocolVersions fetch failed: {r.stderr[:300]}")
-    data = json.load(open(cache))
+    if data is None:
+        raise SystemExit("protocolVersions cache unreadable after refetch")
     # Older protocolVersions entries have no releaseType; releases are
     # plain dotted numbers (1.20.6, 26.1.2), snapshots carry week codes
     # (20w30a), suffixes (1.20.2-rc1), or explicit snapshot markers.
@@ -42,7 +54,7 @@ def load_release_representatives(workdir):
     reps = {}
     for e in data:
         proto, ver = e.get("version"), e.get("minecraftVersion")
-        if proto is None or ver is None or not (47 <= proto <= 775):
+        if proto is None or ver is None or not (proto >= 47):
             continue
         if e.get("releaseType") == "snapshot" or not release_re.match(ver):
             continue

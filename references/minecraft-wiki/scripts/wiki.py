@@ -197,6 +197,15 @@ class KiwixServe:
                 return self
             except Exception:
                 time.sleep(0.5)
+        # Audit M17: __exit__ does not run for a failed __enter__, so
+        # terminate the orphaned server ourselves before raising.
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=10)
         raise SystemExit("kiwix-serve did not become ready in 60s")
 
     def __exit__(self, *exc):

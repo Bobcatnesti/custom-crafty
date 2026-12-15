@@ -349,6 +349,10 @@ def batch_packets(payload):
 
 
 def main():
+    # SIGTERM -> KeyboardInterrupt so finally-cleanup runs (audit M13).
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     RUN.mkdir(parents=True, exist_ok=True)
     cfg = RUN / "frontdoor.toml"
     cfg.write_text(f'''state_file = "{RUN}/state.json"

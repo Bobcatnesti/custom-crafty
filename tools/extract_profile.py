@@ -17,6 +17,7 @@ import json
 import struct
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,14 +31,17 @@ def _fetch_json(url, attempts=3):
         except Exception as e:
             last = e
             print(f"fetch {url} attempt {attempt} failed: {e}", file=sys.stderr)
-    raise SystemExit(f"fetch failed after {attempts} attempts: {url}: {last}")
+    # RuntimeError, not SystemExit (audit M7): callers that probe
+    # "package if available, else fall back" catch Exception only —
+    # a SystemExit here bypassed that fallback and crashed offline runs.
+    raise RuntimeError(f"fetch failed after {attempts} attempts: {url}: {last}")
 
 
 def piston_package(version):
     man = _fetch_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
     entry = next((v for v in man["versions"] if v["id"] == version), None)
     if not entry:
-        raise SystemExit(f"version {version!r} not in piston manifest")
+        raise RuntimeError(f"version {version!r} not in piston manifest")
     return _fetch_json(entry["url"])
 
 
@@ -56,10 +60,16 @@ def download_jar(pkg, dest):
             # connection (observed live); stream with an inactivity timeout
             # to a temp file and only rename verified bytes into place.
             with urllib.request.urlopen(srv["url"], timeout=60) as r, open(tmp, "wb") as f:
+                # Absolute deadline (audit M6): the 60s timeout is
+                # per-read — a peer dripping 1MB per window could
+                # otherwise extend a ~60MB jar download indefinitely.
+                deadline = time.monotonic() + 900
                 while True:
                     chunk = r.read(1 << 20)
                     if not chunk:
                         break
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("jar download exceeded 900s overall deadline")
                     f.write(chunk)
             got = hashlib.sha1(tmp.read_bytes()).hexdigest()
             if got != srv["sha1"]:
@@ -168,7 +178,19 @@ def md_profile(version, workdir):
     """Profile from minecraft-data protocol.json (secondary source; primary
     remains the jar report where available — see docs/UPDATING.md)."""
     cache = Path(workdir) / f"protocol-{version}.json"
-    d = md_fetch(version, cache) if not cache.is_file() else json.load(open(cache))
+    d = None
+    if cache.is_file() and cache.stat().st_size >= 1000:
+        try:
+            d = json.loads(cache.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError("cached minecraft-data is not an object")
+        except Exception:
+            # Poisoned/truncated cache (audit M9): unlink + refetch
+            # instead of trusting it forever (gen_bot_profiles pattern).
+            cache.unlink(missing_ok=True)
+            d = None
+    if d is None:
+        d = md_fetch(version, cache)
 
     def mapper(state, direction):
         t = d[state][direction]["types"]["packet"][1]
@@ -463,6 +485,8 @@ def main():
     ap.add_argument("--workdir", default="")
     ap.add_argument("--out", default="")
     ap.add_argument("--append-to", default="", help="profiles.json to append the extracted row to")
+    ap.add_argument("--force", action="store_true",
+                    help="append even when core packet ids are missing (row is marked auto_generated)")
     args = ap.parse_args()
 
     workdir = Path(args.workdir) if args.workdir else Path.home() / "dev" / "mc-matrix" / args.version
@@ -498,16 +522,25 @@ def main():
     if args.out:
         Path(args.out).write_text(out_json)
     print(out_json)
-    row = json_row(profile, protocol)
-    print("---- profiles.json row ----")
-    print(json.dumps(row, indent=2))
     core_missing = [
         k for k in ("status_response", "login_success", "login_hello", "login_disconnect")
         if profile["ids"].get(k) is None
     ]
+    row = json_row(profile, protocol)
     if core_missing:
-        print(f"WARNING: core packet ids missing in source, defaults substituted: {core_missing}", file=__import__("sys").stderr)
+        # Audit M8: a row with fabricated default ids is a CANDIDATE,
+        # never silently "verified" — flag it and refuse to append it
+        # to profiles.json without an explicit --force.
+        row["auto_generated"] = True
+        print(f"WARNING: core packet ids missing in source, defaults substituted: {core_missing}; "
+              "row marked auto_generated", file=__import__("sys").stderr)
+    print("---- profiles.json row ----")
+    print(json.dumps(row, indent=2))
     if args.append_to:
+        if core_missing and not args.force:
+            raise SystemExit(
+                f"refusing to append unverified row (missing core ids {core_missing}); "
+                "fix the source ids or pass --force to append it as auto_generated")
         append_to_profiles(args.append_to, row)
 
 

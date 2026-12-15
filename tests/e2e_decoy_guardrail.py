@@ -68,10 +68,13 @@ def read_varint(data, pos):
 
 def read_exact(conn, n):
     buf = b""
+    deadline = time.monotonic() + 300  # absolute cap (audit M6)
     while len(buf) < n:
         chunk = conn.recv(n - len(buf))
         if not chunk:
             return None
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"read_exact({n}) exceeded 300s deadline at {len(buf)} bytes")
         buf += chunk
     return buf
 
@@ -183,6 +186,10 @@ def fake_player_login():
 
 
 def main():
+    # SIGTERM -> KeyboardInterrupt so finally-cleanup runs (audit M13).
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     running = crafty_status()
     assert running is False, f"GC1 must be stopped for this test, crafty_running={running}"
     print("PASS GC1 confirmed stopped in Crafty", flush=True)

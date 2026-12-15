@@ -156,7 +156,7 @@ def md_ids_and_layouts(version, workdir, sibling_versions=()):
             d = json.loads(raw)
             cache.write_bytes(raw)
             break
-        except BaseException as e:
+        except Exception as e:
             last_exc = e
             d = None
     if d is None:

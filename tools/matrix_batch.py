@@ -31,15 +31,19 @@ class Prefetcher:
 
     def __init__(self, cache_dir):
         self.cache_dir = Path(cache_dir)
-        self.thread = None
-        self.key = None
+        self.threads = {}
 
     def start(self, version):
-        if self.thread and self.thread.is_alive() and self.key == version:
+        t = self.threads.get(version)
+        if t is not None and t.is_alive():
             return
+        # Audit M5: never overwrite a still-live thread (two writers
+        # to the same jar tmp). Join any live thread first, bounded.
+        for other in list(self.threads.values()):
+            if other.is_alive():
+                other.join(timeout=900)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         dest = self.cache_dir / f"{version}.jar"
-        self.key = version
 
         def _dl():
             try:
@@ -50,13 +54,21 @@ class Prefetcher:
                 # matrix_run will retry the download itself at test time.
                 print(f"prefetch: {version} failed ({e}); test run will retry", flush=True)
 
-        self.thread = threading.Thread(target=_dl, daemon=True, name=f"prefetch-{version}")
-        self.thread.start()
+        t = threading.Thread(target=_dl, daemon=True, name=f"prefetch-{version}")
+        self.threads[version] = t
+        t.start()
         print(f"prefetch: downloading {version} in background", flush=True)
 
     def wait(self, version):
-        if self.key == version and self.thread:
-            self.thread.join()
+        t = self.threads.get(version)
+        if t is not None:
+            # Bounded overall join (audit M5): a trickling download
+            # must not hang the batch forever. On timeout the test
+            # run's own SHA-checked download path takes over.
+            t.join(timeout=1800)
+            if t.is_alive():
+                print(f"prefetch: {version} still downloading after join "
+                      "deadline; test run will verify/retry the jar", flush=True)
 # Era boundaries: 775 (26.1) / 774 (1.21.11) / 767 (1.21) / 766 (1.20.6,
 # transfer floor) / 765 (1.20.4, config-no-transfer) / 764 (1.20.2) /
 # 763 (1.20, pre-config) / 762+759 (1.19.4/1.19) / 758 (1.18.2) /
@@ -113,9 +125,33 @@ def main():
                "--profiles", args.profiles]
         if args.bot:
             cmd.append("--bot")
-        r = subprocess.run(cmd, timeout=1800)
+        # Audit H3: run in its own session/process group so a timeout
+        # kill takes matrix_run's children (Front Door + Java) with
+        # it instead of orphaning them on the test ports.
+        import os
+        import signal as _signal
+        proc = subprocess.Popen(cmd, start_new_session=True)
+        timed_out = False
+        try:
+            rc = proc.wait(timeout=1800)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            print(f"{version} ({proto}): matrix_run exceeded 1800s; "
+                  "terminating its process group", flush=True)
+            try:
+                os.killpg(proc.pid, _signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+            try:
+                rc = proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, _signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                rc = proc.wait(timeout=30)
         rec = {"protocol": proto, "version": version, "java": java,
-               "result": "pass" if r.returncode == 0 else "fail",
+               "result": "fail-timeout" if timed_out else ("pass" if rc == 0 else "fail"),
                "secs": round(time.time() - t0, 1)}
         print(f"BATCH {json.dumps(rec)}", flush=True)
         with open(results_path, "a") as f:

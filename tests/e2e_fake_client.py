@@ -64,10 +64,16 @@ class Conn:
         self.buf = b""
 
     def read_exact(self, n):
+        # Absolute per-call deadline (audit M6): socket timeouts are
+        # per-recv, so a peer dripping bytes just under the timeout
+        # could otherwise extend one packet read indefinitely.
+        deadline = time.monotonic() + 300
         while len(self.buf) < n:
             chunk = self.s.recv(65536)
             if not chunk:
                 raise EOFError(f"closed with {len(self.buf)}/{n} bytes")
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"read_exact({n}) exceeded 300s deadline at {len(self.buf)} bytes")
             self.buf += chunk
         out, self.buf = self.buf[:n], self.buf[n:]
         return out
@@ -241,6 +247,10 @@ def backend_relay_finish(c, t0):
     except Exception as e:
         print("backend packet read ended:", e)
     print("BACKEND next packet ids seen:", seen)
+    # Audit M12: a relay that delivered nothing after Login Success
+    # must not PASS — the backend always sends further packets
+    # (config-phase or join-game era packets) within the read window.
+    assert seen, "backend sent NO packets after Login Success (relay dead?)"
     c.close()
 
 

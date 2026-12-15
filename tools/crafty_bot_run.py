@@ -44,7 +44,18 @@ import extract_profile as ex  # noqa: E402
 CRAFTY_BASE = "https://192.168.1.244:8444"
 CTX = ssl._create_unverified_context()
 ISO = Path.home() / "dev" / "crafty4-isolated"
-CREDS = json.load(open(ISO / "data/config/default-creds.txt"))
+# Lazy credential load (audit M1): a top-level load here crashed even
+# `--help` on any machine without the isolated instance. Only runs
+# that actually talk to Crafty pay for (or fail on) the missing file.
+_CREDS = None
+
+
+def _creds():
+    global _CREDS
+    if _CREDS is None:
+        _CREDS = json.loads(
+            (ISO / "data/config/default-creds.txt").read_text(encoding="utf-8"))
+    return _CREDS
 FD_TOKEN_FILE = ISO / "frontdoor-key.txt"
 PUBLIC_PORT = 26057  # outside the compose 25600-25699 publish range (docker-proxy holds those)
 LOCAL_PORT = 25658  # compose range-published 25600-25699, same number in/out
@@ -153,8 +164,9 @@ def crafty(method, path, token, body=None, timeout=60):
 
 
 def admin_token():
+    creds = _creds()
     s, d = crafty("POST", "/api/v2/auth/login/", None,
-                  {"username": CREDS["username"], "password": CREDS["password"]})
+                  {"username": creds["username"], "password": creds["password"]})
     assert s == 200, (s, d)
     return d["data"]["token"]
 
@@ -470,8 +482,16 @@ def restart_crafty():
     layer (patch files) and the data volume; re-copy patch files from
     the clone anyway as belt-and-suspenders, then wait for health."""
     clone = Path.home() / "dev" / "crafty-4-v4.11.1"
-    subprocess.run(["docker", "restart", "crafty4-isolated"],
-                   capture_output=True, timeout=120)
+
+    def _checked(cmd, timeout):
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            raise RuntimeError(
+                f"command failed rc={r.returncode}: {' '.join(cmd)}\n"
+                f"stderr tail: {(r.stderr or r.stdout or '')[-500:]}")
+        return r
+
+    _checked(["docker", "restart", "crafty4-isolated"], 120)
     files = [
         ("app/classes/web/routes/api/servers/server/front_door.py",
          "/crafty/app/classes/web/routes/api/servers/server/front_door.py"),
@@ -483,20 +503,22 @@ def restart_crafty():
          "/crafty/app/frontend/templates/panel/credits.html"),
     ]
     for src, dst in files:
-        subprocess.run(["docker", "cp", str(clone / src), f"crafty4-isolated:{dst}"],
-                       capture_output=True, timeout=60)
-    subprocess.run(["docker", "restart", "crafty4-isolated"],
-                   capture_output=True, timeout=120)
+        _checked(["docker", "cp", str(clone / src), f"crafty4-isolated:{dst}"], 60)
+    _checked(["docker", "restart", "crafty4-isolated"], 120)
+    healthy = False
     for _ in range(60):
         try:
             with urllib.request.urlopen(
                     CRAFTY_BASE + "/api/v2/crafty/check/",
                     context=CTX, timeout=5) as r:
                 if r.status == 200:
+                    healthy = True
                     break
         except Exception:
             pass
         time.sleep(3)
+    if not healthy:
+        raise RuntimeError("Crafty did not become healthy within ~3 min after restart")
     time.sleep(5)
     print("crafty restarted + patch re-applied", flush=True)
 
@@ -505,7 +527,14 @@ def run_with_retry(version, proto, slot, keep, purge, budget):
     tok = admin_token()
     try:
         return run_one(tok, version, proto, slot=slot, keep=keep, purge=purge, budget=budget)
-    except Exception:
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        # Deterministic refusals (e.g. a non-test server is running)
+        # will fail identically on retry — don't waste a Crafty
+        # restart on them (audit M3).
+        if "refusing: non-test servers" in str(e):
+            raise
         if budget is None and active_count() <= 1:
             # Sequential mode, sole slot: safe to restart Crafty
             # (wedge recovery).
@@ -523,6 +552,15 @@ def run_with_retry(version, proto, slot, keep, purge, budget):
 
 
 def main():
+    # Let wrapper timeouts (SIGTERM) run finally-cleanup instead of
+    # orphaning Front Door/Java children (audit M13; pattern from
+    # tests/e2e_bedrock_login_bot.py).
+    import signal as _signal
+
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+
+    _signal.signal(_signal.SIGTERM, _term)
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default="")
     ap.add_argument("--protocol", type=int, default=0)

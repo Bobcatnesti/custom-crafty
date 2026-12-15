@@ -138,6 +138,10 @@ def wait_sleeping(port, timeout=60):
 
 
 def main():
+    # SIGTERM -> KeyboardInterrupt so finally-cleanup runs (audit M13).
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     import hashlib
 
     gc1_original = GC1_PROPS.read_bytes()
@@ -178,8 +182,11 @@ def main():
         for p in (STATE, Path("/tmp/gc1-properties-journal.json"),
                   Path("/tmp/testbyuser-properties-journal.json")):
             p.unlink(missing_ok=True)
-        TOKEN_FILE.write_text(TOKEN)
-        os.chmod(TOKEN_FILE, 0o600)
+        # 0600 from creation (audit M14): no world-readable window.
+        _fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(_fd, 0o600)
+        with os.fdopen(_fd, "w") as _f:
+            _f.write(TOKEN)
         CFG.write_text(f'''state_file = "{STATE}"
 
 [admin]
@@ -299,7 +306,7 @@ auto_shutdown = true
                 Path(f"/tmp/{name}-properties-journal.json").unlink(missing_ok=True)
             except Exception:
                 pass
-        for p in (STATE,):
+        for p in (STATE, TOKEN_FILE, CFG, LOG):
             try:
                 p.unlink(missing_ok=True)
             except Exception:

@@ -82,6 +82,10 @@ def wait_sleeping(timeout=60):
 
 
 def main():
+    # SIGTERM -> KeyboardInterrupt so finally-cleanup runs (audit M13).
+    def _term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     proc = None
     try:
         STATE.unlink(missing_ok=True)

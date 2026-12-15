@@ -15,6 +15,7 @@ Prints BOT_PASS with stats on success.
 """
 import json
 import os
+import socket
 import struct
 import sys
 import time
@@ -313,8 +314,10 @@ def play_loop(c, stats, duration_s, chat_at_s=None, chat_text=None, pending_sett
             pid, data = c.read_packet()
         except EOFError as e:
             raise AssertionError(f"connection closed during play phase: {e}") from e
-        except Exception:
-            pid = None  # socket timeout tick
+        except (socket.timeout, TimeoutError):
+            pid = None  # socket timeout tick (0.5s settimeout); other
+            # errors (reset, framing) propagate loudly instead of
+            # being swallowed into a busy-spin until the deadline.
         now = time.time()
         if pid is not None:
             stats.packets += 1
@@ -425,6 +428,7 @@ def config_phase(c, t0):
             raise AssertionError(f"config disconnect from backend: {data[:300]!r}")
         else:
             print(f"  config packet id={pid} len={len(data)}", flush=True)
+    raise AssertionError("finish_configuration never received before deadline")
 
 
 def hold_until_ready(c, t0):
@@ -433,10 +437,14 @@ def hold_until_ready(c, t0):
     ('ready', None, None). Mirrors e2e_fake_client.config_hold_step."""
     c.s.sendall(fc.packet(fc.IDS["login_acknowledged"], b""))
     c.s.settimeout(240)
+    # Echo hold keep-alives with the SERVERBOUND id (mirrors
+    # config_phase; wiki: client responds with same payload under
+    # the serverbound Keep Alive packet).
+    ka_reply_id = opt_bid("configuration:toServer", "keep_alive")
     while time.time() - t0 < 240:
         pid, data = c.read_packet()
         if HAS_CONFIG and pid == fc.IDS.get("config_keep_alive", -1):
-            c.s.sendall(fc.packet(pid, data))
+            c.s.sendall(fc.packet(ka_reply_id if ka_reply_id is not None else pid, data))
             continue
         if fc.SUPPORTS_TRANSFER and pid == fc.IDS.get("config_transfer", -1):
             host, pos2 = fc.parse_str(data, 0)

@@ -47,7 +47,7 @@ real Crafty via `java_selection`).
   at bottom of `/panel/credits`) deployed in isolated instance + repo patch
   regenerated. Credits verified in Edge.
 
-## Bedrock state (snapshot 2026-12-14 — superseded below: RakNet relay since TESTED, NetherNet PARTIAL, 71 tests; see ARCHITECTURE.md Bedrock track)
+## Bedrock state as of 2026-12-14 (historical snapshot — current Bedrock status is in ARCHITECTURE.md, Bedrock track)
 Slice 1 DONE + live-verified (commit `514e2bf`): dual transport status/
 wake/discovery — RakNet UDP pong (≤26.59) + NetherNet HTTP `GET /v1/join`
 (26.50+), auto-detected per backend (HTTP probe first, UDP fallback).

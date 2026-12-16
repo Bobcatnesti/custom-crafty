@@ -56,7 +56,7 @@ rewrite to per-session UDP relays (`spawn_udp_relay`, DTLS/identity
 end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 59–60 unit tests pass, clippy clean.
 
-### Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`)
+## Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`)
 - `BDS-Minimal` Crafty server id `787ec382-61c0-43e1-bdd5-14df752d7441`
   (recreated 2026-12-14; old `a16a5e9b…` deleted), BDS 1.26.66.1
   (protocol 2225), dir
@@ -91,7 +91,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   `python3 -m pip uninstall --user aiortc` (+deps) or delete
   `~/.local/lib/python3.14/site-packages/{aiortc*,aioice*,av*,pylibsrtp*}`.
 
-### Bedrock gotchas (all learned live — do not rediscover)
+## Bedrock gotchas (all learned live — do not rediscover)
 - BDS 1.26.66 binds **TCP signaling only** (no UDP game socket): RakNet
   deprecated in 26.60 (wiki). UDP ping to it will always time out — use
   HTTP `GET /v1/join`. `server-portv6=0` is fine (binds `[::]` dual-stack).

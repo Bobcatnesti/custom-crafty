@@ -392,6 +392,14 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   `BEDROCK_RAKNET_PASS`, `DECOY_GUARDRAIL_PASS`, bot spots 776/47/764/777
   `CRAFTY_BOT_PASS` on the new binary; reapply functional tests 8/8 +
   H1/H2 partial-heal retests PASS on pristine scratch.
+- **From-scratch reinstall proven 2026-12-16:** old isolated Crafty deleted
+  (backup tarball kept on Wyse at `~/dev/crafty4-isolated-backup-20261216.tar.gz`),
+  then fresh clone → `git checkout v4.11.1` → `git apply` patch → docker
+  build → compose deploy (healthy ~78s, first-boot `default-creds.txt`) →
+  API-created 26.2 server → provisioner → FD seed config → switch flip
+  (`available:true`) → fake-client `E2E_PASS` (wake/hold/Transfer/relay) →
+  idle-stop. INSTALL §3 gained the docker-build/compose/first-boot steps
+  from this run (they were missing). Old audit clones also deleted.
 - **Housekeeping:** a zombie `bedrock_server` from 2026-12-15 (Crafty
   reported BDS-Minimal stopped while the process lived on) was found by
   the bot-runner refusal, killed, and BDS-Minimal properly stopped via

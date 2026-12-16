@@ -97,14 +97,29 @@ added lines (the switch JavaScript is served by the handler itself at
 [crafty-patch/README.md](../crafty-patch/README.md). Visual walkthrough of
 this whole section: [INSTALL-SCREENSHOTS.md](INSTALL-SCREENSHOTS.md) Step 0.
 
+**Step 1 — get a fresh Crafty 4.11.1 checkout.** Run these two commands
+one at a time. Keep this checkout: you build your patched image from it in
+step 3, and you need it again whenever Crafty is updated (§14).
+
 ```bash
-# 1. Fresh checkout of the pinned Crafty (4.11.1). Keep it: you rebuild from it.
-git clone <crafty-repo> <crafty-clone> && git -C <crafty-clone> checkout v4.11.1
+git clone <crafty-repo> <crafty-clone>
+git -C <crafty-clone> checkout v4.11.1
+```
 
-# 2a. Fast path — apply the shipped patch (absolute path, run in the clone):
+(Concrete verified example: `git clone
+https://gitlab.com/crafty-controller/crafty-4.git ~/dev/crafty-4-v4.11.1`,
+then `git -C ~/dev/crafty-4-v4.11.1 checkout v4.11.1` — the 2026-12-16
+from-scratch reinstall test followed exactly this.)
+
+**Step 2 — apply the patch. Use either way:**
+
+```bash
+# Way A — fast path, git apply (absolute path to the patch file):
 git -C <crafty-clone> apply /abs/path/to/custom-crafty/crafty-patch/front_door_config_switch.patch
+```
 
-# 2b. …or the reapply script (same fast path + anchor fallback + safety gates):
+```bash
+# Way B — reapply script (same fast path + anchor fallback + safety gates):
 python3 crafty-patch/reapply.py /path/to/crafty-checkout
 ```
 
@@ -116,10 +131,62 @@ the Crafty symbols the handler couples to must exist (probe); in anchor mode
 every anchor must match exactly once before anything is written. The credits
 card is cosmetic — a missing credits anchor warns and skips.
 
-Then rebuild/redeploy Crafty from the patched source and restart it
-(template/handler changes need a restart; there is no autoreload). For a
-dev/test container, copying the four files in is equivalent **for testing
-only** (use YOUR container name — there is no canonical `crafty` name):
+**Step 3 — build your patched Crafty image.** This is the durable path:
+the patch is baked into an image you own, so container recreates keep it.
+
+```bash
+docker build -t crafty-frontdoor:4.11.1-patched <crafty-clone>
+```
+
+**Step 4 — deploy it with compose.** Create the data directories, write a
+`compose.yml` like this one next to them (adjust the panel bind IP and
+ports to your host), then start it:
+
+```bash
+mkdir -p ./data/config ./data/servers ./data/logs ./data/backups ./data/import
+```
+
+```yaml
+services:
+  crafty:
+    image: crafty-frontdoor:4.11.1-patched
+    container_name: crafty
+    restart: "no"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - TZ=Etc/UTC
+    ports:
+      - "<your-host-ip>:8444:8443"          # panel: LAN bind only, never public (§9)
+      - "127.0.0.1:25600-25699:25600-25699"
+      - "127.0.0.1:19132:19132/udp"
+      - "127.0.0.1:19132:19132/tcp"
+    volumes:
+      - ./data/backups:/crafty/backups
+      - ./data/logs:/crafty/logs
+      - ./data/servers:/crafty/servers
+      - ./data/config:/crafty/app/config
+      - ./data/import:/crafty/import
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+          cpus: "2.0"
+```
+
+```bash
+docker compose up -d
+```
+
+On first start Crafty generates its admin credentials in
+`data/config/default-creds.txt` — that's your first panel login, and the
+`--admin-creds-file` for the provisioner in §5. (Template/handler changes
+always need a restart; there is no autoreload.)
+
+**Dev/test shortcut (not durable):** for a throwaway container you can
+instead copy the four patched files into a running stock container. That
+survives `docker restart` but **not** a recreate — use YOUR container name
+(there is no canonical `crafty` name):
 
 ```bash
 docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
@@ -131,7 +198,9 @@ docker restart <your-container>
 
 Survival rule: files copied into a container survive `docker restart` but
 **not** a recreate/rebuild. Anything durable must be baked into the image you
-deploy from. Verify in the panel: log in → open a Minecraft server → Config
+deploy from. Verify in the panel: open `https://<your-host-ip>:8444` (accept
+the self-signed-certificate warning — trusted LAN only), log in with the
+first-boot credentials → open a Minecraft server → Config
 page shows the Front Door switch + auto-shutdown + idle-minutes above Save,
 and Credits shows the Front Door Patch card (screenshots in the companion
 doc). If the switch settles on "Unavailable", that's §§5–6, not the patch.
@@ -142,7 +211,8 @@ doc). If the switch settles on "Unavailable", that's §§5–6, not the patch.
 git clone https://github.com/Bobcatnesti/custom-crafty.git
 cd custom-crafty
 cargo build --release
-cargo test && cargo clippy --all-targets   # sanity: 70 unit tests pass, clippy clean
+cargo test
+cargo clippy --all-targets   # sanity: 70 unit tests pass, clippy clean
 # binary: target/release/frontdoor
 ```
 
@@ -162,7 +232,8 @@ sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD update
 **Preflight checklist** (do all of it before first start):
 
 - [ ] **Tokens generated, both sides, same strings.** Admin token:
-      `openssl rand -hex 32 > /etc/frontdoor/admin-token.txt; chmod 600 …`
+      run `openssl rand -hex 32 > /etc/frontdoor/admin-token.txt`, then
+      `chmod 600 /etc/frontdoor/admin-token.txt`
       The *same string* goes into Crafty's `frontdoor-admin-token.txt` (§5)
       — and that in-container copy must be readable by the in-container
       `crafty` user (`docker exec <your-container> id crafty` tells you who;
@@ -590,7 +661,8 @@ Stopping Front Door alone does **not** unenroll anything.
 ## 15. Testing & development
 
 ```bash
-cargo test && cargo clippy --all-targets   # unit suite (no server needed)
+cargo test
+cargo clippy --all-targets   # unit suite (no server needed)
 ```
 
 Live verification uses the bot sweep (`tools/crafty_bot_run.py` — creates a

@@ -159,6 +159,15 @@ impl CraftyClient {
         Ok(v)
     }
 
+    /// Liveness probe for the coupled-shutdown monitor:
+    /// `GET /api/v2/crafty/check/` (unauthenticated upstream, answers
+    /// 200 `{"status":"ok"}` when the Crafty web process is up).
+    pub async fn check(&self) -> Result<()> {
+        self.request_json(reqwest::Method::GET, "/api/v2/crafty/check/", None)
+            .await?;
+        Ok(())
+    }
+
     /// Queue a lifecycle action. NOTE: HTTP 200 only means Crafty queued the
     /// command (audited + enqueued) — readiness must be probed separately.
     pub async fn action(&self, server_id: &str, action: &str) -> Result<()> {
@@ -306,6 +315,7 @@ mod tests {
             base_url: format!("http://127.0.0.1:{port}"),
             token_file: token_path.display().to_string(),
             allow_insecure_tls: false,
+            exit_when_unreachable_secs: 0,
         };
         CraftyClient::new(&cfg).unwrap()
     }
@@ -320,6 +330,7 @@ mod tests {
             base_url: "http://127.0.0.1:9".into(),
             token_file: token_path.display().to_string(),
             allow_insecure_tls: false,
+            exit_when_unreachable_secs: 0,
         };
         assert!(CraftyClient::new(&cfg).is_err());
         let _ = std::fs::remove_dir_all(&dir);

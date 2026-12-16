@@ -543,6 +543,7 @@ mod tests {
                 base_url: "http://127.0.0.1:9".into(),
                 token_file: token_file.display().to_string(),
                 allow_insecure_tls: false,
+                exit_when_unreachable_secs: 0,
             })
             .unwrap(),
         );
@@ -763,6 +764,7 @@ mod tests {
                     base_url: "http://127.0.0.1:9".into(),
                     token_file: token_file.display().to_string(),
                     allow_insecure_tls: false,
+                exit_when_unreachable_secs: 0,
                 })
                 .unwrap(),
             );

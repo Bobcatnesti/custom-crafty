@@ -3,6 +3,10 @@
 # then: systemctl daemon-reload && systemctl enable --now frontdoor
 # Requires: the install layout in docs/INSTALL.md (binary + profiles.json in
 # /opt/frontdoor, config in /etc/frontdoor, state in /var/lib/frontdoor).
+# Coupled shutdown: set [crafty] exit_when_unreachable_secs in frontdoor.toml
+# to make Front Door exit cleanly (code 0) when Crafty stays unreachable;
+# Restart=on-failure then leaves it down (clean exit) until started again
+# with Crafty. Leave it 0 to keep serving sleeping status through outages.
 [Unit]
 Description=Front Door (Minecraft front for Crafty Controller)
 After=network-online.target docker.service

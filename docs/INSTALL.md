@@ -212,7 +212,7 @@ git clone https://github.com/Bobcatnesti/custom-crafty.git
 cd custom-crafty
 cargo build --release
 cargo test
-cargo clippy --all-targets   # sanity: 70 unit tests pass, clippy clean
+cargo clippy --all-targets   # sanity: 71 unit tests pass, clippy clean
 # binary: target/release/frontdoor
 ```
 
@@ -360,6 +360,7 @@ Field semantics (complete list — anything not here doesn't exist):
 | top | `state_file` | JSON registry of enrolled backends (backup it, §11). TOML backends are seeds reconciled into it at startup. |
 | top | `profiles_file` | Packet IDs/era flags per protocol. Missing rows auto-created from status pings (`auto_generated` candidates — §12). |
 | `[crafty]` | `base_url`, `token_file`, `allow_insecure_tls` | Token read once at startup (restart FD after rotating it). |
+| `[crafty]` | `exit_when_unreachable_secs` | Default **0 = disabled**: Front Door keeps running (sleeping status from cache) while Crafty is down. Set >0 (e.g. 60) to couple lifecycles: if Crafty's health endpoint is unreachable continuously for that long, Front Door exits cleanly (code 0) — with systemd `Restart=on-failure` it then **stays down** until you start it again with Crafty. Live-tested 2026-12-16 (container stop → clean FD exit ~threshold; container start + FD start → healthy). |
 | `[admin]` | `bind` (omit = **disabled**), `port`, `token_file` | Token required for any bind, 0600, ≥8 chars. |
 | `[limits]` | `max_total_connections`, `max_waiting_per_backend` | Defaults **1000 / 50**. |
 | `[runtime]` | `worker_threads` | Optional Tokio worker count; leave unset unless measured (D-015). |
@@ -400,6 +401,24 @@ Docker). Adjust the user/paths to §4's layout, then
 and the ≥1-backend validation bail appear at startup — read the first error
 lines (raise verbosity with `RUST_LOG=debug` if needed) before touching
 anything else.
+
+**Is Front Door running?** Any of these tells you (in increasing strength):
+`systemctl status frontdoor` (when run as a service), `pgrep -af frontdoor`,
+`ss -lntp | grep <public-port>` (its listeners exist), the admin
+`GET /health` above, or the Crafty Config page switch settling on a real
+state instead of "Unavailable" (§13). `systemctl --user status frontdoor`
+is the equivalent for a user unit.
+
+**Should Front Door die when Crafty dies?** By default, no: Front Door is a
+separate host process (D-017) and keeps serving sleeping entries from cache
+through a Crafty outage, recovering on its own when Crafty returns. If you
+want the pair lifecycled together, set
+`[crafty] exit_when_unreachable_secs = 60` (§6): Front Door then exits
+cleanly (code 0) after Crafty's health endpoint has been unreachable
+continuously for 60s, and with the sample unit's `Restart=on-failure` it
+stays down until you start it again — start Crafty's container first, then
+`systemctl start frontdoor` (on the Wyse scratch instance this pair is
+deployed exactly that way, as a user unit with linger enabled).
 
 ## 8. Enrolling a server (day-one walkthrough)
 

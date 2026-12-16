@@ -16,7 +16,8 @@ mod supervisor;
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Semaphore;
+use std::time::{Duration, Instant};
+use tokio::sync::{watch, Semaphore};
 
 fn config_path() -> Result<PathBuf> {
     let mut iter = std::env::args().skip(1).peekable();
@@ -125,6 +126,57 @@ fn init_profiles(cfg: &config::FrontDoorConfig, cfg_path: &std::path::Path) -> R
     Ok(())
 }
 
+/// Pure coupled-shutdown decision (unit-tested): true once Crafty has
+/// been continuously unreachable for at least `threshold`.
+fn crafty_unreachable_too_long(
+    first_failure: Option<Instant>,
+    now: Instant,
+    threshold: Duration,
+) -> bool {
+    match first_failure {
+        Some(t) => !threshold.is_zero() && now.duration_since(t) >= threshold,
+        None => false,
+    }
+}
+
+/// Poll Crafty's liveness endpoint; after `threshold` of continuous
+/// failure, signal a clean process exit (see `run`).
+async fn monitor_crafty(
+    client: Arc<crafty::CraftyClient>,
+    threshold: Duration,
+    shutdown: watch::Sender<bool>,
+) {
+    let mut first_failure: Option<Instant> = None;
+    loop {
+        match client.check().await {
+            Ok(()) => {
+                if first_failure.take().is_some() {
+                    tracing::info!("Crafty reachable again; coupled-shutdown timer reset");
+                }
+            }
+            Err(e) => {
+                let now = Instant::now();
+                let since = *first_failure.get_or_insert(now);
+                if crafty_unreachable_too_long(Some(since), now, threshold) {
+                    tracing::error!(
+                        error = %e,
+                        threshold_secs = threshold.as_secs(),
+                        "Crafty unreachable too long; exiting Front Door (coupled shutdown)"
+                    );
+                    let _ = shutdown.send(true);
+                    return;
+                }
+                tracing::warn!(
+                    error = %e,
+                    remaining = ?threshold.checked_sub(since.elapsed()).unwrap_or_default(),
+                    "Crafty unreachable"
+                );
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
 async fn run(cfg: config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result<()> {
     // Load the external protocol profiles first: backend handles seed
     // their ping-discovered identity (and auto-create missing rows)
@@ -170,7 +222,7 @@ async fn run(cfg: config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result
     let global = Arc::new(Semaphore::new(cfg.limits.max_total_connections));
     let sup = supervisor::Supervisor::new(
         reg,
-        crafty,
+        crafty.clone(),
         cfg.limits.clone(),
         global,
         state_path.clone(),
@@ -180,6 +232,25 @@ async fn run(cfg: config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result
     // Startup reconciliation (M5): restore journals for disabled backends,
     // then start every enabled backend (journal re-applied idempotently).
     sup.reconcile_startup().await;
+
+    // Coupled shutdown (optional, crafty.exit_when_unreachable_secs):
+    // if Crafty stays unreachable continuously past the threshold,
+    // exit cleanly (code 0) through the same path as SIGTERM, so a
+    // supervisor with Restart=on-failure leaves Front Door DOWN with
+    // Crafty. Disabled by default: Front Door then keeps serving
+    // sleeping status through a Crafty outage and recovers alone.
+    let (coupled_tx, mut coupled_rx) = watch::channel(false);
+    let mut coupled_tx = Some(coupled_tx);
+    if cfg.crafty.exit_when_unreachable_secs > 0 {
+        let threshold = Duration::from_secs(cfg.crafty.exit_when_unreachable_secs);
+        tracing::info!(
+            threshold_secs = threshold.as_secs(),
+            "coupled shutdown enabled: Front Door exits if Crafty is unreachable continuously for >= threshold"
+        );
+        let tx = coupled_tx.take().expect("coupled sender present");
+        let mon = crafty.clone();
+        tokio::spawn(async move { monitor_crafty(mon, threshold, tx).await });
+    }
 
     if let Some(bind) = &cfg.admin.bind {
         let ip: std::net::IpAddr = bind
@@ -221,9 +292,52 @@ async fn run(cfg: config::FrontDoorConfig, cfg_path: &std::path::Path) -> Result
         });
     }
 
-    shutdown_signal().await;
-    tracing::info!("shutdown signal received");
+    tokio::select! {
+        _ = shutdown_signal() => {
+            tracing::info!("shutdown signal received");
+        }
+        res = coupled_rx.wait_for(|v| *v) => {
+            match res {
+                Ok(_) => tracing::warn!("coupled shutdown triggered (Crafty unreachable too long)"),
+                Err(_) => tracing::info!("shutdown signal received"),
+            }
+        }
+    }
     sup.stop_all().await;
     tracing::info!("frontdoor stopped");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coupled_shutdown_threshold() {
+        let t0 = Instant::now();
+        let th = Duration::from_secs(60);
+        assert!(!crafty_unreachable_too_long(None, t0, th));
+        assert!(!crafty_unreachable_too_long(Some(t0), t0, th));
+        assert!(!crafty_unreachable_too_long(
+            Some(t0),
+            t0 + Duration::from_secs(59),
+            th
+        ));
+        assert!(crafty_unreachable_too_long(
+            Some(t0),
+            t0 + Duration::from_secs(60),
+            th
+        ));
+        assert!(crafty_unreachable_too_long(
+            Some(t0),
+            t0 + Duration::from_secs(3600),
+            th
+        ));
+        // Zero threshold disables coupling entirely.
+        assert!(!crafty_unreachable_too_long(
+            Some(t0),
+            t0 + Duration::from_secs(3600),
+            Duration::ZERO
+        ));
+    }
 }

@@ -1285,6 +1285,7 @@ mod tests {
                 base_url: base_url.into(),
                 token_file: token.display().to_string(),
                 allow_insecure_tls: false,
+                exit_when_unreachable_secs: 0,
             })
             .unwrap(),
         );

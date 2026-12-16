@@ -47,7 +47,7 @@ real Crafty via `java_selection`).
   at bottom of `/panel/credits`) deployed in isolated instance + repo patch
   regenerated. Credits verified in Edge.
 
-## Bedrock state (snapshot 2026-12-14 — superseded below: RakNet relay since TESTED, NetherNet PARTIAL, 70 tests; see ARCHITECTURE.md Bedrock track)
+## Bedrock state (snapshot 2026-12-14 — superseded below: RakNet relay since TESTED, NetherNet PARTIAL, 71 tests; see ARCHITECTURE.md Bedrock track)
 Slice 1 DONE + live-verified (commit `514e2bf`): dual transport status/
 wake/discovery — RakNet UDP pong (≤26.59) + NetherNet HTTP `GET /v1/join`
 (26.50+), auto-detected per backend (HTTP probe first, UDP fallback).
@@ -400,6 +400,16 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   (`available:true`) → fake-client `E2E_PASS` (wake/hold/Transfer/relay) →
   idle-stop. INSTALL §3 gained the docker-build/compose/first-boot steps
   from this run (they were missing). Old audit clones also deleted.
+- **Coupled shutdown (2026-12-16, user request):** new
+  `[crafty] exit_when_unreachable_secs` (default 0 = disabled). When >0, a
+  monitor polls `GET /api/v2/crafty/check/` every 5s and cleanly exits
+  Front Door (code 0, same path as SIGTERM) after continuous unreachability
+  past the threshold — paired with `Restart=on-failure` it stays down with
+  Crafty. Live-tested on the scratch stack (20s): container stop → FD exit
+  with countdown logs → container start → FD restart healthy,
+  `available:true`. Scratch FD now runs as a **user systemd unit**
+  (`systemctl --user status frontdoor`, linger on; no passwordless sudo on
+  Wyse for a system unit). 71 unit tests pass (new threshold test).
 - **Housekeeping:** a zombie `bedrock_server` from 2026-12-15 (Crafty
   reported BDS-Minimal stopped while the process lived on) was found by
   the bot-runner refusal, killed, and BDS-Minimal properly stopped via

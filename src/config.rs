@@ -15,6 +15,15 @@ pub struct CraftyConfig {
     /// Default false (verify TLS). Never enable for a non-loopback base URL in production.
     #[serde(default)]
     pub allow_insecure_tls: bool,
+    /// Coupled shutdown: exit cleanly (code 0) if Crafty is unreachable
+    /// continuously for this many seconds. 0 (default) disables the
+    /// coupling — Front Door keeps serving sleeping status (and retrying
+    /// wakes) while Crafty is down. Pair a non-zero value with a
+    /// supervisor whose restart policy only restarts on failure
+    /// (e.g. systemd `Restart=on-failure`): a clean coupled exit then
+    /// stays down until Crafty — and Front Door — are started again.
+    #[serde(default)]
+    pub exit_when_unreachable_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -600,6 +609,9 @@ impl FrontDoorConfig {
         }
         if self.crafty.token_file.trim().is_empty() {
             bail!("crafty.token_file must not be empty");
+        }
+        if self.crafty.exit_when_unreachable_secs > 86_400 {
+            bail!("crafty.exit_when_unreachable_secs must be <= 86400 (0 = disabled)");
         }
         if self.runtime.worker_threads > 1024 {
             bail!("runtime.worker_threads must be <= 1024 (0 = auto)");

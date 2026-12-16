@@ -35,6 +35,7 @@ missing credits anchor warns and skips instead of failing the patch.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,22 @@ SAVE_HOOK = """\
           if (!(await window.__fdSave())) { return; }
         }
 """
+
+# Backport (<=4.0.x): classic POST form, no AJAX save flow to hook into.
+# Intercept #config_form submit: run __fdSave first, then submit natively
+# (form.submit() does not re-fire the listener).
+LEGACY_SAVE_HOOK = """\
+  // Front Door switch (legacy <=4.0 classic form): saved via script.js __fdSave.
+  (function () {
+    var fdForm = document.getElementById("config_form") || document.querySelector("form.forms-sample");
+    if (!fdForm) return;
+    fdForm.addEventListener("submit", async function (e) {
+      if (window.__fdSave && !(await window.__fdSave())) { e.preventDefault(); return; }
+      if (window.__fdSave) { e.preventDefault(); fdForm.submit(); }
+    });
+  })();
+"""
+LEGACY_FORM_ANCHOR = '<form class="forms-sample" method="post"'
 
 SCRIPT_INCLUDE = (
     """<script src="/api/v2/servers/{{ data['server_stats']['server_id']"""
@@ -130,6 +147,35 @@ API_ROUTES = """\
 
 # --- Anchors in a pristine Crafty 4.11.1 tree (each must match once) ---
 SWITCH_ANCHOR = "                  </div>\n                  <div class=\"text-center\">"
+# Backport (branch backport/crafty-older-4x): pre-redesign templates
+# (<=4.9) have no such anchor; the button row is a shallower-indented
+# text-center div and the type key is server_type, not server_id.type.
+LEGACY_SWITCH_ANCHOR = '              <div class="text-center">'
+LEGACY_SWITCH_HTML = SWITCH_HTML.replace(
+    "data['server_stats']['server_id']['type']",
+    "data['server_stats']['server_type']")
+
+
+def switch_html_for(template_text):
+    """Era-appropriate switch snippet (backport branch): type gate key
+    varies — server_id.type (>=4.10), server_type (4.1-4.9), or absent
+    (<=4.0.3; handler still enforces Minecraft types server-side)."""
+    if "['server_stats']['server_id']['type']" in template_text:
+        return SWITCH_HTML
+    if "['server_stats']['server_type']" in template_text:
+        return LEGACY_SWITCH_HTML
+    return SWITCH_HTML.replace(
+        "{% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}",
+        "{% if true %}")
+
+
+def script_include_for(template_text):
+    """Script-include snippet with era-appropriate server id key
+    (server_id, or server_uuid on 4.1-4.2 templates)."""
+    if "['server_stats']['server_id']['server_id']" in template_text:
+        return SCRIPT_INCLUDE
+    return SCRIPT_INCLUDE.replace(
+        "['server_id']['server_id']", "['server_id']['server_uuid']")
 SAVEHOOK_ANCHOR = '      if (responseData.status === "ok") {\n'
 INCLUDE_ANCHOR = "</script>\n\n{% end %}"
 CREDITS_ANCHOR = "  </div>\n</div>\n<!-- content-wrapper ends -->"
@@ -165,9 +211,11 @@ EXPECTED_PATCH_FILES = {
 # instead of at Crafty boot. Missing probe FILES warn+skip (minimal
 # scratch fixtures stay testable); present file + missing symbol fails.
 SYMBOL_PROBE = {
+    # NOTE (backport branch): "def load_and_validate" deliberately NOT
+    # probed here — it exists only on Crafty >=4.11; the handler carries
+    # a fallback shim (_fd_parse_body) for older trees. See BACKPORT.md.
     "app/classes/web/base_api_handler.py": [
         "class BaseApiHandler",
-        "def load_and_validate",
     ],
     "app/classes/web/base_handler.py": [
         "def authenticate_user",
@@ -190,16 +238,11 @@ SYMBOL_PROBE = {
     "app/classes/controllers/management_controller.py": [
         "def add_to_audit_log(",
     ],
-    "app/classes/controllers/server_perms_controller.py": [
-        "def get_lowest_api_perm_mask(",
-        "def get_user_permissions_mask(",
-        "def get_permissions(",
-    ],
+    # server_perms_controller probed era-conditionally in symbol_probe()
+    # (mask-based >=4.4 vs list-based <=4.3; handler shims both).
     "app/classes/models/server_permissions.py": ["CONFIG", "EnumPermissionsServer"],
-    "app/frontend/templates/panel/server_config.html": [
-        "['server_stats']['server_type']",
-        "['server_stats']['server_id']['server_id']",
-    ],
+    # server_config.html template keys probed era-conditionally in
+    # symbol_probe() (type gate + id key vary by template generation).
 }
 
 FAILURES = []
@@ -334,6 +377,41 @@ def symbol_probe(root):
                 fail(f"symbol probe: {s!r} not found in {rel} "
                      "(upstream rename? refusing to write)")
                 ok = False
+    # Era-conditional server-perms probe (backport branch): >=4.4 uses
+    # mask helpers; <=4.3 uses list helpers. Require one complete path.
+    sp = root / "app/classes/controllers/server_perms_controller.py"
+    if sp.is_file():
+        sp_text = sp.read_text(encoding="utf-8", errors="ignore")
+        if "def get_lowest_api_perm_mask(" in sp_text:
+            for s in ("def get_user_permissions_mask(", "def get_permissions("):
+                if s not in sp_text:
+                    fail(f"symbol probe: {s!r} not found in "
+                         "app/classes/controllers/server_perms_controller.py "
+                         "(upstream rename? refusing to write)")
+                    ok = False
+        elif "def get_user_id_permissions_list" not in sp_text:
+            fail("symbol probe: neither mask-based nor list-based "
+                 "server perms API found in "
+                 "app/classes/controllers/server_perms_controller.py "
+                 "(upstream rename? refusing to write)")
+            ok = False
+    # Era-conditional template probe (backport branch): require the
+    # server_stats context and an id key (server_id or server_uuid);
+    # a type-gate key is optional (see switch_html_for).
+    tpl = root / SERVER_CONFIG_FILE
+    if tpl.is_file():
+        tpl_text = tpl.read_text(encoding="utf-8", errors="ignore")
+        if "['server_stats']" not in tpl_text:
+            fail("symbol probe: no server_stats context in "
+                 "app/frontend/templates/panel/server_config.html "
+                 "(upstream rename? refusing to write)")
+            ok = False
+        elif ("['server_stats']['server_id']['server_id']" not in tpl_text
+              and "['server_stats']['server_id']['server_uuid']" not in tpl_text):
+            fail("symbol probe: no server id key (server_id/server_uuid) in "
+                 "app/frontend/templates/panel/server_config.html "
+                 "(upstream rename? refusing to write)")
+            ok = False
     return ok
 
 
@@ -405,9 +483,16 @@ def anchor_mode(root, patch_path):
         if "/front-door/script" not in new:
             idx = new.find(LOGS_ROUTE_LINE)
             if idx < 0:
+                # Backport (<=4.0.x): numeric-id logs route line, e.g.
+                # r"/api/v2/servers/([0-9]+)/logs/?", — find by pattern.
+                m = re.search(r'r"/api/v2/servers/\([^"]*/logs/\?",', new)
+                idx = m.start() if m else -1
+            if idx < 0:
                 fail("api_handlers routes: logs route line not found")
             else:
                 nl = new.rfind("\n        (\n", 0, idx)
+                if nl < 0:
+                    nl = new.rfind("\n    (\n", 0, idx)
                 if nl < 0:
                     fail("api_handlers routes: logs tuple start not found "
                          "(tuple indentation changed upstream?)")
@@ -424,22 +509,50 @@ def anchor_mode(root, patch_path):
     if text is not None:
         new = text
         if 'id="front-door-control"' not in new:
-            r = replace_once(
-                new, SWITCH_ANCHOR,
-                "                  </div>\n" + SWITCH_HTML +
-                '                  <div class="text-center">',
-                "server_config switch html")
-            if r is not None:
-                new = r
+            if new.count(SWITCH_ANCHOR) == 1:
+                r = replace_once(
+                    new, SWITCH_ANCHOR,
+                    "                  </div>\n" + switch_html_for(new) +
+                    '                  <div class="text-center">',
+                    "server_config switch html")
+                if r is not None:
+                    new = r
+            elif new.count(LEGACY_SWITCH_ANCHOR) == 1:
+                # <=4.9 template (backport branch): insert the legacy
+                # variant directly before the button-row div.
+                new = new.replace(
+                    LEGACY_SWITCH_ANCHOR,
+                    switch_html_for(new) + LEGACY_SWITCH_ANCHOR, 1)
+                print("inserted legacy switch html (<=4.9 anchor)", flush=True)
+            else:
+                # Emit the standard loud failure for the primary anchor.
+                replace_once(
+                    new, SWITCH_ANCHOR,
+                    "                  </div>\n" + switch_html_for(new) +
+                    '                  <div class="text-center">',
+                    "server_config switch html")
         if "__fdSave" not in new:
-            r = replace_once(new, SAVEHOOK_ANCHOR,
+            if new.count(SAVEHOOK_ANCHOR) == 1:
+                r = replace_once(new, SAVEHOOK_ANCHOR,
+                                 SAVEHOOK_ANCHOR + SAVE_HOOK,
+                                 "server_config save hook")
+                if r is not None:
+                    new = r
+            elif new.count(LEGACY_FORM_ANCHOR) == 1:
+                # <=4.0.x classic-post template: insert the submit-
+                # interceptor hook just before the js block closes
+                # (INCLUDE_ANCHOR stays intact for the include step).
+                new = new.replace(
+                    INCLUDE_ANCHOR,
+                    LEGACY_SAVE_HOOK + "</script>\n\n{% end %}", 1)
+                print("inserted legacy save hook (<=4.0 form)", flush=True)
+            else:
+                replace_once(new, SAVEHOOK_ANCHOR,
                              SAVEHOOK_ANCHOR + SAVE_HOOK,
                              "server_config save hook")
-            if r is not None:
-                new = r
         if "front-door/script.js" not in new:
             r = replace_once(new, INCLUDE_ANCHOR,
-                             "</script>\n" + SCRIPT_INCLUDE + "\n\n{% end %}",
+                             "</script>\n" + script_include_for(new) + "\n\n{% end %}",
                              "server_config script include")
             if r is not None:
                 new = r

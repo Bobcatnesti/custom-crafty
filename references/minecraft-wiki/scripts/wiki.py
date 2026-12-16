@@ -533,7 +533,7 @@ def main(argv=None):
     p = sub.add_parser("titles"); p.add_argument("query"); p.add_argument("--limit", type=int, default=20); p.set_defaults(fn=cmd_titles)
     p = sub.add_parser("search"); p.add_argument("query"); p.add_argument("--limit", type=int, default=20); p.set_defaults(fn=cmd_search)
     p = sub.add_parser("get"); p.add_argument("title", nargs="+"); p.add_argument("--section")
-    p.add_argument("--raw", action="store_true", help="print raw HTML path (unused; kept for compat)")
+    p.add_argument("--raw", action="store_true", help="print raw article HTML")
     p.add_argument("--no-cache", action="store_true"); p.add_argument("--out"); p.set_defaults(fn=cmd_get)
     p = sub.add_parser("links"); p.add_argument("title", nargs="+"); p.set_defaults(fn=cmd_links)
     p = sub.add_parser("selftest"); p.set_defaults(fn=cmd_selftest)

@@ -234,8 +234,10 @@ not performed or photographed — the steps above are the text procedure.)*
 ## Step 5 — Ports, then verify in Minecraft
 
 Player-facing ports (detail: [INSTALL.md](INSTALL.md) §9): each enrolled
-backend gets an allocated **public TCP port** (allocated from
-`public_port_base`, default 25700; never inside your Docker publish range)
+backend gets an allocated **public TCP port** (in the default allocate
+mode from `public_port_base`, default 25700, outside your Docker publish
+range; `crafty` mode with a specific `public_bind` instead reuses the
+Crafty record port — INSTALL.md §9)
 that players connect to, plus a loopback/container-only backend port. The
 admin API bind is shape-dependent (loopback same-host, Docker gateway IP in
 the Docker shape — [INSTALL.md](INSTALL.md) §6). Forward only the public

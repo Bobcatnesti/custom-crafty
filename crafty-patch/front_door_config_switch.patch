@@ -423,8 +423,8 @@ index 0000000..bf5101b
 +
 +# Config-page switch JavaScript, served at
 +# GET /api/v2/servers/<id>/front-door/script.js. Kept here (a new file,
-+# update-proof) so server_config.html only carries a one-line
-+# <script src> include plus a 3-line save hook — templates are the
++# update-proof) so server_config.html only carries the 17-line
++# switch HTML, a 4-line save hook and a 1-line <script src> include — templates are the
 +# conflict-prone part when Crafty updates. Behavior is identical to
 +# the previous inline blocks: load state on ready, __fdSave() POSTs
 +# after the config save succeeds (returning false stops the reload).

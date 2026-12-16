@@ -20,7 +20,7 @@ real Crafty via `java_selection`).
 
 ## Done and committed (do not redo)
 - Java 21/21 era representatives live-verified (776–778 + 775→47); all 51
-  release-protocol rows in `profiles.json` verified (no `auto_generated:true` rows)
+  release-protocol rows in `profiles.json` verified (no `auto_generated:true` rows; 776–778 omit the key, serde-defaulted false)
   (776–778 + 21 matrix reps + 760 + 26 bot-sweep flips = 51; the 2026-12-15
   sweep flipped the last candidates — see dated record below).
 - Dynamic profiles (D-020): external `profiles.json`, protocol discovered
@@ -31,7 +31,8 @@ real Crafty via `java_selection`).
   pitch text anywhere.
 - `public_bind` (D-022): bind listeners to one specific IP so public port
   can equal backend port (`<device IP>:P → localhost:P`).
-- Enroll `port_mode="crafty"` (D-023): Crafty record port is authoritative;
+- Enroll `port_mode="crafty"` (D-023): Crafty record port is authoritative for bind/local
+  (and for public when `public_bind` is set);
   journal writes back same value; panel monitoring stays correct.
 - `PORT_IN_USE` warning (D-024): bind AddrInUse → Rust 409 + `start_error`
   in admin status + ERROR log; Crafty handler maps to
@@ -56,7 +57,7 @@ rewrite to per-session UDP relays (`spawn_udp_relay`, DTLS/identity
 end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 59–60 unit tests pass, clippy clean.
 
-## Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`)
+## Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`) — 2026-12-14 snapshot, superseded by the 2026-12-16 reinstall below (IDs/ports are the pre-reinstall fixture; verify before use)
 - `BDS-Minimal` Crafty server id `787ec382-61c0-43e1-bdd5-14df752d7441`
   (recreated 2026-12-14; old `a16a5e9b…` deleted), BDS 1.26.66.1
   (protocol 2225), dir
@@ -155,6 +156,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   57,830,534 bytes).
 
 ## Remaining plan (in order, acceptance criteria)
+
+> Historical log (2026-12-14/15): items 1, 3, 4, 5 and 6 are resolved in later dated entries and the 2026-12-16 round below; item 2 remains blocked, item 7 is optional.
 1. **SDP diagnosis — DONE 2026-12-14:** BDS itself returns `200` +
    body `37` (ESessionError numeric) to *any* non-empty POST
    /v1/join/{nid} from an unauthenticated fake client — valid/garbage/
@@ -185,7 +188,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    `auto_register_allocates...` unit test flaked once under parallel
    load (passes standalone) — pre-existing `free_port()` bind race,
    harden during audit if it recurs.
-4. **RakNet-era relay — CODE DONE 2026-12-14 (uncommitted), live
+4. **RakNet-era relay — CODE DONE 2026-12-14, live
    debugging:** new `src/raknet.rs` terminate+originate proxy (67 unit
    tests pass, clippy clean). Listener in `run_bedrock_udp`. First live
    run: fake client ↔ FD handshake OK, wake+discovery OK, but FD→BDS
@@ -268,7 +271,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    BufReader preamble+probe reads, Crafty connect_timeout 5s +
    zero-copy JSON parse; 776 live smoke PASS (wall delta noise-level —
    wins are structural). Patch minimization DONE + live-deployed:
-   templates 105→22 added lines (JS served at
+   templates 107→22 added lines (JS served at
    `GET .../front-door/script.js` from new-file handler), credits
    57→29, pristine apply+compile OK, panel/enroll-path verified;
    `crafty-patch/reapply.py` anchor+git reapply verified byte-identical
@@ -337,7 +340,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    delete/download/recreate cycle; user directive: no time for
    import+generate every run). Parallel directive (user): runner must
    support multiple concurrent test servers gated by RAM overhead —
-   Wyse measured 3.4 GiB total / ~2.4 GiB available; heap-budget
+   Wyse measured ~3.3–3.4 GiB total / ~2.4 GiB available; heap-budget
    scheduler (sum of mem_max ≤ ~1.5 GiB, never two
    1G-heap together; tool bound `--parallel` 1–8, concurrency limited by the
    RAM budget not a fixed slot cap) + free-RAM gate before each start; per-slot ports (local inside 25600-25699 publish
@@ -370,7 +373,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   "ordered or sequenced" grouping; wire 5/6/7→0/2/3 mapping) — capture a
   rel-1/4 frame from BDS or the go-raknet reference first;
   (b) ConnectionRequestAccepted/NIC tail fields (wiki says timestamps, code
-  writes GUIDs — sizes match, BDS/lib-client interop passes; byte-diff a
+  writes time+guid — sizes match, BDS/lib-client interop passes; byte-diff a
   BDS-generated Accepted/NIC against the CR to decide).
 - **Rust triple-check:** 0 Critical/High. Fixed M1 (supervisor port checks
   now IP-aware), M2 (Bedrock TCP bind failure fails startup loudly), M3
@@ -390,7 +393,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   screenshot guide added (Edge captures, no credentials).
 - **Verification:** cargo test 70/70 + clippy clean + build on Wyse;
   `BEDROCK_RAKNET_PASS`, `DECOY_GUARDRAIL_PASS`, bot spots 776/47/764/777
-  `CRAFTY_BOT_PASS` on the new binary; reapply functional tests 8/8 +
+  `CRAFTY_BOT_PASS` on the new binary; reapply functional tests 8/8 (scratch harness, not committed) +
   H1/H2 partial-heal retests PASS on pristine scratch.
 - **From-scratch reinstall proven 2026-12-16:** old isolated Crafty deleted
   (backup tarball kept on Wyse at `~/dev/crafty4-isolated-backup-20261216.tar.gz`),
@@ -417,11 +420,54 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   on the new binary (sleeping entry shows protocol 0 until BDS-Minimal is
   next started through Crafty/discovery commits).
 
+## 2026-12-16 six-agent reconciliation (triple doc check + patch + wiki + quantitative)
+
+Six parallel read-only sub-agents (3 identical doc triple-checks, patch
+minimization/future-proofing, code-vs-local-wiki, quantitative claims),
+then one reconciled fix pass. Results: docs grade B/B/A- (no Criticals;
+headline numbers all re-measured correct: 71 tests, 51 profiles/0
+`auto_generated:true`, patch 571 = 65 volatile/506 immune — patch is at
+its design floor, do NOT shrink further); code-vs-wiki 0 Critical/High.
+
+- **Docs (87 asserted replacements):** `bind_port_hint` rule corrected
+  (required in crafty + allocate-loopback, ignored only allocate+Docker);
+  D-023/D-018 qualified; ARCH record-`path` fallback, `[]` snapshot,
+  garbled `players.online` sentence; ENVIRONMENT/CONTINUATION fixture
+  sections bannered as pre-2026-12-16-reinstall snapshots; INSTALL §4
+  gained the missing `useradd`/`chown`/token-ownership steps, §6 Bedrock
+  workaround corrected for registry-only auto-enrolls, §9 Bedrock =
+  manual, §14.7 rollback = enrollments stay recorded-but-disabled;
+  "overcommit impossible" softened in AGENTS/SMALL/UPDATING (MemAvailable
+  fails open); `LIBCLIENT_FD_PASS` caveated as throwaway harness; stale
+  dated headers (ENVIRONMENT/MILESTONES/CRAFTY-API/WIKI-RESEARCH) bumped;
+  SMALL recipes 2–4 JDK/`--force` fixes; backup list += last-seen caches.
+- **Patch hardening (`reapply.py`, zero patch-line changes except one JS
+  comment correction):** symbol probe widened (base-handler
+  `finish_json`/`get_remote_ip`, `load_and_validate`, servers/management/
+  server-perms controller methods, `EnumPermissionsServer`, 2 template
+  keys) and `verify()` now asserts script-route-before-generic order.
+  Both proven on a pristine v4.11.1 worktree: first apply OK,
+  idempotent re-run OK, deliberately swapped tuples → loud FAILED
+  verification rc=1. (Caught live: first probe draft used a template key
+  that only exists in the *patched* tree; pristine uses
+  `['server_stats']['server_type']`.)
+- **Code (wiki Lows):** ping-only status clients answered (Pong echo);
+  RakNet Unconnected Ping `0x02` answered like `0x01`; config-hold
+  keep-alive tracks outstanding ids with send times (no false-kick on
+  >10s-late echoes); IPv4-mapped IPv6 RakNet addresses encode as IPv4;
+  ACK-kind comment now matches wiki. **Still open:** native-IPv6 RakNet
+  `Address` 29-byte wiki layout (Medium — needs an IPv6 capture before
+  implementing; IPv4 paths unaffected), plus M1/M2 from the wiki audit.
+- **Verification:** `cargo test` 71/71 + clippy clean on Wyse; live on
+  scratch stack: `PINGONLY_PASS` (normal + ping-only) and fake-client
+  `E2E_PASS` (35.3s, keepalives echoed through hold, Transfer, relay
+  `[1,12,14,4]`); link check 0 broken.
+
 ## Key commands
 - Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
   (Windows laptop has no cargo by default — rustup user-local per guide.)
-- One Java version live: `python3 tools/matrix_run.py --version X --protocol N --java ~/dev/mc-matrix/jdks/jdk<N>/bin/java`
+- One Java version live: `python3 tools/matrix_run.py --version X --protocol N --java ~/dev/mc-matrix/jdks/jdk<era>/bin/java` (era = 8/17/21/25 per the SMALL-MODEL-GUIDE era table)`
 - Bedrock slice-1 live test: `/tmp/bds-crafty-test.py` on Wyse (temp script;
   recreate from repo history/docs if gone — flow documented in ENVIRONMENT.md)
 - Bedrock WebRTC: `python3 tests/e2e_bedrock_webrtc.py` (needs aiortc + `/tmp/bds-server.json`)
-- Docs link check: harness script prints `problems: 0` (keep it that way)
+- Docs link check: resolve every relative Markdown link target in README.md, AGENTS.md, docs/*.md and crafty-patch/README.md — currently 0 broken (no checker is committed in this repo; last verified 2026-12-16).

@@ -57,7 +57,7 @@ is optional; treat it as one example, not a requirement.)
 - `tests/e2e_version_cycle.py` — live cycle against real Crafty (26.x servers).
 - `crafty-patch/` — GPL Crafty patch (Front Door switch + credits card) + `reapply.py` (gated re-apply script). See its README before touching.
 - `examples/` — sample `frontdoor.toml` + systemd unit.
-- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume point), PORTABLE-PROMPT (generic small-model pack).
+- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, SMALL-MODEL-GUIDE (maintenance recipes), UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume point), PORTABLE-PROMPT (generic small-model pack).
 
 ## Hard rules (never break these)
 1. **Never guess packet IDs.** IDs differ per version (Transfer is 11 in 766,
@@ -69,7 +69,7 @@ is optional; treat it as one example, not a requirement.)
 3. **One Minecraft server at a time** by default, sequential (test machines
    can be small; the original Wyse has 3.3 GiB RAM, a lone laptop is similar).
    ONLY exception: `tools/crafty_bot_run.py --parallel`, whose heap-budget +
-   MemAvailable gates make overcommit impossible — never hand-parallelize servers.
+   MemAvailable gates bound summed `mem_max` and check free RAM before each start (risk reduction, not a proof against overcommit — a failed MemAvailable read fails open) — never hand-parallelize servers.
 4. **No production changes. No admin/sudo installs** — user-local tools only
    (rustup, portable JDKs). Isolated test Crafty only, if you use Crafty at all.
 5. **No secrets in the repo** (tokens/passwords). Keep them outside the repo.

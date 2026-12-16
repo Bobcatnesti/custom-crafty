@@ -43,7 +43,7 @@ enroll (§8), and verify a real first wake (§10).
 | Python 3 | For `tools/provision-frontdoor-user.py` and `crafty-patch/reapply.py` (both stdlib-only). |
 | git, curl, openssl | Clone/apply commands, API smoke tests, token generation. |
 | Docker + compose | Shape §2a only. |
-| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the pinned image ships JDK 8/11/17/21/25 — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
+| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the pinned image ships JDK 8/11/17/21/25 (container image contents; the portable matrix JDKs in `tools/setup_matrix_jdks.sh` are 8/17/21/25) — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
 
 OS: **Linux x86_64 is the supported deploy target** (both shapes below are
 documented/tested there). The binary also builds for same-host dev use on
@@ -69,7 +69,7 @@ players ──► Front Door (host process) ──► 127.0.0.1:<published port>
 
 - Minecraft servers bind **container ports only**; compose publishes a host
   range (the reference compose publishes `25600-25699`, host port = container
-  port). Front Door's public listeners bind **outside** that range.
+  port). Front Door's public listeners bind **outside** that range (exception: a specific non-loopback `public_bind` IP may reuse a range number — D-022, §9).
 - Crafty reaches Front Door's admin API at `http://host.docker.internal:<port>`
   — compose needs `extra_hosts: ["host.docker.internal:host-gateway"]`.
   ⚠ That name resolves to the Docker **gateway** IP, not loopback, so in this
@@ -225,6 +225,8 @@ Install layout (used by the config example and the systemd unit in §7):
 
 ```bash
 sudo mkdir -p /etc/frontdoor /var/lib/frontdoor /opt/frontdoor
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin frontdoor   # skip if you changed User= in the unit
+sudo chown -R frontdoor:frontdoor /var/lib/frontdoor /opt/frontdoor
 sudo cp target/release/frontdoor /opt/frontdoor/
 sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD updates rows in place
 ```
@@ -232,8 +234,9 @@ sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD update
 **Preflight checklist** (do all of it before first start):
 
 - [ ] **Tokens generated, both sides, same strings.** Admin token:
-      run `openssl rand -hex 32 > /etc/frontdoor/admin-token.txt`, then
-      `chmod 600 /etc/frontdoor/admin-token.txt`
+      run `sudo sh -c 'openssl rand -hex 32 > /etc/frontdoor/admin-token.txt'`,
+      then `sudo chown frontdoor:frontdoor /etc/frontdoor/admin-token.txt && sudo chmod 600 /etc/frontdoor/admin-token.txt`
+      (the 0600 file must be owned by the service user to be readable at startup)
       The *same string* goes into Crafty's `frontdoor-admin-token.txt` (§5)
       — and that in-container copy must be readable by the in-container
       `crafty` user (`docker exec <your-container> id crafty` tells you who;
@@ -322,7 +325,7 @@ token_file = "/etc/frontdoor/admin-token.txt"   # required whenever bind is set;
 enabled = true            # required for Config-page auto-enroll (§8)
 transfer_host = "192.168.1.10"   # host/IP players use in Transfer packets (must be reachable BY players)
 loopback_bind = true      # same-host. Docker shape: false (allocate + journal bind_port)
-port_mode = "allocate"    # "allocate" (FD picks ports) or "crafty" (Crafty record port is truth)
+port_mode = "allocate"    # "allocate" (FD picks ports) or "crafty" (bind/local follow the Crafty record port; public = record only with `public_bind`)
 # public_port_base = 25700   # optional; defaults shown. Public ports allocated from here…
 # bind_port_base = 25600     # …and backend bind ports from here. Size your compose publish range to match.
 
@@ -364,25 +367,29 @@ Field semantics (complete list — anything not here doesn't exist):
 | `[admin]` | `bind` (omit = **disabled**), `port`, `token_file` | Token required for any bind, 0600, ≥8 chars. |
 | `[limits]` | `max_total_connections`, `max_waiting_per_backend` | Defaults **1000 / 50**. |
 | `[runtime]` | `worker_threads` | Optional Tokio worker count; leave unset unless measured (D-015). |
-| `[enroll]` | `enabled`, `transfer_host`, `loopback_bind`, `port_mode` | `allocate`: FD allocates disjoint public/bind ports from the bases and journals the bind port; Crafty record port synced to it. `crafty`: Crafty record port is authoritative (bind = public = record **when `public_bind` is set**; Front Door only wakes/stops). |
+| `[enroll]` | `enabled`, `transfer_host`, `loopback_bind`, `port_mode` | `allocate` + Docker (`loopback_bind=false`): bind allocated from `bind_port_base`, public allocated from `public_port_base` (public = bind if `public_bind` is set), journal = bind port, Crafty record synced to it. `allocate` + loopback (`loopback_bind=true`): bind = `bind_port_hint` (required), public allocated (public = hint if `public_bind` is set). `crafty`: bind/local = Crafty record port; public = record only when `public_bind` is set, otherwise allocated from `public_port_base` (Front Door only wakes/stops). |
 | `[enroll]` | `public_port_base`, `bind_port_base` | Defaults **25700 / 25600**. |
 | `[enroll]` / backend | `public_bind` | Optional specific IP for the public listener. In `crafty` mode this is what makes public == record port legal; a specific non-loopback IP may also reuse a publish-range number (D-022) — never bind `0.0.0.0` into the Docker range. |
 | backend | `id`, `name`, `crafty_server_id`, `server_dir` | Identity + host paths. |
 | backend | `public_port`, `local_port`, `bind_port` | `bind_port` unset/0 = `local_port`. Docker offset publish (`host 25666 → container 25565`): `local_port = 25666`, `bind_port = 25565`. Must be settable or such publishes are inexpressible. |
-| backend | `wake_timeout_secs`, `idle_timeout_secs`, `auto_shutdown`, `max_players` | Hold wait; idle-stop policy (UI minutes ↔ Rust seconds). |
+| backend | `wake_timeout_secs`, `idle_timeout_secs`, `auto_shutdown`, `max_players` | Defaults **300 / 300 / true / 20** (the worked example above sets wake to 240). Hold wait; idle-stop policy (UI minutes ↔ Rust seconds). |
 | backend | `loopback_bind` | `true` = same-host (journal writes `server-ip=127.0.0.1`); `false` = Docker (blank `server-ip`, journals `bind_port`). |
 | `[enroll]` | `protocol_version`, `version_name` | Optional seeds for auto-enrolled backends' sleeping status before first discovery (otherwise a minimal stub until the first ping). |
 | backend | `transfer_host` | Overrides `[enroll]` for this backend. |
 | backend | `protocol_version`, `server_version_name`, `motd` | Optional seeds for the sleeping status before first discovery (otherwise the first sleeping entry is a minimal stub until the backend runs once). |
-| backend (Bedrock) | `public_udp_port`, `local_udp_port` | `0` = disabled / same-as-public. Same number serves RakNet UDP + NetherNet TCP signaling (TCP/UDP spaces are separate — sharing the number across transports is by design). Same-host shapes need public ≠ effective local UDP (config validation enforces it unless `public_bind` is specific). |
+| backend (Bedrock) | `public_udp_port`, `local_udp_port` | `0` = disabled / same-as-public. Same number serves RakNet UDP + NetherNet TCP signaling (TCP/UDP spaces are separate — sharing the number across transports is by design). Same-host shapes need public ≠ effective local UDP (config validation enforces it unless `public_bind` is a specific non-loopback IP). |
 
 ⚠ **Bedrock auto-enroll limitation:** flipping the switch enrolls a
 Java-shaped backend (`public_udp_port = 0`) — no Bedrock listener spawns
-until you add the UDP fields above to that backend (add them to its TOML
-entry under the **same backend id** and restart Front Door — or unregister
-it via `POST /backends/{id}/unregister` and re-register with the fields;
-a fresh register under a new id collides on the Crafty UUID) and confirm with
-`GET /backends` that `public_udp_port > 0`. A Bedrock server enrolled only via
+until you add the UDP fields above. If the backend was created by
+auto-enroll (registry-only; its `mc-<short>` id is in `GET /backends`),
+there is no TOML entry to edit: read its current public/local ports from
+`GET /backends`, unregister it (`POST /backends/{id}/unregister`), and
+re-register with the full config including the UDP fields (same Crafty
+UUID and same public/local ports — a fresh register under a new id
+collides on the Crafty UUID). If the backend was TOML-seeded, add the
+UDP fields to its existing TOML entry (ports unchanged) and restart
+Front Door. Confirm with `GET /backends` that `public_udp_port > 0`. A Bedrock server enrolled only via
 the switch will answer Java status on its public TCP port and nothing on UDP.
 
 ## 7. Run Front Door
@@ -395,7 +402,7 @@ curl -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" \
 ```
 
 Recommended: the shipped sample unit [`examples/frontdoor.service`](../examples/frontdoor.service)
-(user, `WorkingDirectory=/opt/frontdoor`, restart-on-failure, ordered after
+(system unit running as user `frontdoor`, `WorkingDirectory=/opt/frontdoor`, restart-on-failure, ordered after
 Docker). Adjust the user/paths to §4's layout, then
 `systemctl enable --now frontdoor`. Token-file permission/length refusals
 and the ≥1-backend validation bail appear at startup — read the first error
@@ -449,8 +456,10 @@ curl -X POST -H "Authorization: Bearer $(cat /etc/frontdoor/admin-token.txt)" \
 ```
 
 `<admin-bind>` is `127.0.0.1` same-host, the gateway IP from the host in the
-Docker shape. `bind_port_hint` is **required** in loopback and `crafty`
-port modes, ignored in `allocate`. There is no `DELETE` route (405) — the
+Docker shape. `bind_port_hint` is **required** in `crafty` mode and in loopback mode
+(`loopback_bind=true`, including `allocate`+loopback); it is ignored only
+in `allocate`+Docker (`loopback_bind=false`), where the bind port is
+allocated from `bind_port_base`. There is no `DELETE` route (405) — the
 unregister route above is the only one; TOML-managed backends cannot be
 unregistered via API by design (startup would resurrect them).
 
@@ -458,9 +467,9 @@ unregistered via API by design (startup would resurrect them).
 
 | Listener | Default | Notes |
 |---|---|---|
-| Player-facing TCP per backend | allocated from `public_port_base` (**25700**) | Must **never** collide with the Docker publish range (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback `public_bind` IP may reuse a range number (D-022). |
+| Player-facing TCP per backend | allocated from `public_port_base` (**25700**), except `crafty` mode with `public_bind` set (public = Crafty record port) | Must **never** collide with the Docker publish range (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback `public_bind` IP may reuse a range number (D-022). |
 | Backend local TCP | `bind_port_base` (**25600**) in allocate mode | Loopback (same-host) or container-published (Docker) only. Never bind `0.0.0.0` publicly. |
-| Bedrock | allocated | `public_udp_port` (UDP) + same number (TCP signaling). |
+| Bedrock | manual — `public_udp_port` must be set per backend (auto-enroll leaves it `0` = disabled, §6) | UDP listener + same number (TCP signaling); publish both UDP+TCP in compose for container BDS. |
 | Admin API | off unless `[admin] bind` set (`26565` in examples) | Loopback or Docker gateway only. **Never** forward it at your router. |
 | Crafty API | your Crafty bind | **Never public.** Front Door reaches it over LAN/localhost with the scoped token. |
 
@@ -486,9 +495,11 @@ running (§13).
       you in; pre-transfer/mismatched clients are asked to reconnect once
       up — "hang, then a reconnect message" there is by design.
 - [ ] Admission can kick you **without waking anything**: non-whitelisted
-      players, and `online-mode` servers (all versions — see §16) may be
-      refused by design before wake. Don't debug the backend for an
-      admission kick; check FD logs.
+      players on `white-list=true` backends, and failed online-mode
+      takeover on `white-list=true` + `online-mode=true` backends may be
+      refused by design before wake (`white-list=false` + `online-mode=true`
+      skips pre-wake auth and lets the backend re-authenticate — §16).
+      Don't debug the backend for an admission kick; check FD logs.
 - [ ] `transfer_host` must be an address **players** can reach (a LAN IP for
       LAN players, a public name/IP beyond it — `127.0.0.1` only works for
       same-machine testing).
@@ -505,7 +516,7 @@ running (§13).
   (journaled `server.properties` edits, beside the state file),
   `<id>-last-seen.json` (sleeping-status cache, loaded once at startup).
 - **Backup**: stop Front Door, then snapshot **as one consistent set**:
-  `frontdoor.toml`, `profiles.json`, `state.json` + journals. If journals are
+  `frontdoor.toml`, `profiles.json`, `state.json` + journals + `<id>-last-seen.json` caches. If journals are
   lost, enrolled `server.properties` keep Front Door's values — recover by
   restoring `server-ip`/`server-port`/`accepts-transfers` from your pre-enroll
   snapshot (or the Crafty record port), then flip the switch off/on to
@@ -549,7 +560,7 @@ running (§13).
 | Symptom | Likely cause / fix |
 |---|---|
 | Panel switch shows "Unavailable" | Admin API unreachable/unconfigured from Crafty. Check, in order: FD running; `frontdoor-admin-url.txt` correct; `[admin] bind` matches the shape (Docker = gateway IP, **not** loopback — §2a); token strings **match** on both sides (not just present), files 0600 **and readable by the in-container `crafty` user**; `extra_hosts` present. Note "not enrolled" is also reported honestly before first enable. |
-| Switch flips (and Saves) but server never enrolls | `[enroll] enabled` false; automation role missing (provisioner must run **before** first flip, §5); wrong `frontdoor-server-dir-prefix` (auto-register falls back to the in-container path FD-on-host can't see); renamed role vs `FRONTDOOR_ROLE_NAME`. Check Crafty audit log + FD logs. |
+| Switch flips (and Saves) but server never enrolls | `[enroll] enabled` false; automation role missing (provisioner must run **before** first flip, §5); wrong `frontdoor-server-dir-prefix` (auto-register falls back to the in-container path FD-on-host can't see); renamed role vs `FRONTDOOR_ROLE_NAME` (env-only in the handler, no config-file fallback — in the Docker shape keep the provisioner's default role name, since container env is stripped, §5). Check Crafty audit log + FD logs. |
 | Startup bail: `at least one [[backends]] entry is required` | Enroll-only config with no seed backend. Keep ≥1 `[[backends]]` forever (§4). |
 | `FRONTDOOR_PORT_IN_USE` in panel | The backend's **public listener** port is already taken (D-024): another FD backend, or docker-proxy holding a range port. Free it or change allocation; that backend is refused (409 + `start_error`) while others run. |
 | Player refused although something answers the backend port | Wrong-server guardrail (D-025): Crafty says this backend is **not running**, so FD refuses to relay to whatever squats its port. Protective — find and kill the squatter; don't "fix" FD. (Distinct symptom from `PORT_IN_USE`.) |
@@ -569,7 +580,7 @@ Work through this section in order; stop at the first step that succeeds.
 - `git apply` rejects one or more hunks, or `reapply.py` refuses (version gate), or
 - the Config page renders without the Front Door switch, or
 - `/api/v2/servers/{id}/front-door/` returns 404, or
-- `frontdoor/script.js` fails to load (switch stuck on "Loading…").
+- `front-door/script.js` fails to load (switch stuck on "Loading…").
 
 ### 14.2 Fast path: `reapply.py`
 
@@ -584,15 +595,20 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # de
   the small template/handler snippets (route tuples **script.js first**,
   then the generic handler) are inserted at unique anchor strings. Anchor
   mode validates everything in memory first and **writes nothing** on any
-  failure; each snippet is marker-guarded individually, so a half-patched
+  validation failure (a write-phase I/O error mid-loop can still leave
+  earlier files written — per-file atomic, cross-file partial, healable
+  on re-run); each snippet is marker-guarded individually, so a half-patched
   tree heals on re-run. The credits anchor alone is non-fatal (warn + skip).
 - Idempotent: already-patched trees are fully verified, then left alone.
 - Gates before writing: version (above; missing/unparseable `version.json`
   warns + skips — fixtures only), patch touches exactly the expected
   4 files, and a probe for the Crafty symbols the handler couples to
-  (`BaseApiHandler`, `authenticate_user`, the five `RolesController`
-  methods, `EnumPermissionsServer.CONFIG`). Verifies markers + byte-compiles
-  both Python files afterwards.
+  (base-handler methods, the `RolesController`/servers/management/
+  server-perms controller methods, `CONFIG`/`EnumPermissionsServer`, and
+  the two template data keys; a missing probe file warns and skips that
+  file's probe — fixtures only). Verifies markers, script-route-before-
+  generic order, and Python syntax (in-memory `compile()`, no `.pyc`)
+  on both Python files afterwards.
 
 ### 14.3 Anchor map (current, Crafty 4.11.1 pristine)
 
@@ -672,9 +688,11 @@ Crafty session credentials.
 
 **Order matters:** flip every switch **off** and Save first (restores
 `server.properties` from the journal), then remove the four patched files
-(restore pristine copies from the Crafty tag), then restart Crafty. Front
-Door itself is unaffected — enrolled backends keep working via
-`frontdoor.toml`/state (the switch just disappears); re-apply when ready.
+(restore pristine copies from the Crafty tag), then restart Crafty. The
+Front Door process and registry are unaffected, and enrollments remain
+recorded (disabled, because flip-off stopped their listeners and
+restored properties); re-applying the patch later shows the same
+recorded state, and backends can be re-enabled via the admin API.
 Stopping Front Door alone does **not** unenroll anything.
 
 ## 15. Testing & development

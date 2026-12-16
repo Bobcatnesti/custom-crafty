@@ -106,6 +106,18 @@ fn read_u24le(b: &[u8]) -> Option<u32> {
 /// by packet capture against BDS 1.21.44): `[0x04][~ip bitwise-inverted]
 /// [port u16 BE]`. E.g. 127.0.0.1 encodes as `80 ff ff fe`.
 pub fn encode_address(addr: SocketAddr) -> Vec<u8> {
+    // IPv4-mapped IPv6 socket addresses (::ffff:a.b.c.d, common on
+    // dual-stack listeners) encode in the IPv4 form. Native IPv6 uses
+    // the fork's 19-byte form below; the wiki's 29-byte IPv6 layout
+    // (flow-info/scope fields) is unconfirmed by capture — see
+    // CONTINUATION open items (2026-12-16 wiki audit, Medium).
+    let addr = match addr {
+        SocketAddr::V6(a) => match a.ip().to_ipv4_mapped() {
+            Some(ip) => SocketAddr::from((ip, a.port())),
+            None => addr,
+        },
+        other => other,
+    };
     match addr {
         SocketAddr::V4(a) => {
             let mut v = vec![0x04];
@@ -385,9 +397,9 @@ fn build_ack_nack(id: u8, seqs: &[u32]) -> Vec<u8> {
     let mut v = vec![id];
     v.extend_from_slice(&(ranges.len() as u16).to_be_bytes());
     for (start, end) in ranges {
-        // Fork record kinds (capture-verified vs BDS + reference client):
-        // 0x01 = single sequence, 0x00 = range. (Stock SL3 docs say the
-        // opposite; Bedrock's fork swaps them.)
+        // Record kinds per the wiki RakNet ACK/NACK tables (verified
+        // against the local wiki ZIM 2026-12-16; also capture-verified
+        // vs BDS + reference client): 0x01 = single, 0x00 = range.
         if start == end {
             v.push(0x01);
             v.extend_from_slice(&u24le(start));

@@ -4,7 +4,7 @@ Scope of this document: every Crafty API surface the Front Door needs or touches
 route catalogue. **Scope of the project is Minecraft Java + Bedrock only** — other game types
 (Hytale, SteamCMD) are out of scope and their endpoints are listed only for completeness.
 
-## How this was verified (2026-12-13)
+## How this was verified (2026-12-13; D-025 rows updated 2026-12-14)
 Three-way check, no endpoint is documented from memory alone:
 1. **Official OpenAPI spec** — <https://docs.craftycontrol.com/pages/developer-guide/api-reference/v2/>
    (browser-verified, HTTP 200; raw `openapi-spec.yml`, 65,553 bytes, API version 2.0.1 / OpenAPI 3.0.4;
@@ -54,7 +54,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - **CSRF:** all `/api/v2/` routes are XSRF-exempt server-side (`check_xsrf_cookie` overridden to pass), for
   session and key callers alike; browser JS still sends `_xsrf` headers by convention. **SRC**
 - **TLS:** Crafty serves HTTPS with a self-generated cert (SANs: container id, `localhost`, `127.0.0.1`).
-  Front Door client must either trust/pin that cert (dev instance) or use an explicit insecure-localhost opt-in;
+  Front Door client must either trust/pin that cert (dev instance) or use an explicit insecure opt-in (allowed only for loopback/private hosts);
   never silently disable verification for a non-loopback base URL. **LIVE**
 
 ## Required by the Front Door

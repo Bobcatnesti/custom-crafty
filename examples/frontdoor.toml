@@ -6,6 +6,8 @@
 # NOTE: top-level keys (like state_file) must come BEFORE any [table] header.
 
 # Persisted registry state (reconciled with this file on startup).
+# systemd layout: use "/var/lib/frontdoor/state.json" (INSTALL.md §4);
+# the relative path below is for manual runs from the working directory.
 state_file = "frontdoor-state.json"
 
 [runtime]

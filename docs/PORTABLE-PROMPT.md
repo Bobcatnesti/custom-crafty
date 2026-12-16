@@ -139,7 +139,7 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 | PROJECT_NAME | Front Door (Rust/Tokio Minecraft front door for Crafty 4) |
 | TEST_MACHINE | This computer, sequenced (pause model → test → resume); optional second box: Wyse mini-PC via `ssh wyse-muse` |
 | Never guess | Packet IDs per protocol (jar report → minecraft-data → wiki) |
-| PASS tokens | `test result: ok`, `MATRIX_PASS`, `VERSION_CYCLE_PASS`, `CRAFTY_BOT_PASS` |
+| PASS tokens | `test result: ok`, `MATRIX_PASS`, `VERSION_CYCLE_PASS`, `CRAFTY_BOT_PASS`, `BEDROCK_RAKNET_PASS` |
 | Forbidden | Production changes; sudo/apt; hand-parallel MC servers (3.3 GiB RAM — only a RAM-gated test runner may parallelize) |
 | Secrets | Only on Wyse (`0600` files), never in repo |
 | Self-cleanup | matrix runner deletes its run dir; Crafty test servers stopped and kept for reuse by default (deleted only with `--purge`) |

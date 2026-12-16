@@ -84,7 +84,7 @@ flowchart LR
 3. **Build and place the Front Door binary next to Crafty** — same host or same LAN. There is no
    downloadable binary or Docker image yet (packaging is M10), so build from source on a Linux
    machine with a Rust toolchain: `cargo build --release` produces `target/release/frontdoor`;
-   run it with `--config <front-door.toml>` (see `examples/frontdoor.toml`). Give it: Crafty base
+   run it with `--config <path-to-frontdoor.toml>` (see `examples/frontdoor.toml`). Give it: Crafty base
    URL (localhost/LAN only — the Crafty API must **not** be exposed to the public internet for
    this), the key from a protected `0600` file, one port mapping per backend
    (`public → 127.0.0.1:local`), the public hostname/IP players will use in transfer packets,
@@ -127,13 +127,13 @@ sleep when idle), with no per-player or per-join manual steps.
 
 ## Status
 
-Implementation is complete through the 2026-12-15 audit and install-guide milestone (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door (status/hold/transfer/
+Implementation is complete through the 2026-12-16 audit and install-guide milestone (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door (status/hold/transfer/
 relay, admission, dynamic admin API, journaled properties, Crafty Config-page switch with
 auto-enroll) passes **71 unit tests** with clippy clean, and is live-verified against real
 isolated Crafty 4.11.1 — **all 51 Java protocol rows (47–778) bot-verified end-to-end through
 real Crafty**, Bedrock RakNet-era tested (handshake/NetworkSettings relay), NetherNet-era
 status/signaling tested with full sessions pending a real signed-in client, online-mode Mojang
-login unit-tested only (no real account available — the one knowingly-unverified path). The
+login unit-tested only (no real account available — the main Java path known to be unverified live; see INSTALL.md §16 for the full list). The
 environment is fully verified: real isolated Crafty 4.11.1, real Minecraft servers per era, and
 the full Minecraft Wiki available offline for protocol research — see the milestone plan and
 compatibility notes in the docs below. Nothing here is deployed to production.

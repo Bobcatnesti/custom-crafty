@@ -20,8 +20,9 @@ development instance. It adds:
   static so they render regardless of the live-fetched staff data; added
   2026-12-14 at the project owner's request).
 
-The handler **proxies to the Rust admin API** (M7, implemented 2026-12-13): GET/POST call
-`{FRONTDOOR_ADMIN_URL}/backends/{server_id}` (3s timeout) and map the result honestly —
+The handler **proxies to the Rust admin API** (M7, implemented 2026-12-13): GET calls
+`{FRONTDOOR_ADMIN_URL}/backends/{server_id}` and POST calls
+`{FRONTDOOR_ADMIN_URL}/backends/{server_id}/enable` (3s timeout) and map the result honestly —
 unreachable service → `available: false` (GET) / `503 FRONTDOOR_UNAVAILABLE` (POST), Save shows
 an alert instead of pretending success, and Cancel reverts the switch to the last loaded state.
 Configuration: env `FRONTDOOR_ADMIN_URL` / `FRONTDOOR_ADMIN_TOKEN`, falling back to
@@ -48,18 +49,22 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout
 Fast path: `git apply` when it applies cleanly. Fallback: anchor-based
 insertion — each snippet goes in at a unique anchor string, and
 `front_door.py` (a new file, immune to update conflicts) is extracted
-from the `.patch` itself, so it can never drift. Every anchor must match
-exactly once or the script aborts loudly **having written nothing**
-(validate-then-write; a half-patched tree heals on re-run because each
+from the `.patch` itself, so it can never drift. Anchors must match
+(exactly once for the template/import anchors; the route insertion
+fails on zero matches) or the script aborts loudly, **having written
+nothing** on validation failure (validate-then-write; a half-patched tree heals on re-run because each
 snippet is guarded by its own marker). The script is
 idempotent (already-patched trees are left untouched after full
 verification) and verifies markers + Python syntax afterwards.
 Safety gates (2026-12-16 audit hardening): refuses trees whose
 `app/config/version.json` is not the pinned Crafty 4.11.1 unless
-`--allow-untested`; refuses a `.patch` touching anything but the
-expected 4 files; probes for the Crafty symbols the handler couples to
-(`BaseApiHandler`, `authenticate_user`, the `RolesController` methods,
-`EnumPermissionsServer.CONFIG`) before writing. The credits card is
+`--allow-untested` (a missing/unparseable `version.json` warns and
+proceeds — fixtures only, see INSTALL §14.2); refuses a `.patch`
+touching anything but the expected 4 files; probes for the Crafty
+symbols the handler couples to (base-handler methods, the
+`RolesController`/servers/management/server-perms controller methods,
+`CONFIG`/`EnumPermissionsServer`, and the two template data keys; a
+missing probe file warns and skips that file's probe) before writing. The credits card is
 cosmetic — a missing credits anchor warns and skips instead of failing.
 Use `--force-anchors` to exercise the fallback.
 

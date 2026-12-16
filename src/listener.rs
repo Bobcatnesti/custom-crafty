@@ -233,6 +233,15 @@ where
         None => (0, 0, 1, 1),
     };
     let req = read_pkt_timeout(stream, 64, 10).await?;
+    if req.id == ping_id {
+        // Ping-only clients may skip the Status Request entirely and
+        // send Ping first (wiki Server List Ping); echo it as Pong.
+        stream
+            .write_all(&frame(pong_id, &req.data))
+            .await?;
+        stream.flush().await?;
+        return Ok(());
+    }
     if req.id != req_id {
         return Ok(());
     }
@@ -636,11 +645,14 @@ where
         Duration::from_secs(10),
     );
     // Vanilla keep-alive discipline in hold (audit): replies must echo
-    // the sent id, and a client silent for 20s is gone (vanilla kicks
-    // at 15s; we use 20s for slack). Previously replies were consumed
-    // but never validated, parking dead clients until the wake deadline.
+    // a sent id, and a client silent for 20s is gone (vanilla kicks
+    // at 15s; we use 20s for slack). Outstanding ids are tracked with
+    // send times (2026-12-16 wiki audit): a valid echo delayed past
+    // the next 10s tick must not false-disconnect. Previously replies
+    // were consumed but never validated, parking dead clients until
+    // the wake deadline.
     let mut last_client_seen = Instant::now();
-    let mut expected_keepalive: Option<i64> = None;
+    let mut outstanding_keepalives: Vec<(i64, Instant)> = Vec::new();
     loop {
         // Terminal-state re-check at loop top (owned clone; the borrow guard
         // is dropped in this block, never held across an await). This also
@@ -751,7 +763,9 @@ where
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0);
-                expected_keepalive = Some(id_ms);
+                outstanding_keepalives
+                    .retain(|(_, sent)| sent.elapsed() <= Duration::from_secs(20));
+                outstanding_keepalives.push((id_ms, Instant::now()));
                 writer
                     .write_all(&frame(profile.config_keep_alive, &id_ms.to_be_bytes()))
                     .await
@@ -789,19 +803,21 @@ where
                         // a different namespace from the clientbound id
                         // we send with (equal on some eras, not all), so
                         // match on the echoed payload id: any packet
-                        // carrying the expected i64 counts as the reply.
-                        // A packet on our sent id with wrong payload is a
-                        // genuine mismatch -> disconnect.
+                        // carrying any outstanding i64 counts as the
+                        // reply. A packet on our sent id with a payload
+                        // that is not outstanding is a genuine mismatch
+                        // -> disconnect.
                         if pkt.data.len() >= 8 {
-                            if let Some(want) = expected_keepalive {
-                                let got = i64::from_be_bytes(pkt.data[..8].try_into().unwrap());
-                                if got == want {
-                                    expected_keepalive = None;
-                                    last_client_seen = Instant::now();
-                                } else if pkt.id == profile.config_keep_alive {
-                                    tracing::warn!(backend = %backend.cfg.id, player = %player_name, "config keep-alive id mismatch; disconnecting held player");
-                                    return Ok(());
-                                }
+                            let got = i64::from_be_bytes(pkt.data[..8].try_into().unwrap());
+                            if let Some(pos) = outstanding_keepalives
+                                .iter()
+                                .position(|(want, _)| *want == got)
+                            {
+                                outstanding_keepalives.remove(pos);
+                                last_client_seen = Instant::now();
+                            } else if pkt.id == profile.config_keep_alive {
+                                tracing::warn!(backend = %backend.cfg.id, player = %player_name, "config keep-alive id mismatch; disconnecting held player");
+                                return Ok(());
                             }
                         }
                         // Other config packets (known packs, settings...):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Batch-generate candidate profiles.json rows for every release protocol
-(47..775) from minecraft-data (secondary source; jar reports remain
+(47+; no upper cap in code) from minecraft-data (secondary source; jar reports remain
 primary where available — see docs/UPDATING.md).
 
 Writes ~/dev/mc-matrix/all-profiles-candidates.json (or --out) and prints

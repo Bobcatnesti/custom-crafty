@@ -23,8 +23,9 @@ adapted to *any* project/infrastructure, see
   GPU VRAM and system RAM are separate pools, but both jobs are heavy.
 - **One Minecraft server at a time.** The test scripts already do this.
   Never start two by hand. Only exception: `tools/crafty_bot_run.py
-  --parallel` (heap-budget + MemAvailable gates make overcommit
-  impossible — see UPDATING §5.3).
+  --parallel` (heap-budget + MemAvailable gates bound summed `mem_max`
+  and check free RAM before each start — risk reduction, not proof: a
+  failed MemAvailable read fails open; see UPDATING §5.3).
 - **Never touch production.** Only the test scripts in `tools/` + `tests/`
   (and an isolated test Crafty, if you run one) are safe to use.
 - **Never put passwords or tokens in any file in this repo.**
@@ -98,37 +99,40 @@ Command (example: 1.20.6, protocol 766, Java 21) — run on **this computer**
 from the repo folder (needs internet once, for the data/jar download).
 The `--source md` form needs no Java; `--source jar` uses the version's
 own data report (best evidence, needs the Java from the table — any
-local JDK folder works, e.g. a Temurin zip unpacked under `~/jdks/`):
+local JDK folder works, e.g. a Temurin zip unpacked under `~/dev/mc-matrix/jdks/`):
 
 ```
 cd <repo-folder>
 python3 tools/extract_profile.py 1.20.6 --protocol 766 --source md \
-  --workdir ~/mc-matrix/md-1.20.6 --append-to profiles.json
+  --workdir ~/dev/mc-matrix/md-1.20.6 --append-to profiles.json
 ```
 
-- Change `1.20.6` to the version name, `766` to its protocol number,
-  `jdk21` path only for `--source jar`.
+- Change `1.20.6` to the version name and `766` to its protocol number.
+  For `--source jar`, also pass `--java <era-jdk-binary>` (era table above).
 - If it says the protocol is already in the file: stop. The row exists —
   do not overwrite it. Fixing a WRONG row means editing/removing that row
   by hand **only with evidence** (jar report / minecraft-data), then
   restart + live-test; without evidence, ask the human. Full procedure:
   `docs/UPDATING.md` §5.2.
-- The tool prints the row it added. New rows from `--append-to` are exact
-  (`"auto_generated": false`); rows Front Door creates by itself at
-  runtime say `true` until a live test passes.
+- The tool prints the row it added. Appended rows are exact
+  (`"auto_generated": false`) unless core packet IDs are missing and you
+  pass `--force` (without `--force` the tool refuses; forced rows are
+  `true` candidates). Rows Front Door creates by itself at runtime also
+  say `true` until a live test passes.
 
 ## Recipe 3 — Live-test one version (the real proof)
 
 On **this computer** (pause the model and close heavy apps first; or on a
 second machine if you have one — same commands). You need a Java binary
 of the era from the table above: check `java -version`, or unpack a
-portable Temurin JDK zip into a folder like `~/jdks/jdk21/` (no admin
+portable Temurin JDK zip into `~/dev/mc-matrix/jdks/jdk21/` (the layout
+`tools/setup_matrix_jdks.sh` and `matrix_batch.py` expect; no admin
 rights needed; delete the folder to uninstall). Example (1.20.6 / 766 /
 Java 21), from the repo folder — adjust the `--java` path to yours:
 
 ```
 python3 tools/matrix_run.py --version 1.20.6 --protocol 766 \
-  --java ~/jdks/jdk21/bin/java
+  --java ~/dev/mc-matrix/jdks/jdk21/bin/java
 ```
 
 No Docker and no Crafty install are needed for this test: the script
@@ -173,8 +177,9 @@ one-server-at-a-time rule.
 
 Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` / `CRAFTY_BOT_PASS` in the output:
 
-1. In `docs/ARCHITECTURE.md`, compatibility table: move that protocol to a
-   `TESTED (fake client)` row. Never write TESTED from memory — only from
+1. In `docs/ARCHITECTURE.md`, compatibility table: move that protocol to the
+   matching `TESTED` row (`TESTED (fake client)` for matrix runs,
+   `TESTED (bot player, real Crafty)` for the bot sweep). Never write TESTED from memory — only from
    PASS output you actually saw.
 2. In `docs/MILESTONES.md` (M8 section): add it to the passed list.
 3. In `profiles.json`: if the row says `"auto_generated": true`, set it to

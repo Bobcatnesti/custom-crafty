@@ -52,7 +52,7 @@ by design of its handler — server permissions come from role masks, not that e
 2. Diff the API surface: compare `app/classes/web/routes/api/api_handlers.py` (+ metrics handlers)
    route tuples and the handler classes' HTTP methods between old and new tags.
    Download the new `openapi-spec.yml` from the docs site and diff path lists.
-   Anything in our required list ([docs/CRAFTY-API.md](CRAFTY-API.md) §Required) that moved/changed = investigate before coding.
+   Anything in our required list ([docs/CRAFTY-API.md](CRAFTY-API.md) § “Required by the Front Door”) that moved/changed = investigate before coding.
 3. Diff the specific behaviours we depend on: `action.py` authz/AUDIT + `tasks.py` action dispatch,
    `base_handler.py` token parsing + `effective_superuser`, `server_perms_controller` mask AND-ing,
    key endpoints in `users/user/api.py`, role/user creation schemas. These have all bitten us once.
@@ -197,7 +197,7 @@ python3 tools/extract_profile.py <version-name> --protocol <N> --source auto|jar
   need `~/dev/crafty4-isolated/` on the test box — not a bare laptop checkout.
 - **Sequencing rule, corrected:** the default everywhere is one Minecraft server at a time.
   The *only* exception is `crafty_bot_run.py --parallel`, and only because its heap-budget +
-  `MemAvailable` gates make overcommit impossible. Never start servers by hand in parallel,
+  `MemAvailable` gates bound summed `mem_max` and check free RAM before each start (risk reduction, not proof — a failed MemAvailable read fails open). Never start servers by hand in parallel,
   and never run a second server while a non-test server is running.
 
 ### 5.4 Bedrock (new version / fork changes)

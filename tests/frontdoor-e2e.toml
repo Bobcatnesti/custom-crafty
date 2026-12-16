@@ -1,4 +1,6 @@
 # Default config for tests/e2e-run.sh (GC1 in isolated Docker Crafty).
+# NOTE: carries the PRE-2026-12-16-reinstall GC1 id/token path — verify/recreate
+# against the fresh isolated instance before relying on this template.
 # e2e-run.sh copies this to /tmp/frontdoor-e2e.toml when that file is absent
 # (override with FRONTDOOR_E2E_CONFIG for other instances, e.g. outside-image).
 state_file = "/tmp/frontdoor-e2e-state.json"

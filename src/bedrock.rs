@@ -24,6 +24,10 @@ pub const RAKNET_MAGIC: [u8; 16] = [
     0x00, 0xff, 0xff, 0x00, 0xfe, 0xfe, 0xfe, 0xfe, 0xfd, 0xfd, 0xfd, 0xfd, 0x12, 0x34, 0x56, 0x78,
 ];
 pub const ID_UNCONNECTED_PING: u8 = 0x01;
+/// Wiki RakNet: 0x02 = ping that asks for a response only when the
+/// server is accepting new connections (Front Door always accepts —
+/// it wakes the backend — so it answers both variants identically).
+pub const ID_UNCONNECTED_PING_ACCEPT_ONLY: u8 = 0x02;
 pub const ID_UNCONNECTED_PONG: u8 = 0x1c;
 pub const ID_OPEN_CONNECTION_REQUEST_1: u8 = 0x05;
 
@@ -50,10 +54,12 @@ pub(crate) fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// Parse an Unconnected Ping: [0x01][timestamp i64 BE][magic 16][guid i64 BE].
-/// Returns the client timestamp to echo in the Pong.
+/// Parse an Unconnected Ping: [0x01|0x02][timestamp i64 BE][magic 16]
+/// [guid i64 BE]. Returns the client timestamp to echo in the Pong.
 pub fn parse_unconnected_ping(data: &[u8]) -> Option<i64> {
-    if data.len() < 33 || data[0] != ID_UNCONNECTED_PING {
+    if data.len() < 33
+        || (data[0] != ID_UNCONNECTED_PING && data[0] != ID_UNCONNECTED_PING_ACCEPT_ONLY)
+    {
         return None;
     }
     if data[9..25] != RAKNET_MAGIC {
@@ -764,7 +770,7 @@ pub async fn run_bedrock_udp(
                 };
                 let data = &buf[..n];
                 match data.first() {
-                    Some(&ID_UNCONNECTED_PING) => {
+                    Some(&ID_UNCONNECTED_PING) | Some(&ID_UNCONNECTED_PING_ACCEPT_ONLY) => {
                         if let Some(ts) = parse_unconnected_ping(data) {
                             // Cache-only answer (audit H2): this shared
                             // demux loop must never await network I/O.
@@ -939,8 +945,11 @@ mod tests {
         let mut bad = pkt.clone();
         bad[10] ^= 0xff;
         assert_eq!(parse_unconnected_ping(&bad), None);
+        let mut variant2 = pkt.clone();
+        variant2[0] = 0x02;
+        assert_eq!(parse_unconnected_ping(&variant2), Some(123456789));
         let mut bad2 = pkt.clone();
-        bad2[0] = 0x02;
+        bad2[0] = 0x03;
         assert_eq!(parse_unconnected_ping(&bad2), None);
         assert_eq!(parse_unconnected_ping(&pkt[..20]), None);
     }

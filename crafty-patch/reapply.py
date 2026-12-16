@@ -14,8 +14,9 @@ Two modes, in order:
    "Repairing the Crafty patch"), never hand-edit blindly.
 
 Idempotent: files already carrying the Front Door markers are left
-untouched. Verifies markers afterwards and byte-compiles the two
-Python files. Exits non-zero on any failure.
+untouched. Verifies markers afterwards and syntax-checks (in-memory
+compile(), no .pyc written) the two Python files. Exits non-zero on
+any failure.
 
 Usage:
   python3 reapply.py /path/to/crafty-checkout [--force-anchors]
@@ -40,7 +41,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-# --- Snippets (must stay byte-identical to the shipped patch) ---\n
+# --- Snippets (must stay byte-identical to the shipped patch) ---
 SWITCH_HTML = """\
                   {% if data['server_stats']['server_id']['type'] in ['minecraft-java', 'minecraft-bedrock'] %}
                   <div class="form-group" id="front-door-control">
@@ -151,7 +152,7 @@ MARKERS = {
 }
 
 # The shipped patch must touch exactly these 4 files. Anything else
-# means it was regenerated from a dirty tree (see INSTALL.md 12.4).
+# means it was regenerated from a dirty tree (see INSTALL.md 14.4).
 EXPECTED_PATCH_FILES = {
     API_HANDLER_FILE,
     FRONT_DOOR_FILE,
@@ -164,8 +165,15 @@ EXPECTED_PATCH_FILES = {
 # instead of at Crafty boot. Missing probe FILES warn+skip (minimal
 # scratch fixtures stay testable); present file + missing symbol fails.
 SYMBOL_PROBE = {
-    "app/classes/web/base_api_handler.py": ["class BaseApiHandler"],
-    "app/classes/web/base_handler.py": ["def authenticate_user"],
+    "app/classes/web/base_api_handler.py": [
+        "class BaseApiHandler",
+        "def load_and_validate",
+    ],
+    "app/classes/web/base_handler.py": [
+        "def authenticate_user",
+        "def finish_json",
+        "def get_remote_ip",
+    ],
     "app/classes/controllers/roles_controller.py": [
         "class RolesController",
         "def get_all_roles",
@@ -174,7 +182,24 @@ SYMBOL_PROBE = {
         "def get_role_with_servers",
         "def update_role",
     ],
-    "app/classes/models/server_permissions.py": ["CONFIG"],
+    "app/classes/controllers/servers_controller.py": [
+        "def get_server_obj(",
+        "def get_server_obj_optional(",
+        "def update_server(",
+    ],
+    "app/classes/controllers/management_controller.py": [
+        "def add_to_audit_log(",
+    ],
+    "app/classes/controllers/server_perms_controller.py": [
+        "def get_lowest_api_perm_mask(",
+        "def get_user_permissions_mask(",
+        "def get_permissions(",
+    ],
+    "app/classes/models/server_permissions.py": ["CONFIG", "EnumPermissionsServer"],
+    "app/frontend/templates/panel/server_config.html": [
+        "['server_stats']['server_type']",
+        "['server_stats']['server_id']['server_id']",
+    ],
 }
 
 FAILURES = []
@@ -235,15 +260,19 @@ def extract_new_file(patch_path, rel):
 
 
 def api_handlers_complete(text):
-    """All four api_handlers pieces present? (import alone is NOT
-    enough — that false-positive was found by the 2026-12-16 audit.)"""
-    return all(s in text for s in (
+    """All four api_handlers pieces present, script.js route FIRST?
+    (import alone is NOT enough — that false-positive was found by the
+    2026-12-16 audit; route order added 2026-12-16 so a prefix-matching
+    router can never let the generic tuple swallow script.js.)"""
+    if not all(s in text for s in (
         "server.front_door import",
         "ApiServersServerFrontDoorHandler",
         "ApiServersServerFrontDoorScriptHandler",
         "/front-door/script",
         "/front-door/?",
-    ))
+    )):
+        return False
+    return text.find("/front-door/script") < text.find("/front-door/?")
 
 
 def patch_files_ok(patch_path):
@@ -474,7 +503,7 @@ def verify(root):
             try:
                 compile(p.read_text(encoding="utf-8"), str(p), "exec")
             except SyntaxError as e:
-                fail(f"py_compile failed for {rel}: {e}")
+                fail(f"Python syntax check failed for {rel}: {e}")
                 ok = False
     return ok
 

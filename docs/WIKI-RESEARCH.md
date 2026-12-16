@@ -1,4 +1,4 @@
-# Wiki Research Outline (validated 2026-12-13)
+# Wiki Research Outline (validated 2026-12-13, cross-check updated 2026-12-14)
 
 Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot) via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py).
 Subagent-drafted, then spot-validated by the main agent by direct retrieval. **Research reference only** — the verification hierarchy still applies: target jar metadata/data reports → minecraft-data → real client/server tests, before any protocol fact is implemented as a claim.
@@ -92,8 +92,7 @@ Source: `minecraft.wiki_en_all_full_2026-11.zim` (SHA-256 `108094d7…`), articl
 `references/minecraft-wiki/scripts/wiki.py`). **The Packets article documents
 26.3 / protocol 777 only** (its own ID tables carry the warning that IDs are
 valid only for the documented version) — it cannot verify any other protocol's
-row; those rest on jar data reports (1.13+/26.x), minecraft-data (older), and
-live matrix cycles.
+row; those rest on per-row generator sources (jar-report where a cached report exists — `tools/bot_profiles.json` records jar-report for 768–774/776–778; minecraft-data exact/sibling or borrowed-neighbour below that) and live matrix cycles.
 777 cross-check (wiki table vs `profiles.json` row 777): **exact match on the
 entire implemented subset** — handshake intention 0; Status Response 0 /
 Pong 1 / Status Request 0 / Ping Request 1; login Disconnect 0 / Encryption

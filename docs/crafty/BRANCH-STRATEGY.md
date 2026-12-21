@@ -10,36 +10,48 @@ Front Door Rust core shared. `main` stays the latest, most verified line; older
 Crafty releases get compatibility branches only when a shared branch stops being
 practical.
 
-## Branch compatibility matrix (actual Git state)
+## Branch compatibility matrix (actual Git state, 2026-12-21)
 
-| Branch | Crafty versions | Architecture family | Base commit | Status |
+| Branch | Crafty versions | Architecture family | Crafty reference tag | Status |
 |---|---|---|---|---|
-| `main` | **4.11.2 (latest upstream release)**; 4.11.1 dev baseline | Current (git-apply clean) | `f7a7eca` | Active — latest development line |
-| `compat/crafty-4.x` | All supported v4 tags: v4.0.0-beta … v4.11.2 | All families (anchor mode + shims) | `407f565` | Active umbrella |
-| `compat/crafty-4.10-4.11` | 4.10.0 – 4.11.2 | A | `3444d53` | Verification branch |
-| `compat/crafty-4.4-4.9` | 4.4.0 – 4.9.0 | B | `c01017e` | Verification branch |
-| `compat/crafty-4.1-4.3` | 4.1.0 – 4.3.2 | C | `68579cd` | Verification branch |
-| `compat/crafty-4.0` | 4.0.0-beta – 4.0.22 | D | `ac76fd9` | Verification branch |
-| `docs/crafty-kb` | (documentation) | — | `7681670` | Porting knowledge base |
+| `main` | **4.11.2 (latest upstream release)**; the version gate trusts 4.11.1 and 4.11.2 | A (current) | v4.11.2 (`a2005c3e`) | Active - latest development line |
+| `compat/crafty-4.x` | All supported v4 tags: 4.0.0-beta - 4.11.2 | All families (anchor mode + shims) | per family below | Active umbrella |
+| `compat/crafty-4.10-4.11` | 4.10.0 - 4.11.2 | A | v4.11.2 | Verification branch |
+| `compat/crafty-4.4-4.9` | 4.4.0 - 4.9.x | B | v4.9.0 | Verification branch |
+| `compat/crafty-4.1-4.3` | 4.1.x - 4.3.x | C | v4.3.2 | Verification branch |
+| `compat/crafty-4.0` | 4.0.0-beta - 4.0.22 | D | v4.0.22 | Verification branch |
+| `docs/crafty-kb` | (documentation) | - | - | Porting knowledge base |
 
-Evidence lives in `crafty-patch/BACKPORT.md` **on the compat branches**:
-apply+verify on every non-alpha tag (the four v4.0.0 alphas lack
-`BaseApiHandler` and are unsupported), plus boot smokes on v4.10.8,
-v4.11.2, v4.9.0, v4.3.2 and v4.0.0-beta. Renamed 2026-12-21 from
-`backport/crafty-older-4x` and `compat/family-*` to the range scheme.
+Branch tips move, so this table records ranges and purpose rather than tip
+SHAs; use `git log -1 <branch>` for the current tip.
+
+Evidence lives in `crafty-patch/BACKPORT.md` **on the compatibility
+branches** (branch-only file): the 74-tag sweep (v4.0.0-alpha ... v4.11.1,
+2026-12-16) applied+verified every tag except the four v4.0.0 alphas
+(70/74), and v4.11.2 was re-verified afterwards (`git apply`, rc=0). Boot
+smokes were run on v4.10.8, v4.11.2, v4.9.0, v4.3.2 and v4.0.0-beta. Live
+INSTALL §14.6 passes are recorded for A (v4.11.2), B (v4.9.0, with a
+trailing-newline restore caveat) and C (v4.3.2); family D has none yet.
+
+Historical branch names: until 2026-12-21 the scheme was
+`backport/crafty-older-4x` plus `compat/family-*`; they were renamed to the
+range scheme above.
 
 ## Observed architectural families (from the 74-tag sweep)
 
 | Family | Crafty releases | Distinguishing differences | Integration approach |
 |---|---|---|---|
-| A | 4.10.0 – 4.11.2 (and `dev` 4.11.3) | Current layout; `load_and_validate` exists (4.11+); `server_id.type` template key | `git apply` of the shipped patch |
-| B | 4.4.0 – 4.9.x | Pre-redesign template (shallower switch anchor, `server_type` key) | anchor mode, legacy switch snippet |
-| C | 4.1.x – 4.3.x | B + list-based permissions (≤4.3) / `server_uuid` (4.1–4.2) | anchor mode + handler shims |
-| D | 4.0.0-beta – 4.0.22 | Classic POST form, numeric-id logs route, no type key in template | anchor mode + legacy save hook |
+| A (current) | 4.10.0 – 4.11.2 (and `dev` 4.11.3, not a release) | Current layout; `load_and_validate` exists (4.11+); the template exposes `server_type`, runtime data carries `server_id.type` | `git apply` of the shipped patch |
+| B (legacy template) | 4.4.0 – 4.9.x | Pre-redesign template (shallower switch anchor, `server_type` key) | anchor mode, legacy switch snippet |
+| C (list permissions) | 4.1.x – 4.3.x | B + list-based permissions (≤4.3) / `server_uuid` id key (4.1–4.2) | anchor mode + handler shims |
+| D (classic form) | 4.0.0-beta – 4.0.22 | Classic POST form, numeric-id logs route, no type key in the oldest templates | anchor mode + legacy save hook |
 | Unsupported | 4.0.0 alphas | No `BaseApiHandler` | Not supported |
 
-Family boundaries are verified by patch application only; per-family runtime
-tests beyond the two boot smokes are still pending (see BACKPORT.md).
+Family boundaries are verified by patch application across the whole range
+(`crafty-patch/version-manifest.json` is the machine-readable copy: pinned
+baseline 4.11.2, trusted 4.11.1/4.11.2). Runtime evidence is per family, not
+per tag: boot smokes on the five tags listed above and live §14.6 passes for
+A/B/C; every other tag is apply+verify only (see BACKPORT.md).
 
 ## Rules
 
@@ -47,7 +59,8 @@ tests beyond the two boot smokes are still pending (see BACKPORT.md).
   latest Front Door implementation and shared tooling: when upstream releases a
   new version, forward-port onto `main` first, then adapt older compatibility
   branches. Never let an older compatibility branch make `main` outdated.
-- Do not create a branch per patch release; group by family (`compat/crafty-<x>`).
+- Do not create a branch per patch release; group by Crafty range
+  (`compat/crafty-<range>`), not by family letter.
 - Record the exact upstream tag + commit SHA a branch targets.
 - Each agent gets its own branch or worktree and owns a defined file list.
 - Shared fixes go to `main` first, then are adapted to compatibility branches.

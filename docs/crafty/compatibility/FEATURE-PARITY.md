@@ -1,10 +1,12 @@
 # Crafty compatibility feature parity
 
-Families and reference tags: A = 4.10–4.11.x (`v4.11.2`), B = 4.4–4.9.x
-(`v4.9.0`), C = 4.1–4.3.x (`v4.3.2`), D = 4.0.x (`v4.0.22`; 4.0.0 alphas
-unsupported). Architecture: [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md).
+Families and reference tags: A = 4.10.0–4.11.2 (`v4.11.2`), B = 4.4.0–4.9.x
+(`v4.9.0`), C = 4.1.x–4.3.x (`v4.3.2`), D = 4.0.0-beta–4.0.22 (`v4.0.22`;
+4.0.0 alphas unsupported). Architecture:
+[`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md).
 Per-family detail: [`../versions/`](../versions/). Evidence source:
-[`crafty-patch/BACKPORT.md`](../../../crafty-patch/BACKPORT.md).
+`crafty-patch/BACKPORT.md` (branch-only file, present on `docs/crafty-kb` and
+the compatibility branches; not on `main`).
 
 **Status** is about code-path compatibility, **evidence** is what was actually
 proven:
@@ -12,8 +14,8 @@ proven:
 | Code | Evidence level | Where recorded |
 |---|---|---|
 | AV | Applied + verified (rc=0, markers, route order, Python syntax) | BACKPORT.md 74-tag sweep (70 pass) |
-| BS | Boot smoke (image built, container up, front-door route → 403) | BACKPORT.md: v4.10.8, v4.0.0-beta; crafty-patch/README.md: v4.11.2 |
-| LJ | Live INSTALL §14.6 checklist pass | Family A v4.11.2, Family B v4.9.0 (restore not byte-exact: trailing newline) and Family C v4.3.2 full flip cycles, 2026-12-21 (evidence below) |
+| BS | Boot smoke (image built, container up, front-door route → 403) | BACKPORT.md: v4.10.8, v4.9.0, v4.3.2, v4.0.0-beta; crafty-patch/README.md: v4.11.2 |
+| LJ | Live INSTALL §14.6 checklist pass | Family A v4.11.2, Family B v4.9.0 (restore semantically exact, not byte-exact: trailing newline) and Family C v4.3.2, all 2026-12-21 (evidence below) |
 
 `Supported` = works without an era shim; `Supported-with-shim` = one of the
 backport shims/variants is required; `Unsupported` = known to fail as written;
@@ -28,7 +30,7 @@ backport shims/variants is required; `Unsupported` = known to fail as written;
 | script.js delivery | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV)¹ | Supported-with-shim (AV, BS) |
 | Rust admin API calls | Supported (LJ) | Supported (LJ) | Supported (LJ) | Unverified |
 | Error mapping PORT_IN_USE / UNAVAILABLE | Unverified | Unverified | Unverified | Unverified |
-| Auto-enroll role grant | Supported (LJ) | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ |
+| Auto-enroll role grant | Supported (LJ) | Supported-with-shim (AV)² | Supported-with-shim (AV)² | Supported-with-shim (AV)² |
 | Record-port sync | Unverified (AV) | Unverified (AV) | Unverified (AV) | Unverified (AV) |
 | Audit logging | Supported (AV, LJ) | Supported (AV, LJ) | Supported (AV, LJ) | Supported (AV) |
 | CONFIG authorization | Supported (AV, BS, LJ) | Supported (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
@@ -62,15 +64,15 @@ to reach it (127.0.0.1 yields `FRONTDOOR_UNAVAILABLE`).
 ¹ On 4.1–4.2 the script include uses the `server_uuid` id key
 (`script_include_for`, BACKPORT.md adaptation 4); at 4.3.2 it is `server_id`.
 
-² Legacy role-grant signature: `update_role(role_id, role_data=None,
-permissions_mask="00000000")` applies ONE mask to every server of the role.
-The backport shim (2026-12-21) detects the signature and instead grants only
-this server via `PermissionsServers.get_or_create`; still only AV evidence.
+² Auto-enroll on B/C/D uses the signature-adaptive role shim (2026-12-21):
+when `update_role` has the legacy
+`(role_id, role_data=None, permissions_mask="00000000")` signature it applies
+one mask to every server of the role, so the shim instead grants only this
+server via `PermissionsServers.get_or_create`. The shim has no isolated live
+test; the B/C live cycles above recorded auto-enroll, D has no live test, and
+the cells stay Supported-with-shim (AV).
 
-³ Auto-enroll on B/C/D now uses the signature-adaptive role shim
-(2026-12-21); it has not been exercised live, so it stays
-Supported-with-shim (AV).
-
-**LJ evidence exists only for family A (v4.11.2).** B/C/D live flip cycles are
-still pending; do not mark any version TESTED until a live INSTALL §14.6 pass
-is recorded in terminal output (AGENTS.md hard rule 2).
+**LJ evidence is recorded for families A (v4.11.2), B (v4.9.0) and C
+(v4.3.2).** Family D has no live pass. Per-feature cells above stay at the
+evidence level recorded for that feature; do not upgrade one without a new
+live INSTALL §14.6 PASS in terminal output (AGENTS.md hard rule 2).

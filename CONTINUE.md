@@ -5,9 +5,10 @@
 per-version profiles, Crafty Config-page switch + auto-enroll).
 
 **Status (2026-12-21):** Working delivery. The Rust suite has
-73 unit tests (latest recorded run 73/73 + clippy clean) and the core product is
-live-verified. Remaining work is M9 load testing, M10 packaging/release and a few
-gated Bedrock/online-mode items.
+73 unit tests (73/73 + clippy clean on the Wyse) and the core product is
+live-verified. M9 load testing and M10 packaging/audits/rollback drill are
+done; the GitHub release workflow is parked until a token with `workflow`
+scope is available, and a few Bedrock/online-mode items stay evidence-gated.
 
 Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
 [docs/INSTALL.md](docs/INSTALL.md). Crafty compatibility entry:
@@ -35,20 +36,18 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
   Evidence per family: `crafty-patch/BACKPORT.md` (compatibility branches) and
   [docs/crafty/compatibility/FEATURE-PARITY.md](docs/crafty/compatibility/FEATURE-PARITY.md).
 
-## Remaining (non-blocking)
-1. **M9 load testing** (the open part of M9; the optimization pass and static/
-   dynamic audits are done): drive concurrent players/backends on a dev host
-   and record connection limits, memory and idle-timer behaviour. No load
-   harness exists yet.
-2. **M10 packaging/release** (last milestone): downloadable binary/Docker
-   image, final audits and rollback drills.
-3. **Bedrock NIC tail fields** UNVERIFIED: BDS never emits a
+## Remaining
+1. **Publish the GitHub release workflow** (`.github/workflows/release.yml` is
+   written but parked): pushing it needs a token with `workflow` scope
+   (`gh auth refresh -h github.com -s workflow`), then
+   `gh workflow run release.yml` verifies it.
+2. **Bedrock NIC tail fields** UNVERIFIED: BDS never emits a
    NewIncomingConnection packet, so its timestamp/GUID tails were never
    byte-compared; sizes match and interop passes. Needs a capture.
-4. **Fake-client NetherNet session** gated: BDS answers every unauthenticated
+3. **Fake-client NetherNet session** gated: BDS answers every unauthenticated
    SDP offer with `200` + body `37` (identity/service-registration gate).
    Real signed-in clients work (verified 2026-12-21); no automated PASS token.
-5. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is
+4. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is
    not available, so `hasJoined` is unit-tested only. 778 online takeover is
    unsupported by design.
 

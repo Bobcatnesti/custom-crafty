@@ -523,3 +523,19 @@ was fixed (commit `801fef6`).
   across primary agents, subagents, new and existing documents.
 - Root `AGENTS.md` points at those standards from its documentation maintenance rules instead of duplicating
   them.
+
+## 2026-12-21 Master-prompt formatting standards applied repo-wide
+
+- Prose re-wrapped to the 100-120 target (110 columns) across all 36 tracked Markdown files. Every re-wrap
+  passed a non-whitespace content-identity guard; tables, code fences and inline code were left intact (0 split
+  code spans).
+- Oversized table rows: **103 → 0**. The four SOURCE-MAPPING tables (52 rows) became per-purpose subsections,
+  independently verified cell-by-cell (0 missing). ARCHITECTURE risk/compatibility evidence moved below
+  compact matrices; FORWARD-PORTING effort/volatility tables split into metrics + notes; UPDATING
+  troubleshooting became symptom subsections; INSTALL requirements, config reference, ports and
+  troubleshooting were restructured with every original cell's content verified present.
+- Long `docker cp` commands use backslash continuations (token-identical, `shlex`-verified); the worst inline
+  JSON/command strings were fenced.
+- Remaining lines over 150 characters are exact inline error messages or code literals, which the standards
+  explicitly allow.
+- 0 broken relative links.

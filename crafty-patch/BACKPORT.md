@@ -86,6 +86,14 @@ fully enforced.
   <4.11.1, run the INSTALL §14.6 live checklist (flip/enroll/disable)
   on that exact version.**
 
+## Update 2026-12-21
+
+`main` was merged into this branch (commit `b75d220`), bringing all shared
+Rust fixes (audit fixes, Bedrock 26.71 capability tolerance, coupled
+shutdown) and the v4.11.2 version-gate support. Re-verified after the merge:
+v4.11.2 applies via `git apply` (rc=0) and v4.9.0 via anchor mode (rc=0),
+both "applied + verified OK". `src/` on this branch is identical to `main`.
+
 ## Usage (this branch)
 
 ```bash

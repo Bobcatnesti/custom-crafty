@@ -135,3 +135,10 @@ gate refuses by default). Merging any of this back to `main` is a
 separate decision — the shims are backward-compatible by construction
 (each activates only when the modern API is absent), but the probe
 relaxations should be reviewed in that context.
+
+## Family B boot smoke (2026-12-21)
+
+v4.9.0: patched image built, container healthy, `/api/v2/crafty/check/` ->
+`{"status":"ok"}`, unauthenticated front-door route -> 403
+`ACCESS_DENIED`, no errors in the container log. Apply+verify for all 23
+Family B tags is recorded above.

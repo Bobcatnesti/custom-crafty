@@ -129,7 +129,7 @@ sleep when idle), with no per-player or per-join manual steps.
 
 Implementation is complete through the 2026-12-16 audit and install-guide milestone (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door (status/hold/transfer/
 relay, admission, dynamic admin API, journaled properties, Crafty Config-page switch with
-auto-enroll) passes **72 unit tests** with clippy clean, and is live-verified against real
+auto-enroll) passes **73 unit tests** with clippy clean, and is live-verified against real
 isolated Crafty 4.11.1 — **all 51 Java protocol rows (47–778) bot-verified end-to-end through
 real Crafty**, Bedrock RakNet-era tested (handshake/NetworkSettings relay), NetherNet-era
 status/signaling tested with full sessions pending a real signed-in client, online-mode Mojang

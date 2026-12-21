@@ -13,7 +13,7 @@ proven:
 |---|---|---|
 | AV | Applied + verified (rc=0, markers, route order, Python syntax) | BACKPORT.md 74-tag sweep (70 pass) |
 | BS | Boot smoke (image built, container up, front-door route → 403) | BACKPORT.md: v4.10.8, v4.0.0-beta; crafty-patch/README.md: v4.11.2 |
-| LJ | Live INSTALL §14.6 checklist pass | Family A v4.11.2 full flip cycle + Family B v4.9.0 flip cycle (restore not byte-exact: trailing newline), 2026-12-21 (evidence below) |
+| LJ | Live INSTALL §14.6 checklist pass | Family A v4.11.2, Family B v4.9.0 (restore not byte-exact: trailing newline) and Family C v4.3.2 full flip cycles, 2026-12-21 (evidence below) |
 
 `Supported` = works without an era shim; `Supported-with-shim` = one of the
 backport shims/variants is required; `Unsupported` = known to fail as written;
@@ -26,11 +26,11 @@ backport shims/variants is required; `Unsupported` = known to fail as written;
 | Idle timeout | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | Dedicated API handler | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | script.js delivery | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV)¹ | Supported-with-shim (AV, BS) |
-| Rust admin API calls | Supported (LJ) | Supported (LJ) | Unverified | Unverified |
+| Rust admin API calls | Supported (LJ) | Supported (LJ) | Supported (LJ) | Unverified |
 | Error mapping PORT_IN_USE / UNAVAILABLE | Unverified | Unverified | Unverified | Unverified |
 | Auto-enroll role grant | Supported (LJ) | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ |
 | Record-port sync | Unverified (AV) | Unverified (AV) | Unverified (AV) | Unverified (AV) |
-| Audit logging | Supported (AV, LJ) | Supported (AV, LJ) | Supported (AV) | Supported (AV) |
+| Audit logging | Supported (AV, LJ) | Supported (AV, LJ) | Supported (AV, LJ) | Supported (AV) |
 | CONFIG authorization | Supported (AV, BS, LJ) | Supported (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | Java/Bedrock type gate | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | Cancel/revert | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
@@ -40,12 +40,15 @@ flip on → auto-enroll `mc-f683a45e` (public 25742, local 25642) → journal
 written → flip off → backend disabled/not listening → audit entries both
 ways. ⚠ Caveat: restore is semantically exact but not byte-exact — the
 original `server.properties` had no trailing newline, the restored file has
-one (values/ports correct). Family C: patch applies and the route is live,
-but the live cycle is blocked at provisioning (main's provisioner sent
-`mfa_required`, rejected by 4.3's role schema; provisioner now retries
-without it, retest pending). Family D: patch applies; image build fails on
-4.0.x requirements against the current base image (upstream-era, not a patch
-defect).
+one (values/ports correct). **Family C live evidence (2026-12-21, v4.3.2):**
+flip on → 200 → auto-enroll `mc-d7156bc6` (public 25764, local 25664) → journal
+→ flip off → 200 → backend disabled/not listening → properties restored
+byte-identical → audit entries both ways. C needed old-schema fallbacks:
+role create without `mfa_required` and key creation with `superuser` instead of
+`full_access` (both now in the provisioner); the admin token file had to be
+`600` (container start left it `660`). Family D: patch applies; image build
+fails on 4.0.x requirements against the current base image (upstream-era, not
+a patch defect).
 
 **Family A live evidence (2026-12-21, v4.11.2, isolated real Crafty):**
 flip on → HTTP 200 `enabled:true` → Front Door auto-enrolled `mc-80a8ec42`

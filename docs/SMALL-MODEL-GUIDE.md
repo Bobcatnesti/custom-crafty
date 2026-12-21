@@ -282,6 +282,28 @@ If the version is a **Crafty release**, do not improvise:
 [`crafty/porting/FORWARD-PORTING.md`](crafty/porting/FORWARD-PORTING.md)
 is the full procedure and lists every document to update.
 
+## Recipe 7 — Run the load test (M9)
+
+On a **Linux** host (it reads `/proc`; it does not run on Windows) with a
+release build:
+
+```
+cargo build --release
+uv run python tools/load_test.py --binary target/release/frontdoor
+```
+
+Good result: `LOAD_PASS` with `0 errors`. A bigger sweep:
+
+```
+uv run python tools/load_test.py --binary target/release/frontdoor \
+  --backends 16 --concurrency 128 --rounds 50
+```
+
+If it prints `LOAD_FAIL`, read the reason after the colon (request errors,
+p99, RSS, fd count, or log errors), copy the `METRICS` line, and ask the
+human. The harness starts its own Front Door with a temporary config and
+deletes it afterwards (`--keep` keeps it for debugging).
+
 ## Login Start formats by era (needed for packet work)
 
 How a client starts login differs by era. This is already encoded in

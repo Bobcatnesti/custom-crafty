@@ -15,10 +15,10 @@ Status key: NOT STARTED / IN PROGRESS / BLOCKED / IMPLEMENTED / TESTING / AUDITI
 | M6 | Crafty client hardening | IMPLEMENTED |
 | M7 | Crafty UI patch | IMPLEMENTED (isolated instance; production deployment pending approval) |
 | M8 | Protocol matrix + Bedrock | Java release protocols COMPLETE (51/51); Bedrock PARTIAL (RakNet TESTED; NetherNet real-client join VERIFIED 2026-12-21, fake-client session gated) |
-| M9 | Hardening & performance | IN PROGRESS (load testing pending) |
-| M10 | Packaging, docs, final audits, rollback drills | IN PROGRESS (documentation complete; packaging/release pending) |
+| M9 | Hardening & performance | COMPLETE (load test PASS 2026-12-21, status path) |
+| M10 | Packaging, docs, final audits, rollback drills | COMPLETE (artifacts built + smoked, audits clean, rollback drill PASS; GitHub release workflow pending a token with `workflow` scope) |
 
-Remaining plan work is M9 load testing and M10 packaging/release (consistent with [README.md](../README.md) and [CONTINUATION.md](CONTINUATION.md)); the partial rows above are evidence limits, not unstarted milestones.
+No planned milestone work remains. Follow-ups are the GitHub release publication and the evidence-gated items (Bedrock NIC/fake-client, online-mode, optional Crafty 5.x); the partial rows above are evidence limits, not unstarted milestones.
 
 ## M0 — Environment & real Crafty bring-up — COMPLETE (one operator item deferred)
 - [x] Wyse prepared: 6 production containers stopped and preserved (faithtech ignored SIGTERM through the grace period and was killed, `Exited (137)`), caddy/cloudflared stopped by user, SSH/Tailscale verified, RAM 945→648 MiB. Restart commands in [ENVIRONMENT.md](ENVIRONMENT.md).
@@ -60,8 +60,47 @@ Design validated 2026-12-13, Config-page placement per user decision (see [ARCHI
 Requirement (user, 2026-12-13): after 26.2 is solid, expand coverage toward **almost every Minecraft version that has multiplayer** (Java first by protocol lineage: 26.3/777 → 26.1 → 1.21.x → 1.20.5 transfer floor → pre-transfer reconnect-fallback eras → older login formats; Bedrock protocol support is a separate later track). One version at a time, real servers run sequentially per R3; per-version IDs from that version's jar data report (never copied across versions); compatibility table ([ARCHITECTURE.md](ARCHITECTURE.md)) rows labelled TESTED/PARTIAL/UNSUPPORTED strictly by evidence. Bare-minimum packet set per version (D-012) — the wiki documents almost all packets; we implement only what the Front Door sends/parses.
 **Upward phase (user direction, D-019): 26.2 → 26.3 → 26.4 done first.** 26.3 (777) and 26.4 (778) IMPLEMENTED for the offline/fabricated-login path: per-protocol `ProtocolProfile` template (one row per protocol — just add a row/change the number; era flags for config-phase/transfer/session-id/should-authenticate), IDs from each jar's own data report via `tools/extract_profile.py` (26.4's new `key` handshake packet makes online-mode takeover explicitly unsupported there — offline path unaffected), fake client parameterized by the same template. Live cycles PASS on real minimized servers created in Crafty (`M8-26.3-Minimal` 25568→public 25577, `M8-26.4-Minimal` 25569→public 25579; sleeping → hold → Transfer → relay → idle-stop). **Dynamic-profiles refactor (D-020, 2026-12-14):** per-version tables removed from code — rows live in external `profiles.json`, backend protocol/name discovered from status pings (config seeds optional), missing rows auto-created+persisted on discovery (minecraft-data fetch / nearest-era derivation, `auto_generated`-marked); extractor emits/appends JSON rows. **Next: downward phase** 26.1 (775) → 1.8 (47) per protocol number via `tools/matrix_run.py` (stub-Crafty shim + real vanilla jars on portable user-local JDKs, sequential on the Wyse) + `tools/gen_all_profiles.py` candidate rows for every release protocol. **Downward live verification (2026-12-14): PASS** (real jars, fake client) for 775/774/767/766 (transfer flow) and 765/764 (config-no-transfer reconnect flow). The 763–759 optional-UUID LoginStart era initially failed live (backend Netty crashes pinpointed the presence-byte format; see WIKI-RESEARCH) — fixed generically via `login_start_optional_fields`, then **PASS** on re-run (763/762/760/759, pre-config reconnect flow). 758 initially failed on harness heap (512M OOM in 1.18 worldgen; heap now scaled by era) — **PASS** on retry, together with 756 (1.17.1 on JDK 17), 754 (1.16.5, neighbor-verified row), 735 (1.16), 578 (1.15.2). Chunk 6 then passed 498/393/340/335 (matrix runner self-cleanup verified — `runs/` empty afterwards, shared SHA-verified jar cache retained), and the final chunk passed 210/107/47 with download pipelining (next jar prefetched during the current test). **Downward representative matrix COMPLETE: 21/21 PASS** (775→47). The 26 remaining release protocols were then individually live-verified by the 2026-12-15 Crafty bot sweep (**51/51 `CRAFTY_BOT_PASS`** through real Crafty; all 51 `profiles.json` rows now verified (no `auto_generated:true` rows; 776–778 omit the key, serde-defaulted false)). Bedrock track (2026-12-14): slice 1 (dual-transport status/wake/discovery) live-verified against Crafty-managed BDS-Minimal (1.26.66.1). NetherNet slice 2 plumbing (SDP proxy + ICE-candidate relay rewrite) implemented + live garbage-offer relay verified; the fake-client session is **gated with evidence** — BDS returns HTTP 200 + body `37` to every unauthenticated fake-client SDP offer (Mojang identity/service-registration gate). A real signed-in Bedrock 26.71 client **joined through Front Door on BDS 1.26.71.1 on 2026-12-21** (BDS `Player Spawned`, Front Door `bedrock SDP relay established relays=2`) — the first end-to-end NetherNet session proof, from a real client rather than a token; no automated PASS token exists, so the compatibility row stays PARTIAL. RakNet-era terminate+originate relay (`src/raknet.rs`, fork wire formats per D-026) live-verified against Crafty-managed BDS-Old-RakNet 1.21.44.01 (protocol 748): `BEDROCK_RAKNET_PASS` (NetworkSettings relayed) + known-good `raknet` PyPI client connects through Front Door (`LIBCLIENT_FD_PASS` + throwaway harness, not committed). Wrong-server guardrail (D-025) live-verified (`DECOY_GUARDRAIL_PASS`); handler auto-enroll now syncs the Crafty record port to the allocated bind port in `port_mode="allocate"` (live-verified on test3; no-op in `port_mode="crafty"`, where the record port is already authoritative). Then Crafty patch backport to older 4.x (done 2026-12-21: families A–D), M9 hardening, M10 packaging.
 
-## M9 — Hardening & performance (measured on the dev host, e.g. the Wyse; mocks only for scale sweeps, labelled as such) — IN PROGRESS (optimization pass + full static/dynamic audits done 2026-12-15/16; load testing pending)
-## M10 — Packaging, full docs, final dynamic+static audits, rollback drills — IN PROGRESS (documentation complete: INSTALL.md + patch-repair manual, 2026-12-15; packaging/release pending)
+## M9 — Hardening & performance (measured on the dev host, e.g. the Wyse; mocks only for scale sweeps, labelled as such) — COMPLETE (load test 2026-12-21)
+
+Optimization pass + full static/dynamic audits done 2026-12-15/16. Load test
+done 2026-12-21 on the Wyse with the release binary, `tools/load_test.py`
+(mock-only status sweep per D-006: no Crafty, no Minecraft server; 16 KiB
+sleeping status per request). Acceptance: 0 errors, p99 < 500 ms, peak RSS
+< 256 MB, fd peak bounded and returned to baseline, no `ERROR` log lines.
+
+| Backends | Concurrency | Requests | Errors | Throughput | p99 | RSS peak | fd peak → end |
+|---|---|---|---|---|---|---|---|
+| 8 | 64 | 1,600 | 0 | 2,844 req/s | 42.9 ms | 9.7 MB | 67 → 17 |
+| 16 | 128 | 6,400 | 0 | 2,791 req/s | 89.7 ms | 11.4 MB | 128 → 25 |
+| 16 | 256 | 6,400 | 0 | 2,663 req/s | 88.2 ms | 11.1 MB | 124 → 25 |
+
+All three runs printed `LOAD_PASS`. Scope limit: this measures the status path
+under mock load; relay/hold throughput under real players is not load-tested.
+Throughput is client-bound (single Python client on the Wyse), so it is a floor,
+not the server's ceiling.
+
+## M10 — Packaging, full docs, final dynamic+static audits, rollback drills — COMPLETE (2026-12-21)
+
+- **Packaging:** root `Dockerfile` (multi-stage `rust:1-slim-bookworm` →
+  `debian:bookworm-slim`, non-root uid 10001, config at `/etc/frontdoor`,
+  profiles baked) and `packaging/release.sh` (tarball + `SHA256SUMS` +
+  `BUILD-INFO.txt`). Built on the Wyse: `frontdoor-v0.1.0-x86_64.tar.gz`
+  (SHA-256 `83f7da6d…`) and the `frontdoor:0.1.0` image.
+- **Container smoke:** image ran, status ping through the published port
+  returned `26.2 / protocol 776`, players `0/20`, no log errors.
+- **Final audits:** `cargo test` 73/73, `cargo clippy --all-targets` clean,
+  `cargo fmt --check` clean after a formatting commit (it was failing on 12
+  files); `cargo audit` is not installed, so dependency advisories were not
+  re-scanned in this round.
+- **Rollback drill:** `packaging/rollback_drill.py` with the current binary and
+  a real older build (`fe38a93`): new → old → new on one state directory,
+  `ROLLBACK_DRILL_PASS`, 1 backend preserved, each phase served status and
+  logged no `ERROR`.
+- **Docs:** this file, `README.md`, `CONTINUE.md`, `CONTINUATION.md`,
+  `AGENTS.md`, `packaging/README.md`, `INSTALL.md`.
+- **Release workflow:** `.github/workflows/release.yml` is written (test,
+  tarball, image, tag release) but cannot be pushed with the current token
+  (missing `workflow` scope); it is parked until the scope is granted.
 
 ## Standing constraints
 - Minecraft Wiki supplied and set up (D-007): research/consultation via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py) is unblocked; protocol facts still require cross-verification (jar data reports → minecraft-data → real client/server tests) before implementation claims.

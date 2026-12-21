@@ -248,24 +248,48 @@ source **and** the live isolated instance:
      `type`, `ping_mode`) are authoritative.
   5. Action enum omits the source's `eula` special case.
 - **Hierarchy (reaffirmed):** Crafty source + live instance behaviour > official docs/spec for orientation.
-  New live check 2026-12-13: admin session `GET …/front-door/` →
-  `200 {"status":"ok","data":{"enabled":false,"auto_shutdown":false,"idle_timeout_secs":300,"available":false,"detail":"Front Door service is not installed yet"}}`
+  New live check 2026-12-13: admin session `GET …/front-door/` returned `200` with body:
+
+  ```json
+  {"status":"ok","data":{"enabled":false,"auto_shutdown":false,"idle_timeout_secs":300,"available":false,"detail":"Front Door service is not installed yet"}}
+  ```
+
   (handler not yet proxying — M7) *(superseded later on 2026-12-13: the M7 proxy landed that day —
   `available:false` now means the Rust service is unreachable/unconfigured; see 'Crafty UI integration'
   above.)*; COMMANDS-only fd key → `403 NOT_AUTHORIZED` (CONFIG gate enforced server-side, not just hidden in
   UI).
 
 ## Risks (updated)
-| # | Risk | Severity | Mitigation now |
-|---|---|---|---|
-| R1 | Online-mode pre-wake Mojang authentication may be infeasible/fragile | High | Implemented (M4): RSA/`hasJoined` takeover, unit-tested only (no live Mojang account yet); fail-closed; whitelist-gated (with `white-list=false` the backend re-authenticates post-transfer) |
-| R2 | Packets wiki article documents 26.3/777 only; 26.2 (776) packet IDs absent from snapshot | High | Done for all 51 shipped rows: IDs derived per-row (jar data reports / minecraft-data per `tools/bot_profiles.json` provenance, layouts cross-checked; never copy IDs across versions unverified ([WIKI-RESEARCH.md](WIKI-RESEARCH.md))) |
-| R3 | Wyse 3.3 GiB RAM: Crafty + real MC servers concurrently | Medium | Crafty idle is only ~88 MiB; run real MC servers **sequentially by default** (only exception: the RAM-gated bot-runner parallel slots); mocks for scale sweeps (D-006) |
-| R4 | Crafty self-signed TLS + API-key permission mask surprises | Medium | Real instance from day one (D-001); verify mask at G-C1 with a scoped key, incl. negative tests (wrong-permission key → 403) |
-| R5 | HTTP 200 on start endpoint is asynchronous (queue) | Medium | Readiness probe is authoritative; timeouts per backend |
-| R6 | Default test-admin credentials generated on the Wyse | Low | File is `0600` on-host only, never in repo; rotate + scoped API key ([ENVIRONMENT.md](ENVIRONMENT.md) follow-up) |
-| R7 | Transfer-back loop / properties-file races | Medium | Transfer loops back through the Front Door (D-003) with RUNNING⇒opaque-relay rule; properties edits journaled with identity + startup reconciliation, supervisor mutations serialized (M5/D-016) |
-| R8 | Official OpenAPI spec incomplete/stale for some endpoints (API keys, `/servers/status/`, create status code, GET-server schema) | Medium | Pinned source + live instance are authoritative; docs used for orientation/cross-check only (see cross-check section) |
+
+| # | Risk | Severity |
+|---|---|---|
+| R1 | Online-mode pre-wake Mojang authentication may be infeasible/fragile | High |
+| R2 | Packets wiki article documents 26.3/777 only; 26.2 (776) packet IDs absent | High |
+| R3 | Wyse 3.3 GiB RAM: Crafty + real MC servers concurrently | Medium |
+| R4 | Crafty self-signed TLS + API-key permission mask surprises | Medium |
+| R5 | HTTP 200 on start endpoint is asynchronous (queue) | Medium |
+| R6 | Default test-admin credentials generated on the Wyse | Low |
+| R7 | Transfer-back loop / properties-file races | Medium |
+| R8 | Official OpenAPI spec incomplete/stale for some endpoints | Medium |
+
+Mitigations:
+
+- **R1** - Implemented (M4): RSA/`hasJoined` takeover, unit-tested only (no live Mojang account yet); fail-closed;
+  whitelist-gated (with `white-list=false` the backend re-authenticates post-transfer).
+- **R2** - Done for all 51 shipped rows: IDs derived per-row (jar data reports / minecraft-data per
+  `tools/bot_profiles.json` provenance, layouts cross-checked; never copy IDs across versions unverified
+  ([WIKI-RESEARCH.md](WIKI-RESEARCH.md))).
+- **R3** - Crafty idle is only ~88 MiB; run real MC servers **sequentially by default** (only exception: the
+  RAM-gated bot-runner parallel slots); mocks for scale sweeps (D-006).
+- **R4** - Real instance from day one (D-001); verify mask at G-C1 with a scoped key, incl. negative tests
+  (wrong-permission key → 403).
+- **R5** - Readiness probe is authoritative; timeouts per backend.
+- **R6** - File is `0600` on-host only, never in repo; rotate + scoped API key
+  ([ENVIRONMENT.md](ENVIRONMENT.md) follow-up).
+- **R7** - Transfer loops back through the Front Door (D-003) with RUNNING⇒opaque-relay rule; properties edits
+  journaled with identity + startup reconciliation, supervisor mutations serialized (M5/D-016).
+- **R8** - Pinned source + live instance are authoritative; docs used for orientation/cross-check only (see
+  cross-check section). Affected: API keys, `/servers/status/`, create status code, GET-server schema.
 
 **Public bind shape (D-022):** per-backend optional `public_bind` binds public listeners to one specific IP
 instead of 0.0.0.0. With a LAN-IP bind, `public_port` may equal the backend's own port
@@ -342,20 +366,64 @@ real instance before any other deployment.
 The table below is evidence-bound: **TESTED** means a live PASS was recorded, **PARTIAL** means some paths are
 verified while others are blocked or unproven, and a label is never upgraded from a mock or a derived table.
 
-| Surface | Version | Status | Evidence |
-|---|---|---|---|
-| Crafty Controller (base platform) | 4.11.1 (live-tested); 4.11.2 current baseline | TESTED (4.11.1); 4.11.2 boot-smoked | Isolated live instance: API lifecycle (G-C1), UI lifecycle in Edge, provisioner + front-door drills. v4.11.2 (2026-12-21): patch apply+verify, image boot smoke PASS (healthy, `/crafty/check/` OK, front-door route 403) |
-| Crafty UI patch (Config-page switch) | 4.11.1, 4.11.2 (A); 4.9.0 (B); 4.3.2 (C) | TESTED (trial; A/B/C live, D apply+verify/boot smoke only — [FEATURE-PARITY](crafty/compatibility/FEATURE-PARITY.md)) | Browser-verified render/Save/Cancel/audit on isolated instance; handler proxy to Rust implemented 2026-12-13 (M7): state/enable/auto-enroll proxied, `script.js` served by the handler, honest `available:false`/503 when FD unreachable. Family A v4.11.2 live flip cycle PASS 2026-12-21; B/C live flip cycles recorded 2026-12-21 |
-| Rust Front Door ↔ Crafty API | 4.11.1 (live-tested) | TESTED | Live wake/stop via scoped key; admin API + drills green. Not re-run against 4.11.2 yet |
-| Minecraft Java | 26.2 (protocol 776) | TESTED (fake + real client) | Real minimized server end-to-end (hold/Transfer/relay/idle-stop), Docker + host Crafty; Prism real-client login proven (offline account) |
-| Minecraft Java | 26.3 (777) | TESTED (fake client) | Jar-report-derived profile (Transfer=12); live cycle on real minimized server in Crafty |
-| Minecraft Java | 26.4 (778) | TESTED (fake client, offline path) | Jar-report-derived profile; new `key` handshake packet — online-mode takeover explicitly unsupported until implemented |
-| Minecraft Java | 26.1 (775), 1.21.11 (774), 1.21.1 (767), 1.20.6 (766) | TESTED (fake client) | Live matrix cycles on real jars (transfer flow), 2026-12-14 |
-| Minecraft Java | 1.20.4 (765), 1.20.2 (764) | TESTED (fake client) | Live matrix cycles (config-no-transfer reconnect flow), 2026-12-14 |
-| Minecraft Java | 1.20.1 (763), 1.19.4 (762), 1.19.2 (760), 1.19 (759) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; optional-UUID LoginStart handled via presence bytes), 2026-12-14 |
-| Minecraft Java | 1.18.2 (758), 1.17.1 (756), 1.16.5 (754), 1.16 (735), 1.15.2 (578) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; 754 via neighbor-verified row), 2026-12-14 |
-| Minecraft Java | 1.14.4 (498), 1.13 (393), 1.12.2 (340), 1.12 (335) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow), 2026-12-14 |
-| Minecraft Java | 1.10.2 (210), 1.9 (107), 1.8.9 (47) | TESTED (fake client) | Live matrix cycles (pre-config reconnect flow; download pipelining), 2026-12-14 — **downward representative matrix complete: 21/21 PASS** (the matrix representative list excludes 760, tested separately in the row above) |
-| Minecraft Java | other release protocols (26 between representatives) | TESTED (bot player, real Crafty) | Individually live-run 2026-12-15 in the full 51-version Crafty bot sweep (`CRAFTY_BOT_PASS` ×51 through real Crafty with the in-world bot; record in [CONTINUATION.md](CONTINUATION.md)) — all 51 `profiles.json` rows are now verified (no `auto_generated: true` rows; 776–778 omit the key, serde-defaulted false); runtime auto-provisioning remains the fallback for future protocols |
-| Minecraft Bedrock | RakNet era (≤1.21.44 / protocol 748 tested) | TESTED (fake + library client) | Live Crafty-managed BDS-Old-RakNet (1.21.44.01): fork-format handshake via Front Door terminate+originate proxy, RequestNetworkSettings → NetworkSettings relayed (`BEDROCK_RAKNET_PASS`); known-good `raknet` PyPI client also connects through Front Door (`LIBCLIENT_FD_PASS` + throwaway harness, not committed) |
-| Minecraft Bedrock | NetherNet era (BDS 1.26.66.1 / protocol 2225 tested; BDS 1.26.71.1 real-client join 2026-12-21) | PARTIAL (status/wake/discovery TESTED; SDP proxy implemented; real-client join VERIFIED, fake-client session gated) | Live Crafty-managed BDS-Minimal: sleeping RakNet pong + NetherNet `/v1/join` (backend-faithful), wake via Crafty, live JSON discovery, SDP POST proxied (backend 400 relayed). BDS returns `200`+`37` to every fake-client SDP offer (identity/service-registration gate — evidence in [CONTINUATION.md](CONTINUATION.md) Bedrock track notes). **Real Bedrock 26.71 client joined through Front Door on BDS 1.26.71.1 (2026-12-21): `Player Spawned` in BDS, `SDP relay established relays=2` in Front Door** |
+| Surface | Version | Status |
+|---|---|---|
+| Crafty Controller (base platform) | 4.11.1 (live-tested); 4.11.2 current baseline | TESTED (4.11.1); 4.11.2 boot-smoked |
+| Crafty UI patch (Config-page switch) | 4.11.1, 4.11.2 (A); 4.9.0 (B); 4.3.2 (C) | TESTED (trial; A/B/C live, D apply+verify/boot smoke only) |
+| Rust Front Door ↔ Crafty API | 4.11.1 (live-tested) | TESTED |
+| Minecraft Java | 26.2 (776) | TESTED (fake + real client) |
+| Minecraft Java | 26.3 (777) | TESTED (fake client) |
+| Minecraft Java | 26.4 (778) | TESTED (fake client, offline path) |
+| Minecraft Java | 26.1 (775), 1.21.11 (774), 1.21.1 (767), 1.20.6 (766) | TESTED (fake client) |
+| Minecraft Java | 1.20.4 (765), 1.20.2 (764) | TESTED (fake client) |
+| Minecraft Java | 1.20.1 (763), 1.19.4 (762), 1.19.2 (760), 1.19 (759) | TESTED (fake client) |
+| Minecraft Java | 1.18.2 (758), 1.17.1 (756), 1.16.5 (754), 1.16 (735), 1.15.2 (578) | TESTED (fake client) |
+| Minecraft Java | 1.14.4 (498), 1.13 (393), 1.12.2 (340), 1.12 (335) | TESTED (fake client) |
+| Minecraft Java | 1.10.2 (210), 1.9 (107), 1.8.9 (47) | TESTED (fake client) |
+| Minecraft Java | other release protocols (26 between representatives) | TESTED (bot player, real Crafty) |
+| Minecraft Bedrock | RakNet era (≤1.21.44 / protocol 748 tested) | TESTED (fake + library client) |
+| Minecraft Bedrock | NetherNet era (BDS 1.26.66.1 / 2225 tested; 1.26.71.1 real-client join) | PARTIAL |
+
+Per-row evidence:
+
+- **Crafty Controller (base platform)** - Isolated live instance: API lifecycle (G-C1), UI lifecycle in Edge,
+  provisioner + front-door drills. v4.11.2 (2026-12-21): patch apply+verify, image boot smoke PASS (healthy,
+  `/crafty/check/` OK, front-door route 403).
+- **Crafty UI patch** - Browser-verified render/Save/Cancel/audit on isolated instance; handler proxy to Rust
+  implemented 2026-12-13 (M7): state/enable/auto-enroll proxied, `script.js` served by the handler, honest
+  `available:false`/503 when FD unreachable. Family A v4.11.2 live flip cycle PASS 2026-12-21; B/C live flip
+  cycles recorded 2026-12-21. D apply+verify/boot smoke only -
+  [FEATURE-PARITY](crafty/compatibility/FEATURE-PARITY.md).
+- **Rust Front Door ↔ Crafty API** - Live wake/stop via scoped key; admin API + drills green. Not re-run
+  against 4.11.2 yet.
+- **Minecraft Java 26.2 (776)** - Real minimized server end-to-end (hold/Transfer/relay/idle-stop), Docker +
+  host Crafty; Prism real-client login proven (offline account).
+- **Minecraft Java 26.3 (777)** - Jar-report-derived profile (Transfer=12); live cycle on real minimized
+  server in Crafty.
+- **Minecraft Java 26.4 (778)** - Jar-report-derived profile; new `key` handshake packet - online-mode
+  takeover explicitly unsupported until implemented.
+- **Minecraft Java (775, 774, 767, 766)** - Live matrix cycles on real jars (transfer flow), 2026-12-14.
+- **Minecraft Java (765, 764)** - Live matrix cycles (config-no-transfer reconnect flow), 2026-12-14.
+- **Minecraft Java (763, 762, 760, 759)** - Live matrix cycles (pre-config reconnect flow; optional-UUID
+  LoginStart handled via presence bytes), 2026-12-14.
+- **Minecraft Java (758, 756, 754, 735, 578)** - Live matrix cycles (pre-config reconnect flow; 754 via
+  neighbor-verified row), 2026-12-14.
+- **Minecraft Java (498, 393, 340, 335)** - Live matrix cycles (pre-config reconnect flow), 2026-12-14.
+- **Minecraft Java (210, 107, 47)** - Live matrix cycles (pre-config reconnect flow; download pipelining),
+  2026-12-14 - **downward representative matrix complete: 21/21 PASS** (the matrix representative list
+  excludes 760, tested separately above).
+- **Minecraft Java, other 26 release protocols** - Individually live-run 2026-12-15 in the full 51-version
+  Crafty bot sweep (`CRAFTY_BOT_PASS` ×51 through real Crafty with the in-world bot; record in
+  [CONTINUATION.md](CONTINUATION.md)) - all 51 `profiles.json` rows are now verified (no
+  `auto_generated: true` rows; 776-778 omit the key, serde-defaulted false); runtime auto-provisioning
+  remains the fallback for future protocols.
+- **Minecraft Bedrock, RakNet era** - Live Crafty-managed BDS-Old-RakNet (1.21.44.01): fork-format handshake
+  via Front Door terminate+originate proxy, RequestNetworkSettings → NetworkSettings relayed
+  (`BEDROCK_RAKNET_PASS`); known-good `raknet` PyPI client also connects through Front Door
+  (`LIBCLIENT_FD_PASS` + throwaway harness, not committed).
+- **Minecraft Bedrock, NetherNet era** - Live Crafty-managed BDS-Minimal: sleeping RakNet pong + NetherNet
+  `/v1/join` (backend-faithful), wake via Crafty, live JSON discovery, SDP POST proxied (backend 400
+  relayed). BDS returns `200`+`37` to every fake-client SDP offer (identity/service-registration gate -
+  evidence in [CONTINUATION.md](CONTINUATION.md) Bedrock track notes). **Real Bedrock 26.71 client joined
+  through Front Door on BDS 1.26.71.1 (2026-12-21): `Player Spawned` in BDS, `SDP relay established
+  relays=2` in Front Door**.

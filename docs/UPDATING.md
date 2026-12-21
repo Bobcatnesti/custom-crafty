@@ -25,19 +25,75 @@ triage.
    green build alone proves nothing (see the verification hierarchy in [WIKI-RESEARCH.md](WIKI-RESEARCH.md)).
 
 ## 1. Symptom → likely cause → first check
-| Symptom | Likely cause | First check |
-|---|---|---|
-| Front Door gets `403 NOT_AUTHORIZED` on every Crafty action | Key/user/role provisioning drift (upstream auth change, or admin-owned key seeing zero servers) | `GET /servers/` with the fd key: empty list ⇒ authorized-servers/role problem, not the action. Re-verify §3 |
-| `start_server` returns 200 but backend never comes up | Action enum/dispatch changed upstream, or server crash-looping | Crafty server `latest.log` in its server dir; `GET /servers/status/`; compare action handling in new `tasks.py` |
-| `start_server` POST ok + audit entry, but **no Java process ever launches** | Crafty command consumer wedged (seen when two `start_server` commands land ~1s apart; neither launches) | Crafty container logs; recovery = restart the Crafty container once, then start servers **staggered** (the bot runner does this; parallel workers never restart the container themselves) |
-| Backend never spawns at all (no `logs/` dir, no Java process, Crafty logs only "Launching Server") | `eula.txt` first line is not exactly `eula=true`: Crafty compares `readline().lower()` **unstripped** against `"eula=true"`, so a trailing newline/CR silently refuses the start (only a browser bootbox to the clicked user) — verified live 2026-12-13 on `test_by_user` | `od -c eula.txt`; rewrite as exactly `eula=true` with **no trailing newline** (Crafty's own format, 9 bytes) |
-| Config-page Front Door switch missing after upgrade | Our patch was overwritten by a fresh Crafty image | Reapply patch (§4); check `grep front_door` in the deployed Crafty tree |
-| Switch visible but always “unavailable” | Rust Front Door service down/wrong URL, or handler proxy unconfigured. (`available:false` now means exactly that — the M7 proxy landed 2026-12-13; it is no longer a permanent pre-service state) | Front Door process logs; `GET …/front-door/` with admin session |
-| Players connect but hang/fail in login or Configuration | Minecraft protocol/packet-ID change in a new MC version | §5 (jar data reports are authoritative per version) |
-| Enroll/switch-on fails; Crafty panel shows a **port-in-use alert**; Front Door log ERROR | Another server (or the backend's own published port) already holds the public port (D-024) | Rust admin API returns `409` + `start_error`; fix the port collision — Front Door refuses that backend until it is resolved |
-| Player would join "the" backend but Crafty says it is **not running**, yet something answers its port | A foreign process is squatting the backend port (wrong-server decoy, D-025) | Crafty's own running-state for that UUID is the authority; Front Door refuses relay/Transfer when Crafty says not-running at the checked TTL. Never "fix" by trusting the answering port |
-| Status ping to sleeping backend fails/times out | Backend port/bind changed, or **Crafty stats lag** (status endpoint caches on its polling cadence — wait ~30 s and probe the MC port directly) | Raw status probe to `127.0.0.1:<local_port>` |
-| Everything worked, then Crafty restarted and our patch vanished | Patch lived in the container layer only | §4 reapply; for durable deployment rebuild the image from patched source |
+
+### Front Door gets `403 NOT_AUTHORIZED` on every Crafty action
+
+- **Likely cause:** Key/user/role provisioning drift (upstream auth change, or admin-owned key seeing zero
+  servers).
+- **First check:** `GET /servers/` with the fd key: empty list ⇒ authorized-servers/role problem, not the
+  action. Re-verify §3.
+
+### `start_server` returns 200 but backend never comes up
+
+- **Likely cause:** Action enum/dispatch changed upstream, or server crash-looping.
+- **First check:** Crafty server `latest.log` in its server dir; `GET /servers/status/`; compare action
+  handling in new `tasks.py`.
+
+### `start_server` POST ok + audit entry, but no Java process ever launches
+
+- **Likely cause:** Crafty command consumer wedged (seen when two `start_server` commands land ~1s apart;
+  neither launches).
+- **First check:** Crafty container logs; recovery = restart the Crafty container once, then start servers
+  **staggered** (the bot runner does this; parallel workers never restart the container themselves).
+
+### Backend never spawns at all (no `logs/` dir, no Java process, Crafty logs only "Launching Server")
+
+- **Likely cause:** `eula.txt` first line is not exactly `eula=true`: Crafty compares
+  `readline().lower()` **unstripped** against `"eula=true"`, so a trailing newline/CR silently refuses the
+  start (only a browser bootbox to the clicked user) — verified live 2026-12-13 on `test_by_user`.
+- **First check:** `od -c eula.txt`; rewrite as exactly `eula=true` with **no trailing newline** (Crafty's
+  own format, 9 bytes).
+
+### Config-page Front Door switch missing after upgrade
+
+- **Likely cause:** Our patch was overwritten by a fresh Crafty image.
+- **First check:** Reapply patch (§4); check `grep front_door` in the deployed Crafty tree.
+
+### Switch visible but always "unavailable"
+
+- **Likely cause:** Rust Front Door service down/wrong URL, or handler proxy unconfigured.
+  (`available:false` now means exactly that — the M7 proxy landed 2026-12-13; it is no longer a permanent
+  pre-service state.)
+- **First check:** Front Door process logs; `GET …/front-door/` with admin session.
+
+### Players connect but hang/fail in login or Configuration
+
+- **Likely cause:** Minecraft protocol/packet-ID change in a new MC version.
+- **First check:** §5 (jar data reports are authoritative per version).
+
+### Enroll/switch-on fails; Crafty panel shows a port-in-use alert; Front Door log ERROR
+
+- **Likely cause:** Another server (or the backend's own published port) already holds the public port
+  (D-024).
+- **First check:** Rust admin API returns `409` + `start_error`; fix the port collision — Front Door refuses
+  that backend until it is resolved.
+
+### Player would join "the" backend but Crafty says it is not running, yet something answers its port
+
+- **Likely cause:** A foreign process is squatting the backend port (wrong-server decoy, D-025).
+- **First check:** Crafty's own running-state for that UUID is the authority; Front Door refuses
+  relay/Transfer when Crafty says not-running at the checked TTL. Never "fix" by trusting the answering port.
+
+### Status ping to sleeping backend fails/times out
+
+- **Likely cause:** Backend port/bind changed, or **Crafty stats lag** (status endpoint caches on its polling
+  cadence — wait ~30 s and probe the MC port directly).
+- **First check:** Raw status probe to `127.0.0.1:<local_port>`.
+
+### Everything worked, then Crafty restarted and our patch vanished
+
+- **Likely cause:** Patch lived in the container layer only.
+- **First check:** §4 reapply; for durable deployment rebuild the image from patched source.
 
 Known non-bugs that look like bugs (verified live, see [CRAFTY-API.md](CRAFTY-API.md)): admin-owned scoped
 keys see zero servers; `api_keys.name` globally unique (duplicate → HTTP 500); role names lowercased;

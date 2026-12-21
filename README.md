@@ -108,7 +108,12 @@ flowchart LR
    (Why not just use your admin account? A scoped key on a superuser silently sees *zero* servers — verified
    live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).) Or let the included provisioner do all of it
    idempotently:
-   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --key-name frontdoor --token-out <token-file>`
+
+   ```bash
+   python3 tools/provision-frontdoor-user.py --base-url <crafty-url> \
+     --admin-creds-file <creds.json> --server-id <uuid> \
+     --key-name frontdoor --token-out <token-file>
+   ```
    (prefer `uv run python …` where uv is installed, per [AGENTS.md](AGENTS.md); on Linux/Wyse plain `python3`
    works, in the Windows workspace `python`; add `--insecure` only for the self-signed dev cert; `--check`
    re-verifies role coverage, user/key existence and scoped-key shape afterwards).

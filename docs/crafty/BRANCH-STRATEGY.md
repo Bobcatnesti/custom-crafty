@@ -35,11 +35,13 @@ they were renamed to the range scheme above.
 
 | Family | Crafty releases | Distinguishing differences | Integration approach |
 |---|---|---|---|
-| A (current) | 4.10.0 – 4.11.2 (and `dev` 4.11.3, not a release) | Current layout; `load_and_validate` exists (4.11+); the template exposes `server_type`, runtime data carries `server_id.type` | `git apply` of the shipped patch |
+| A (current) | 4.10.0 – 4.11.2 (+ `dev` 4.11.3) | Current layout; `load_and_validate` 4.11+; template `server_type`, runtime `server_id.type` | `git apply` of the shipped patch |
 | B (legacy template) | 4.4.0 – 4.9.x | Pre-redesign template (shallower switch anchor, `server_type` key) | anchor mode, legacy switch snippet |
 | C (list permissions) | 4.1.x – 4.3.x | B + list-based permissions (≤4.3) / `server_uuid` id key (4.1–4.2) | anchor mode + handler shims |
 | D (classic form) | 4.0.0-beta – 4.0.22 | Classic POST form, numeric-id logs route, no type key in the oldest templates | anchor mode + legacy save hook |
 | Unsupported | 4.0.0 alphas | No `BaseApiHandler` | Not supported |
+
+`dev` 4.11.3 is not a release and not a supported baseline (D-002).
 
 Family boundaries are verified by patch application across the whole range
 (`crafty-patch/version-manifest.json` is the machine-readable copy: pinned baseline 4.11.2, trusted

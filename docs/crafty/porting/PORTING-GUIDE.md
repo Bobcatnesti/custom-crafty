@@ -65,7 +65,10 @@ Four outcome classes:
 | `git apply OK (...)` … `Front Door patch applied + verified OK` | fast path; no adaptation needed for this tag |
 | `patch does not apply cleanly (...); using anchor mode` … `Front Door patch applied + verified OK` | anchor mode succeeded; record it |
 | `FAILED: version gate` / `FAILED: patch-file guard` / `FAILED: symbol probe` | gate refusal; **no files written**; the message names the file/symbol |
-| `FAIL: <label>: anchor matched <n> times ...`, `FAIL: api_handlers routes: ...`, `FAIL: marker missing after apply ...`, `FAIL: Python syntax check failed ...` | anchor/verify failure; on anchor validation failure **no files were written** |
+| `FAIL: <label>: anchor matched <n> times ...` (and other `FAIL:` messages) | anchor/verify failure; on anchor validation failure **no files were written** |
+
+`FAIL:` messages include `api_handlers routes: ...`, `marker missing after
+apply ...`, and `Python syntax check failed ...`; each names the failing stage.
 
 Keep the full output. It is the evidence you paste into the port record.
 

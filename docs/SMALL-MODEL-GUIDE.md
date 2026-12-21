@@ -275,13 +275,16 @@ jar/minecraft-data evidence + a live test.
 |---|---|---|
 | `cargo: command not found` | Rust not installed, or terminal predates install | Install rustup (recipe 1), open a new terminal |
 | `Address already in use` | Old Front Door or server still running | Stop leftovers (Task Manager / `pkill -x frontdoor`); check ports 26057–26059 |
-| Sleeping status shows protocol `0` (minimal synthesized name/version) | Backend never pinged yet — no last-seen cache (the name is the backend's own, never "Front Door") | Normal before first start; run the live test once |
+| Sleeping status shows protocol `0` | Backend never pinged yet — no last-seen cache | Normal before first start; run the live test once |
 | Backend "running" but status never sleeps | A previous test left it running | Stop it (Crafty panel or test cleanup), then retest |
 | `OutOfMemoryError` in server log | Java heap too small for that era | matrix_run already scales heap by era — do not lower it; stop other servers |
 | Download stalls / SSL timeout | Network hiccup | Downloader retries 3× automatically; just re-run the command |
 | Backend disconnects instantly (Netty IndexOutOfBounds) | LoginStart format wrong for that era | Check the era table above; fix flags only with evidence, then retest |
 | Test passes but docs table disagrees | Docs not updated | Recipe 4 — docs follow test output, never the other way |
 | Anything else | Unknown | Stop. Copy exact error. Ask the human |
+
+The sleeping status always shows the backend's own name/version (a minimal
+synthesized one before the first ping), never "Front Door".
 
 ## What not to do (common small-model traps)
 

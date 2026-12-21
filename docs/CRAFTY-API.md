@@ -111,10 +111,20 @@ not called live · **SPEC** = also in official OpenAPI spec.
   `update_executable`, `clone_server`) are not Front Door operations. **SRC**
 
 ### Provisioning (enrollment of a backend — operator/admin session, not per-join)
-- `POST /api/v2/servers/` — create server (requires Crafty `SERVER_CREATION`). Java body per source schema:
-  `{name, monitoring_type:"minecraft_java", minecraft_java_monitoring_data:{host,port}, create_type:"minecraft_java", minecraft_java_create_data:{create_type:"download_jar", download_jar_create_data:{type,version,mem_min,mem_max, server_properties_port,category,agree_to_eula}}}`;
-  memory floats are GiB (×1000 → `Xms…M`). **Returns 201**, jar download happens async. **LIVE/SRC** (spec
-  says 200 — wrong)
+- `POST /api/v2/servers/` — create server (requires Crafty `SERVER_CREATION`). Java body per source schema
+  (shorthand, not literal JSON):
+
+  ```text
+  {name, monitoring_type:"minecraft_java",
+   minecraft_java_monitoring_data:{host,port},
+   create_type:"minecraft_java",
+   minecraft_java_create_data:{create_type:"download_jar",
+     download_jar_create_data:{type,version,mem_min,mem_max,
+       server_properties_port,category,agree_to_eula}}}
+  ```
+
+  Memory floats are GiB (×1000 → `Xms…M`). **Returns 201**, jar download happens async.
+  **LIVE/SRC** (spec says 200 — wrong)
 - `PATCH /api/v2/servers/{id}/update/config/` — updates version/update-watcher fields; checks only
   authorized-server (no specific permission bit!) then audits. **Not required** by Front Door; flagged because
   a leaked fd key could abuse it. **SRC** (not in spec)

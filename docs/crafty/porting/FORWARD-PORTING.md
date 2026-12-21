@@ -13,13 +13,37 @@ files) unless a source is cited.
 
 ## 1. How much effort a release costs
 
-| Release kind | Example | What actually changed in our integration files | Effort |
-|---|---|---|---|
-| **Patch release** (same minor) | v4.11.1 → v4.11.2 | 2 of 10: `base_api_handler.py` +76/−9 (orjson→stdlib `json` + JSON parse hardening), `base_handler.py` +2/−2. Templates and `api_handlers.py` **untouched**. Patch applied+verified; boot smoke PASSED. | **~1–2 h** (apply + smoke + gate/docs bump). Up to a day if the base-handler change breaks a contract the handler uses. |
-| **Upcoming `dev` (4.11.3)** | v4.11.2 → `origin/dev` | **None** of the 10 integration files changed (`git diff v4.11.2..origin/dev --stat -- <files>` empty; `origin/dev` was at `f04d3ac7`, a merge commit reporting `version.json` 4.11.3). | Near zero until dev moves further. |
-| **Minor release** | v4.10.8 → v4.11.0 | 6 of 10: `base_api_handler.py` +90/−0, `base_handler.py` +39/−7, `api_handlers.py` +42/−2, `servers_controller.py` +9/−6, `management_controller.py` +18/−0, `credits.html` +4/−1. This is where `load_and_validate` appeared (4.11 probe). | **~0.5–2 days**: diff review, maybe anchor/shim work, boot smoke, then INSTALL §14.6 live checklist. |
-| **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | `server_config.html` +100/−110 (210 changed lines; Family B→A redesign), `api_handlers.py` +24/−3, `servers_controller.py` +27/−0, `credits.html` +9/−9, `management_controller.py` +4/−2. | **~2–5 days**: re-derive anchors and snippet selection, full live checklist. |
-| **Crafty 5.x / framework break** | Unknown | Unknown — no evidence exists yet. | **Unbounded**, treat as unsupported until a dedicated port (see §4). |
+| Release kind | Example | Effort |
+|---|---|---|
+| **Patch release** (same minor) | v4.11.1 → v4.11.2 | **~1–2 h** |
+| **Upcoming `dev` (4.11.3)** | v4.11.2 → `origin/dev` | Near zero |
+| **Minor release** | v4.10.8 → v4.11.0 | **~0.5–2 days** |
+| **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | **~2–5 days** |
+| **Crafty 5.x / framework break** | Unknown | **Unbounded** |
+
+What actually changed and what drives the effort:
+
+- **Patch release (v4.11.1 → v4.11.2):** 2 of 10 integration files:
+  `base_api_handler.py` +76/−9 (orjson→stdlib `json` + JSON parse hardening),
+  `base_handler.py` +2/−2. Templates and `api_handlers.py` **untouched**. Patch
+  applied+verified; boot smoke PASSED. ~1–2 h = apply + smoke + gate/docs bump;
+  up to a day if the base-handler change breaks a contract the handler uses.
+- **Upcoming `dev` (4.11.3, v4.11.2 → `origin/dev`):** **none** of the 10
+  integration files changed (`git diff v4.11.2..origin/dev --stat -- <files>`
+  empty; `origin/dev` was at `f04d3ac7`, a merge commit reporting `version.json`
+  4.11.3). Near zero until dev moves further.
+- **Minor release (v4.10.8 → v4.11.0):** 6 of 10: `base_api_handler.py` +90/−0,
+  `base_handler.py` +39/−7, `api_handlers.py` +42/−2, `servers_controller.py`
+  +9/−6, `management_controller.py` +18/−0, `credits.html` +4/−1. This is where
+  `load_and_validate` appeared (4.11 probe). ~0.5–2 days: diff review, maybe
+  anchor/shim work, boot smoke, then INSTALL §14.6 live checklist.
+- **Major / architecture-family boundary (v4.9.0 → v4.10.0):**
+  `server_config.html` +100/−110 (210 changed lines; Family B→A redesign),
+  `api_handlers.py` +24/−3, `servers_controller.py` +27/−0, `credits.html`
+  +9/−9, `management_controller.py` +4/−2. ~2–5 days: re-derive anchors and
+  snippet selection, full live checklist.
+- **Crafty 5.x / framework break:** Unknown — no evidence exists yet.
+  **Unbounded**, treat as unsupported until a dedicated port (see §4).
 
 Why patch releases are cheap: the patch's surface is four files, and the handler (`front_door.py`) is a whole
 new file extracted from the `.patch`, so it can never conflict. The two template files and `api_handlers.py`
@@ -207,22 +231,64 @@ Counts = how many of the **74 consecutive-tag intervals** between the 75 v4 tags
 moved". They are indicators, not per-release odds: a hotfix tag can make one interval small, and some
 intervals jump several versions. Recent-era column = v4.10.0..v4.11.2 (11 intervals).
 
-| Integration point | Upstream file | Changed v4.0→v4.11 | In 4.10→4.11 era | Failure symptom | Fix path |
-|---|---|---|---|---|---|
-| Switch HTML anchor | `app/frontend/templates/panel/server_config.html` | 20/74 | 1/11 (v4.11.0→v4.11.1, ping-mode selector) | `FAIL: server_config switch html: anchor matched 0 times` | [PATCH-CONFLICTS §2](PATCH-CONFLICTS.md#2-switch-anchor-mismatch): `LEGACY_SWITCH_ANCHOR` + `switch_html_for()` |
-| Save hook anchor | same | 20/74 | 1/11 | `FAIL: server_config save hook: anchor matched 0 times` | [§3](PATCH-CONFLICTS.md#3-save-hook-anchor-mismatch) / [§8](PATCH-CONFLICTS.md#8-classic-post-form): `LEGACY_SAVE_HOOK` |
-| `script.js` include + id key | same | 20/74 | 1/11 | switch stuck on "Loading…", or include anchor fail | [§5](PATCH-CONFLICTS.md#5-script-include-id-key): `script_include_for()` (`server_uuid` fallback) |
-| Credits card | `app/frontend/templates/panel/credits.html` | 8/74 | 1/11 | `WARN: credits anchor matched n times … skipping` | [§9](PATCH-CONFLICTS.md#9-credits-anchor): cosmetic, warn+skip is fine |
-| Route tuples | `app/classes/web/routes/api/api_handlers.py` | 15/74 | 3/11 | `FAIL: api_handlers routes: logs route line not found` | [§4](PATCH-CONFLICTS.md#4-logs-route-line-not-found): pattern fallback, `script.js` tuple first |
-| Import anchor | same | 15/74 | 3/11 | `FAIL: api_handlers import` | update `STDIN_IMPORT_ANCHOR` to the new import line |
-| JSON body parse / base API | `app/classes/web/base_api_handler.py` | 8/74 | **5/11** | `FAIL: symbol probe: 'def load_and_validate' not found` | [§6](PATCH-CONFLICTS.md#6-missing-load_and_validate): `_fd_parse_body` shim (era-conditional call) |
-| Auth / base handler | `app/classes/web/base_handler.py` | 16/74 | 3/11 | probe fail on `authenticate_user`-family symbols; login breaks | update probe + handler; if the contract changed, stop and record |
-| Server permissions API | `app/classes/controllers/server_perms_controller.py` | 5/74 | 0/11 | `FAIL: symbol probe: neither mask-based nor list-based …` | [§7](PATCH-CONFLICTS.md#7-missing-permission-mask-helpers): era-conditional auth shim |
-| Permission enum | `app/classes/models/server_permissions.py` | 9/74 | 2/11 | probe fail on `CONFIG`/`EnumPermissionsServer` | find the new enum location, update probe + import |
-| Roles controller | `app/classes/controllers/roles_controller.py` | 8/74 | 1/11 | probe fail on role methods | update probe/import; auto-enroll path is the risk |
-| Servers controller | `app/classes/controllers/servers_controller.py` | 30/74 | 3/11 | probe fail on server methods | update probe; handler uses few methods |
-| Management controller | `app/classes/controllers/management_controller.py` | 14/74 | 1/11 | probe fail on management methods | update probe |
-| New handler file | `…/servers/server/front_door.py` | n/a — our file | n/a | none | extracted from the `.patch`; cannot conflict |
+| Integration point | Upstream file | Changed v4.0→v4.11 | In 4.10→4.11 era |
+|---|---|---|---|
+| Switch HTML anchor | `panel/server_config.html` | 20/74 | 1/11 (v4.11.0→v4.11.1, ping-mode selector) |
+| Save hook anchor | same | 20/74 | 1/11 |
+| `script.js` include + id key | same | 20/74 | 1/11 |
+| Credits card | `panel/credits.html` | 8/74 | 1/11 |
+| Route tuples | `web/routes/api/api_handlers.py` | 15/74 | 3/11 |
+| Import anchor | same | 15/74 | 3/11 |
+| JSON body parse / base API | `web/base_api_handler.py` | 8/74 | **5/11** |
+| Auth / base handler | `web/base_handler.py` | 16/74 | 3/11 |
+| Server permissions API | `controllers/server_perms_controller.py` | 5/74 | 0/11 |
+| Permission enum | `models/server_permissions.py` | 9/74 | 2/11 |
+| Roles controller | `controllers/roles_controller.py` | 8/74 | 1/11 |
+| Servers controller | `controllers/servers_controller.py` | 30/74 | 3/11 |
+| Management controller | `controllers/management_controller.py` | 14/74 | 1/11 |
+| New handler file | `…/servers/server/front_door.py` | n/a — our file | n/a |
+
+Paths are relative to `app/classes/` except the two `app/frontend/templates/`
+files (`panel/…`).
+
+### Failure symptoms and fix paths
+
+- **Switch HTML anchor** — `FAIL: server_config switch html: anchor matched 0
+  times` → [PATCH-CONFLICTS §2](PATCH-CONFLICTS.md#2-switch-anchor-mismatch):
+  `LEGACY_SWITCH_ANCHOR` + `switch_html_for()`.
+- **Save hook anchor** — `FAIL: server_config save hook: anchor matched 0 times`
+  → [§3](PATCH-CONFLICTS.md#3-save-hook-anchor-mismatch) /
+  [§8](PATCH-CONFLICTS.md#8-classic-post-form): `LEGACY_SAVE_HOOK`.
+- **`script.js` include + id key** — switch stuck on "Loading…", or include
+  anchor fail → [§5](PATCH-CONFLICTS.md#5-script-include-id-key):
+  `script_include_for()` (`server_uuid` fallback).
+- **Credits card** — `WARN: credits anchor matched n times … skipping` →
+  [§9](PATCH-CONFLICTS.md#9-credits-anchor): cosmetic, warn+skip is fine.
+- **Route tuples** — `FAIL: api_handlers routes: logs route line not found` →
+  [§4](PATCH-CONFLICTS.md#4-logs-route-line-not-found): pattern fallback,
+  `script.js` tuple first.
+- **Import anchor** — `FAIL: api_handlers import` → update
+  `STDIN_IMPORT_ANCHOR` to the new import line.
+- **JSON body parse / base API** — `FAIL: symbol probe: 'def
+  load_and_validate' not found` →
+  [§6](PATCH-CONFLICTS.md#6-missing-load_and_validate): `_fd_parse_body` shim
+  (era-conditional call).
+- **Auth / base handler** — probe fail on `authenticate_user`-family symbols;
+  login breaks → update probe + handler; if the contract changed, stop and
+  record.
+- **Server permissions API** — `FAIL: symbol probe: neither mask-based nor
+  list-based …` →
+  [§7](PATCH-CONFLICTS.md#7-missing-permission-mask-helpers): era-conditional
+  auth shim.
+- **Permission enum** — probe fail on `CONFIG`/`EnumPermissionsServer` → find
+  the new enum location, update probe + import.
+- **Roles controller** — probe fail on role methods → update probe/import;
+  auto-enroll path is the risk.
+- **Servers controller** — probe fail on server methods → update probe;
+  handler uses few methods.
+- **Management controller** — probe fail on management methods → update probe.
+- **New handler file** — no failure mode: extracted from the `.patch`; cannot
+  conflict.
 
 What this says: the handler's *backend* coupling (`base_api_handler.py`) is the most volatile part in the
 current era, while the *template* anchors were stable through 4.10→4.11 (the one template change survived: the

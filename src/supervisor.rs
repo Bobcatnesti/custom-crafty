@@ -476,7 +476,13 @@ impl Supervisor {
             inner.start_errors.remove(id);
             inner.runtimes.remove(id)
         };
+        // Registry entry may already be gone (unregister flow); the runtime
+        // still carries the config needed to restore the journaled props.
+        let mut restore_cfg = cfg;
         if let Some(mut rt) = rt {
+            if restore_cfg.is_none() {
+                restore_cfg = Some(rt.backend.cfg.clone());
+            }
             // Invalidate detached idle/wake work from this runtime first.
             rt.backend.bump_epoch();
             let _ = rt.shutdown_tx.send(true);
@@ -498,7 +504,7 @@ impl Supervisor {
             }
         }
         if restore_props {
-            if let Some(cfg) = &cfg {
+            if let Some(cfg) = &restore_cfg {
                 // Propagate: a failed restore leaves desired values installed
                 // and the journal in place (startup reconciliation retries);
                 // reporting success here would hide that divergence.

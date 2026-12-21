@@ -2,49 +2,40 @@
 
 Last updated: 2026-12-21
 
-Complete inventory of every Crafty `v4.*` git tag in the upstream clone used for
-compatibility work: release date, commit, the `app/config/version.json`
-contents, the architectural family assigned by
-[`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) (and
-`crafty-patch/version-manifest.json`), and the known integration status recorded
-in `crafty-patch/BACKPORT.md` (a branch-only file: present on the compatibility
-branches, not on `main`).
+Complete inventory of every Crafty `v4.*` git tag in the upstream clone used for compatibility work: release
+date, commit, the `app/config/version.json` contents, the architectural family assigned by
+[`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) (and `crafty-patch/version-manifest.json`), and the
+known integration status recorded in `crafty-patch/BACKPORT.md` (a branch-only file: present on the
+compatibility branches, not on `main`).
 
-Source: `~/dev/crafty-fp` on the Wyse (`ssh wyse-muse`), clone checked out at
-`master` = `v4.11.2` (`a2005c3e`). The tag rows were generated 2026-12-21 from
-actual git data with [`gen_release_inventory.py`](gen_release_inventory.py); the
-prose sections are maintained by hand.
+Source: `~/dev/crafty-fp` on the Wyse (`ssh wyse-muse`), clone checked out at `master` = `v4.11.2`
+(`a2005c3e`). The tag rows were generated 2026-12-21 from actual git data with
+[`gen_release_inventory.py`](gen_release_inventory.py); the prose sections are maintained by hand.
 
-**Counts:** 75 v4 tags total = 52 stable + 23 prerelease. The 74-tag sweep
-covered every tag through v4.11.1 (all but v4.11.2); v4.11.2 was verified
-afterwards, so all 75 tags now have an evidence row.
+**Counts:** 75 v4 tags total = 52 stable + 23 prerelease. The 74-tag sweep covered every tag through v4.11.1
+(all but v4.11.2); v4.11.2 was verified afterwards, so all 75 tags now have an evidence row.
 
 ## How rows are classified
 
-- **Order** is `git tag --list 'v4*' | sort -V`, so it is version order, not
-  chronological order (e.g. `v4.0.0-alpha.2` is the oldest tag but sorts after
-  `v4.0.0-alpha-3-hotfix.*`).
-- **Date** is the tag's commit author date
-  (`git log -1 --format=%ad --date=short`), shown as `YYYY-MM-DD`. It is the
-  commit date, not the annotated-tag creation date.
+- **Order** is `git tag --list 'v4*' | sort -V`, so it is version order, not chronological order (e.g.
+  `v4.0.0-alpha.2` is the oldest tag but sorts after `v4.0.0-alpha-3-hotfix.*`).
+- **Date** is the tag's commit author date (`git log -1 --format=%ad --date=short`), shown as `YYYY-MM-DD`. It
+  is the commit date, not the annotated-tag creation date.
 - **Commit** is `git rev-parse <tag>^{commit}` (the commit the tag points at).
-- **version.json** is `app/config/version.json` at that tag, as
-  `major.minor.sub` plus its `meta` field. It is what the Crafty build itself
-  reports.
-- **Kind:** a tag is treated as **prerelease** when `version.json` has a `meta`
-  value or the tag name contains `alpha`/`beta`/`hotfix`; **stable** otherwise.
-  Where name and version.json disagree, the row is still listed and the
-  disagreement is recorded under [Discrepancies](#discrepancies) (e.g. `v4.0.2`
-  and `v4.0.4-hotfix` carry no `-beta` suffix but report `meta: beta`).
-- **Family** comes from BRANCH-STRATEGY.md: A = 4.10-4.11.x, B = 4.4-4.9.x, C =
-  4.1-4.3.x, D = 4.0.0-beta-4.0.22, Unsupported = 4.0.0 alphas.
-- **Integration status** is the BACKPORT.md claim for that tag: the 74-tag sweep
-  (v4.0.0-alpha ... v4.11.1, 2026-12-16) passed apply+verify on every tag except
-  the four alphas (70/74), and v4.11.2 was re-verified after the 2026-12-21
-  merge (git apply, rc=0). Boot smokes were run on v4.10.8, v4.11.2, v4.9.0,
-  v4.3.2 and v4.0.0-beta. Apply+verify covers anchors, probe symbols and Python
-  syntax; it is **not** a per-version runtime test (see BACKPORT.md's honest
-  limits). If a newer tag appears, the generator marks it `Not yet tested`.
+- **version.json** is `app/config/version.json` at that tag, as `major.minor.sub` plus its `meta` field. It is
+  what the Crafty build itself reports.
+- **Kind:** a tag is treated as **prerelease** when `version.json` has a `meta` value or the tag name contains
+  `alpha`/`beta`/`hotfix`; **stable** otherwise. Where name and version.json disagree, the row is still listed
+  and the disagreement is recorded under [Discrepancies](#discrepancies) (e.g. `v4.0.2` and `v4.0.4-hotfix`
+  carry no `-beta` suffix but report `meta: beta`).
+- **Family** comes from BRANCH-STRATEGY.md: A = 4.10-4.11.x, B = 4.4-4.9.x, C = 4.1-4.3.x, D =
+  4.0.0-beta-4.0.22, Unsupported = 4.0.0 alphas.
+- **Integration status** is the BACKPORT.md claim for that tag: the 74-tag sweep (v4.0.0-alpha ... v4.11.1,
+  2026-12-16) passed apply+verify on every tag except the four alphas (70/74), and v4.11.2 was re-verified
+  after the 2026-12-21 merge (git apply, rc=0). Boot smokes were run on v4.10.8, v4.11.2, v4.9.0, v4.3.2 and
+  v4.0.0-beta. Apply+verify covers anchors, probe symbols and Python syntax; it is **not** a per-version
+  runtime test (see BACKPORT.md's honest limits). If a newer tag appears, the generator marks it
+  `Not yet tested`.
 
 ## Family summary
 
@@ -57,10 +48,9 @@ afterwards, so all 75 tags now have an evidence row.
 | Unsupported | 4.0.0 alphas | 4 | 0 |
 | **Total** | | **75** | **71** |
 
-`crafty-patch/version-manifest.json` records `tags_tested` from the 74-tag sweep
-(A 11, B 23, C 11, D 25 = 70). Family A shows 12 here because v4.11.2 was
-verified after the sweep; the total adds it (71 apply+verify PASS, 4
-unsupported).
+`crafty-patch/version-manifest.json` records `tags_tested` from the 74-tag sweep (A 11, B 23, C 11, D 25 =
+70). Family A shows 12 here because v4.11.2 was verified after the sweep; the total adds it (71 apply+verify
+PASS, 4 unsupported).
 
 ## Stable releases
 
@@ -153,31 +143,23 @@ unsupported).
 
 ## `dev` branch (not a release tag)
 
-`dev` at `f04d3ac78211cc85ff79e16676fbcb0597074c4c` (2026-12-16) reports
-version.json `4.11.3` (meta `none`) and belongs to Family A. It is not a
-release, so no integration status is claimed for it.
+`dev` at `f04d3ac78211cc85ff79e16676fbcb0597074c4c` (2026-12-16) reports version.json `4.11.3` (meta `none`)
+and belongs to Family A. It is not a release, so no integration status is claimed for it.
 
 ## Discrepancies
 
-Checked: tag name vs `version.json` meta, tag number vs `version.json`
-major/minor/sub, duplicate commits, and missing version numbers in the sequence.
+Checked: tag name vs `version.json` meta, tag number vs `version.json` major/minor/sub, duplicate commits, and
+missing version numbers in the sequence.
 
 ### Tag name vs version.json meta
 
-- `v4.0.0-alpha-3-hotfix.1` names a hotfix, but version.json meta is only
-  `alpha.3` (hotfix not reflected).
-- `v4.0.0-alpha-3-hotfix.2` names a hotfix, but version.json meta is only
-  `alpha.3` (hotfix not reflected).
-- `v4.0.0-beta-hotfix.1` names a hotfix, but version.json meta is only `beta`
-  (hotfix not reflected).
-- `v4.0.2` has no prerelease suffix in its name, but version.json says meta
-  `beta`.
-- `v4.0.2-beta-hotfix.1` names a hotfix, but version.json meta is only `beta`
-  (hotfix not reflected).
-- `v4.0.4-beta-hotfix2` names a hotfix, but version.json meta is only `beta`
-  (hotfix not reflected).
-- `v4.0.4-hotfix` names a hotfix, but version.json meta is only `beta` (hotfix
-  not reflected).
+- `v4.0.0-alpha-3-hotfix.1` names a hotfix, but version.json meta is only `alpha.3` (hotfix not reflected).
+- `v4.0.0-alpha-3-hotfix.2` names a hotfix, but version.json meta is only `alpha.3` (hotfix not reflected).
+- `v4.0.0-beta-hotfix.1` names a hotfix, but version.json meta is only `beta` (hotfix not reflected).
+- `v4.0.2` has no prerelease suffix in its name, but version.json says meta `beta`.
+- `v4.0.2-beta-hotfix.1` names a hotfix, but version.json meta is only `beta` (hotfix not reflected).
+- `v4.0.4-beta-hotfix2` names a hotfix, but version.json meta is only `beta` (hotfix not reflected).
+- `v4.0.4-hotfix` names a hotfix, but version.json meta is only `beta` (hotfix not reflected).
 
 ### Tag number vs version.json major/minor/sub
 
@@ -189,14 +171,12 @@ major/minor/sub, duplicate commits, and missing version numbers in the sequence.
 
 ### Missing version numbers in the sequence
 
-- Not present as tags in the clone: 4.0.1, 4.0.17, 4.6.0. BACKPORT.md records
-  that upstream has no `v4.0.1`, `v4.0.17` or `v4.6.0` tags, so these are gaps
-  in upstream's numbering, not missing fetches.
+- Not present as tags in the clone: 4.0.1, 4.0.17, 4.6.0. BACKPORT.md records that upstream has no `v4.0.1`,
+  `v4.0.17` or `v4.6.0` tags, so these are gaps in upstream's numbering, not missing fetches.
 
 ## Refresh this file
 
-Run on the machine with the upstream clone (currently the Wyse,
-`ssh wyse-muse`). Light git commands only.
+Run on the machine with the upstream clone (currently the Wyse, `ssh wyse-muse`). Light git commands only.
 
 ```bash
 # 1. Collect the raw rows: tag | commit date | commit | version.json
@@ -221,6 +201,5 @@ python3 docs/crafty/releases/gen_release_inventory.py \
     /tmp/crafty-tags.txt docs/crafty/releases/RELEASE-INVENTORY.md
 ```
 
-If a new tag appears, the generator marks it `Not yet tested`: run the backport
-probe for it first, record the result in BACKPORT.md, and only then extend the
-evidence constants at the top of the generator.
+If a new tag appears, the generator marks it `Not yet tested`: run the backport probe for it first, record the
+result in BACKPORT.md, and only then extend the evidence constants at the top of the generator.

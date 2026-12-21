@@ -1,20 +1,17 @@
 # Portable Small-Model Prompt Pack
 
-A reusable prompt + `AGENTS.md` template that lets a **small local model** (~4B
-parameters, ~6 GB VRAM, small context window) maintain **any** project on
-**any** infrastructure — not just this repo. Copy the pack, fill in the
-`<PLACEHOLDER>` tokens for your project, delete the example rows that don't
-apply. Total setup: about 10 minutes.
+A reusable prompt + `AGENTS.md` template that lets a **small local model** (~4B parameters, ~6 GB VRAM, small
+context window) maintain **any** project on **any** infrastructure — not just this repo. Copy the pack, fill
+in the `<PLACEHOLDER>` tokens for your project, delete the example rows that don't apply. Total setup: about
+10 minutes.
 
-This repo's own instance of the pattern: `AGENTS.md` (root, short map) +
-`docs/SMALL-MODEL-GUIDE.md` (exact recipes). This file is the generic template
-both were derived from.
+This repo's own instance of the pattern: `AGENTS.md` (root, short map) + `docs/SMALL-MODEL-GUIDE.md` (exact
+recipes). This file is the generic template both were derived from.
 
 ## Why this works for small models
 
-Small models fail in predictable ways: they lose context, invent details, run
-heavy things at the wrong time, and claim success without evidence. The pack
-counters each failure mode directly:
+Small models fail in predictable ways: they lose context, invent details, run heavy things at the wrong time,
+and claim success without evidence. The pack counters each failure mode directly:
 
 | Small-model failure | Countermeasure in this pack |
 |---|---|
@@ -28,8 +25,8 @@ counters each failure mode directly:
 
 ## The master prompt (copy-paste to any small model)
 
-Replace every `<PLACEHOLDER>`. Keep the structure and the hard rules — they are
-the point. Delete examples that don't fit your project.
+Replace every `<PLACEHOLDER>`. Keep the structure and the hard rules — they are the point. Delete examples
+that don't fit your project.
 
 ```text
 You are maintaining the project "<PROJECT_NAME>": <ONE-SENTENCE DESCRIPTION>.
@@ -163,27 +160,23 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 
 ## Adaptation checklist (10 minutes, any infra)
 
-1. Copy the master prompt above into your model's system prompt or first
-   message. Fill every `<PLACEHOLDER>`. If a placeholder has no answer, write
-   `none` explicitly — silence is what small models fill with guesses. Decide
-   single-machine vs two-machine up front: **single-machine (sequenced) is the
-   default supported path**; a second machine or CI is an optional optimisation,
-   never a prerequisite.
-2. Create `AGENTS.md` from the template. Fill the file map by actually listing
-   the directory (`ls`), one line per file that matters.
-3. Write `docs/MAINTENANCE-GUIDE.md` with 3–5 recipes maximum: (a) run unit
-   tests, (b) the one most common change, (c) run the end-to-end test, (d)
-   update status docs, (e) commit. Exact commands, expected success string, and
-   a stop rule per recipe.
-4. Name your PASS token (one exact output line per test type, e.g.
-   `MATRIX_PASS`, `test result: ok`). The model may only claim success by
-   quoting it.
-5. List your three most dangerous actions as hard rules (production,
-   credentials, irreversible deletes, hardware limits — pick your real ones).
-6. Add a troubleshooting table with your 5 most likely errors (symptom → cause →
-   action), filled from real incidents as they happen.
-7. Keep both files short. If AGENTS.md passes ~150 lines, move detail into the
-   guide and leave pointers. Small context = read-on-demand.
+1. Copy the master prompt above into your model's system prompt or first message. Fill every `<PLACEHOLDER>`.
+   If a placeholder has no answer, write `none` explicitly — silence is what small models fill with guesses.
+   Decide single-machine vs two-machine up front: **single-machine (sequenced) is the default supported
+   path**; a second machine or CI is an optional optimisation, never a prerequisite.
+2. Create `AGENTS.md` from the template. Fill the file map by actually listing the directory (`ls`), one line
+   per file that matters.
+3. Write `docs/MAINTENANCE-GUIDE.md` with 3–5 recipes maximum: (a) run unit tests, (b) the one most common
+   change, (c) run the end-to-end test, (d) update status docs, (e) commit. Exact commands, expected success
+   string, and a stop rule per recipe.
+4. Name your PASS token (one exact output line per test type, e.g. `MATRIX_PASS`, `test result: ok`). The
+   model may only claim success by quoting it.
+5. List your three most dangerous actions as hard rules (production, credentials, irreversible deletes,
+   hardware limits — pick your real ones).
+6. Add a troubleshooting table with your 5 most likely errors (symptom → cause → action), filled from real
+   incidents as they happen.
+7. Keep both files short. If AGENTS.md passes ~150 lines, move detail into the guide and leave pointers. Small
+   context = read-on-demand.
 
 ## Worked example (this repo's values, for reference only)
 
@@ -199,9 +192,7 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 
 ## Notes
 
-- The prompt assumes nothing about the host OS, cloud vs bare metal, or vendor:
-  replace `ssh` examples with CI commands, `make`, `docker`, or platform
-  equivalents as your placeholders dictate.
+- The prompt assumes nothing about the host OS, cloud vs bare metal, or vendor: replace `ssh` examples with CI
+  commands, `make`, `docker`, or platform equivalents as your placeholders dictate.
 - Revisit after your first week: every incident becomes one troubleshooting row
-  + at most one new hard rule. The pack should grow from real failures, not
-  speculation.
+  + at most one new hard rule. The pack should grow from real failures, not speculation.

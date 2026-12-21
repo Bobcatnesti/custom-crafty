@@ -116,11 +116,17 @@ def main():
             print(f"CHECK FAIL: role does not cover servers {missing}")
             return 2
     elif role_id is None:
-        s, r = call("POST", "/api/v2/roles/", {
+        body = {
             "name": args.role_name,
             "servers": [{"server_id": sid, "permissions": "10000000"} for sid in args.server_id],
             "manager": None, "mfa_required": False,
-        }, token=admin)
+        }
+        s, r = call("POST", "/api/v2/roles/", body, token=admin)
+        if s == 400:
+            # Older Crafty role schema (<=4.3) has no mfa_required field.
+            body.pop("mfa_required", None)
+            s, r = call("POST", "/api/v2/roles/", body, token=admin)
+            print("create role retried without mfa_required (older Crafty schema):", s)
         role_id = (r.get("data") or {}).get("role_id")
         print("create role:", s, "id:", role_id)
         if role_id is None:
@@ -138,10 +144,15 @@ def main():
             role_obj = get_or_fail(f"/api/v2/roles/{role_id}").get("data") or {}
             manager = role_obj.get("manager", role.get("manager"))
             mfa_required = role_obj.get("mfa_required", role.get("mfa_required", False))
-            s, r = call("PATCH", f"/api/v2/roles/{role_id}", {
+            body = {
                 "name": args.role_name, "servers": servers,
                 "manager": manager, "mfa_required": mfa_required,
-            }, token=admin)
+            }
+            s, r = call("PATCH", f"/api/v2/roles/{role_id}", body, token=admin)
+            if s == 400:
+                body.pop("mfa_required", None)
+                s, r = call("PATCH", f"/api/v2/roles/{role_id}", body, token=admin)
+                print("merge retried without mfa_required (older Crafty schema):", s)
             print("merge role servers:", s, [x.get("server_id") for x in servers])
             if s != 200:
                 print("role merge failed:", r, file=sys.stderr)

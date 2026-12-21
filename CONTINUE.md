@@ -4,7 +4,7 @@
 (sleeping status, wake-on-join, hold + Transfer, idle-stop, Java + Bedrock, dynamic
 per-version profiles, Crafty Config-page switch + auto-enroll).
 
-**Status (2026-12-21, `main` @ `3ed5172`):** Working delivery. The Rust suite has
+**Status (2026-12-21):** Working delivery. The Rust suite has
 73 unit tests (latest recorded run 73/73 + clippy clean) and the core product is
 live-verified. Remaining work is M9 load testing, M10 packaging/release and a few
 gated Bedrock/online-mode items.
@@ -48,7 +48,8 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
 - Rust: 73 unit tests in the suite; latest recorded `cargo test` run 73/73 plus
   `cargo clippy --all-targets` clean (2026-12-21). Not runnable on this Windows
   box without the MSVC linker (`link.exe`).
-- Python: `python tests/test_bot_chat_encode.py` → PASS (protocols 759–778).
+- Python: `uv run python tests/test_bot_chat_encode.py` → PASS (protocols
+  759–778; plain `python` works when uv is absent).
 - Live: Bedrock RakNet relay, real Bedrock NetherNet client join, Java
   fake-client E2E, bot sweep over all 51 Java protocols, and Crafty patch flip
   cycles recorded for family A (v4.11.2), B (v4.9.0, trailing-newline restore
@@ -73,7 +74,8 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 - Patch is GPL-3.0 (modifies Crafty); Rust service is MIT (D-014).
 
 ## Git
-- `main` @ `3ed5172` (2026-12-21) tracks Crafty v4.11.2 + the latest Front Door work.
+- `main` = latest commit on `origin/main`; it tracks Crafty v4.11.2 + the
+  latest Front Door work. Tips move, so read them from git, not from a doc.
 - Compatibility branches (renamed 2026-12-21 from `backport/crafty-older-4x` and
   `compat/family-*`): `compat/crafty-4.x` (umbrella), `compat/crafty-4.10-4.11`,
   `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`, `compat/crafty-4.0`.
@@ -91,21 +93,21 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 
 ## Documentation refresh (2026-12-21)
 
-- Branch `docs/complete-documentation-refresh`, created from `main` `3ed5172`.
-- Main-branch inventory: **35/35 Markdown files UPDATED + VERIFIED** (every
-  tracked `.md`), plus the two Markdown dependents
-  (`crafty-patch/version-manifest.json` note, `docs/crafty/releases/gen_release_inventory.py`
-  branch text). Relative links: 0 broken. No PDF/TeX/MDX papers exist; the
+- **Status: complete.** Every tracked Markdown file on `main` (35) was read,
+  updated and verified, plus the two Markdown dependents
+  (`crafty-patch/version-manifest.json` note,
+  `docs/crafty/releases/gen_release_inventory.py` branch text). Relative
+  links: 0 broken. No PDF/TeX/MDX papers exist; the
   architecture/API/research/compatibility documents are this project's
   technical papers and are included.
-- Branch propagation DONE (docs-only commits, implementation untouched):
-  `compat/crafty-4.x` 652700a, `compat/crafty-4.4-4.9` 4cdf1c7,
-  `compat/crafty-4.1-4.3` 154ce97, `compat/crafty-4.0` 77dafe7,
-  `compat/crafty-4.10-4.11` a749576. (`docs/crafty-kb` was synced too
-  (`bdd8294`) and then retired: its knowledge base is consolidated on
-  `main`.) Each branch kept its own `crafty-patch/BACKPORT.md` evidence;
-  `src/` is identical to `main` on every branch.
-- Small-model simulation (persona, not a measured model run): a literal
+- **Propagated** to every compatibility branch with docs-only commits
+  (implementation untouched; `src/` verified identical to `main` at sync
+  time). Each branch kept its own `crafty-patch/BACKPORT.md` evidence and
+  its `FEATURE-PARITY.md` role-shim footnote.
+- **Branches retired:** `docs/crafty-kb` (knowledge base consolidated here)
+  and `docs/complete-documentation-refresh` (fully contained in `main`).
+  See the Git section.
+- **Small-model simulation** (persona, not a measured model run): a literal
   4B-class reader walked the version-bump, forward-port and protocol-row
   recipes. The traps it hit (copied example tags, hardcoded old base tag,
   undefined porting branch, Windows `/tmp`+`python3`, current-vs-history
@@ -113,5 +115,5 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
   [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) and
   [docs/crafty/porting/FORWARD-PORTING.md](docs/crafty/porting/FORWARD-PORTING.md);
   the re-run completes or stops safely.
-- Blocked: none. `cargo test` cannot run in the Windows workspace (no MSVC
-  linker); the static count is 73, matching the recorded 73/73 run.
+- **Blocked:** none. `cargo test` cannot run in the Windows workspace (no
+  MSVC linker); the static count is 73, matching the recorded 73/73 run.

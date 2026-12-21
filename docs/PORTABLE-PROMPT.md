@@ -3,7 +3,7 @@
 A reusable prompt + `AGENTS.md` template that lets a **small local model**
 (~4B parameters, ~6 GB VRAM, small context window) maintain **any** project
 on **any** infrastructure — not just this repo. Copy the pack, fill in the
-`<ANGLE-BRACKET>` placeholders for your project, delete the example rows
+`<PLACEHOLDER>` tokens for your project, delete the example rows
 that don't apply. Total setup: about 10 minutes.
 
 This repo's own instance of the pattern: `AGENTS.md` (root, short map) +
@@ -21,7 +21,7 @@ The pack counters each failure mode directly:
 | Forgets the project layout | One-line file map in AGENTS.md, read first every session |
 | Invents values (IDs, paths, commands) | "Never guess X" hard rules + exact copy-paste commands |
 | Claims success without proof | PASS-token rule: only claim done when a named output string appears |
-| Runs heavy tests + itself OOM | Hardware rule: edit anywhere, heavy work on a *different* machine/process, never simultaneous |
+| Runs heavy tests + itself OOM | Hardware rule: edit anywhere, but sequence heavy work on the same machine (or move it to a second machine/CI), never simultaneous |
 | Improvises on unknown errors | Stop-and-ask rule with exact error to copy |
 | Leaves test junk behind | Self-cleanup rule: tests delete what they create |
 | Leaks secrets | Secrets-never-in-repo rule + where secrets live (outside repo) |
@@ -140,8 +140,8 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 | TEST_MACHINE | This computer, sequenced (pause model → test → resume); optional second box: Wyse mini-PC via `ssh wyse-muse` |
 | Never guess | Packet IDs per protocol (jar report → minecraft-data → wiki) |
 | PASS tokens | `test result: ok`, `MATRIX_PASS`, `VERSION_CYCLE_PASS`, `CRAFTY_BOT_PASS`, `BEDROCK_RAKNET_PASS` |
-| Forbidden | Production changes; sudo/apt; hand-parallel MC servers (3.3 GiB RAM — only a RAM-gated test runner may parallelize) |
-| Secrets | Only on Wyse (`0600` files), never in repo |
+| Forbidden | Production changes; sudo/apt; hand-parallel MC servers (original test box: 3.3 GiB RAM — only a RAM-gated test runner may parallelize) |
+| Secrets | Outside the repo in `0600` files on the machines that need them, never in repo |
 | Self-cleanup | matrix runner deletes its run dir; Crafty test servers stopped and kept for reuse by default (deleted only with `--purge`) |
 
 ## Notes

@@ -17,6 +17,7 @@
 | Porter | `<name/agent>` |
 | Branch | `<branch>` |
 | Family guess (A/B/C/D) | `<A/B/C/D or "unknown">` |
+| Manifest range (`version-manifest.json`) | `<e.g. 4.4.0-4.9.99>` |
 | Front Door commit | `<sha>` |
 
 ## Source investigation
@@ -71,6 +72,7 @@ Notes on any deviation: `<...>`
 
 | Check | Command | Result |
 |---|---|---|
+| Version gate | target listed in `version-manifest.json` `trusted_versions`, or `--allow-untested` deliberate | `<trusted / override recorded>` |
 | Apply | `python3 crafty-patch/reapply.py <tree> --allow-untested` | `<rc=0, mode>` |
 | Anchor fallback | `... --force-anchors` | `<rc=0 / n/a>` |
 | Byte-identical | `diff -ru <repaired> <anchor-run>` | `<identical / n/a>` |
@@ -95,4 +97,7 @@ Raw output (trimmed):
 
 - Re-check when: `<upstream template/permission/base-handler changes>`
 - Related records: `<other tags in the same band>`
+- Manifest/docs: `crafty-patch/version-manifest.json` updated if the verified
+  range changed; `docs/crafty/BRANCH-STRATEGY.md` matrix updated if branch
+  status changed
 - Follow-up: `<issue/PR/none>`

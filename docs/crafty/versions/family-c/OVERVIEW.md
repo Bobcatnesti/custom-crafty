@@ -2,8 +2,10 @@
 
 Reference tag for this document: **v4.3.2** (`66525418`). Family range and
 integration approach: [`../../BRANCH-STRATEGY.md`](../../BRANCH-STRATEGY.md).
-Evidence: [`crafty-patch/BACKPORT.md`](../../../../crafty-patch/BACKPORT.md).
-Exact upstream-to-ours mapping: [`SOURCE-MAPPING.md`](SOURCE-MAPPING.md).
+Machine-readable range: `crafty-patch/version-manifest.json` (family C,
+`apply_mode: anchor-legacy+shims`). Evidence: `crafty-patch/BACKPORT.md` on the
+compatibility branches. Exact upstream-to-ours mapping:
+[`SOURCE-MAPPING.md`](SOURCE-MAPPING.md).
 
 ## What defines the family
 
@@ -32,7 +34,16 @@ Exact upstream-to-ours mapping: [`SOURCE-MAPPING.md`](SOURCE-MAPPING.md).
 
 - **Applied + verified:** 11 tags (`v4.3.0`–`v4.3.2`, `v4.2.0`–`v4.2.3`,
   `v4.1.0`–`v4.1.3`) per BACKPORT.md.
-- **Boot smoke:** none recorded for this family.
-- **Not verified:** the INSTALL §14.6 live checklist; runtime auth tuple
-  shapes (fails closed); auto-enroll role grant (legacy `update_role`
-  signature mismatch).
+- **Boot smoke:** `v4.3.2` (2026-12-21): patched image built, container up.
+  The 4.3-era app has no `/api/v2/crafty/check/` endpoint
+  (`API_HANDLER_NOT_FOUND`), so liveness was confirmed via the front-door
+  route: unauthenticated request → 403 `ACCESS_DENIED`, clean container log.
+- **Live §14.6:** PASS on `v4.3.2` (2026-12-21): flip on → 200 → auto-enroll
+  `mc-d7156bc6` → journal → flip off → 200 → backend disabled/not listening →
+  properties restored byte-identical → audit entries both ways. C needed
+  old-schema fallbacks: role create without `mfa_required`, key creation with
+  `superuser` instead of `full_access`, and the admin token file mode `600`
+  (container start left it `660`).
+- **Not verified:** runtime behavior on the other 10 C tags; the
+  signature-adaptive role shim in isolation (the live pass is recorded as a
+  whole, the shim has no separate test).

@@ -4,24 +4,34 @@ Scope of this document: every Crafty API surface the Front Door needs or touches
 route catalogue. **Scope of the project is Minecraft Java + Bedrock only** — other game types
 (Hytale, SteamCMD) are out of scope and their endpoints are listed only for completeness.
 
-## How this was verified (2026-12-13; D-025 rows updated 2026-12-14)
+## How this was verified (2026-12-13; D-025 rows updated 2026-12-14; baseline note 2026-12-21)
 Three-way check, no endpoint is documented from memory alone:
 1. **Official OpenAPI spec** — <https://docs.craftycontrol.com/pages/developer-guide/api-reference/v2/>
    (browser-verified, HTTP 200; raw `openapi-spec.yml`, 65,553 bytes, API version 2.0.1 / OpenAPI 3.0.4;
-   docs site tied to Crafty v4.11.1), saved during the check to a temp file (not vendored).
-2. **Pinned source** — Crafty v4.11.1 (commit `c5c08eff…`), routes extracted from
-   `app/classes/web/routes/api/api_handlers.py` + metrics handlers at `HEAD` (upstream only;
-   our trial patch route is flagged separately in the appendix).
+   at check time the docs site was tied to Crafty v4.11.1), saved during the check to a temp file (not vendored).
+2. **Crafty source** — Crafty v4.11.1 (commit `c5c08eff…`), routes extracted from
+   `app/classes/web/routes/api/api_handlers.py` + metrics handlers at its `HEAD` (upstream only;
+   our trial patch route is flagged separately in the appendix). v4.11.1 is the historical
+   extraction version; the **current pinned baseline is v4.11.2** (since 2026-12-21; trusted set
+   4.11.1 + 4.11.2, `crafty-patch/version-manifest.json`). Per the porting KB
+   ([crafty/porting/FORWARD-PORTING.md](crafty/porting/FORWARD-PORTING.md)), the 4.11.1→4.11.2
+   diff touched only `base_api_handler.py`/`base_handler.py`, not `api_handlers.py` or the
+   templates, so the route catalogue below is expected to be unchanged on 4.11.2 — but it was
+   not re-extracted in this refresh.
 3. **Live isolated instance** — read-only checks with admin session, dedicated `frontdoor` scoped
    key, and unauthenticated requests; mutating calls only where G-C1 already proved them
    (login, create server/role/user/key, start/stop actions — see [docs/ARCHITECTURE.md](ARCHITECTURE.md) G-C1).
 
-Counts: **88 upstream route registrations → 77 normalized paths; spec documents 31 paths; 30 paths
-in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verification labels:
-**LIVE** = exercised against the running instance · **SRC** = verified in pinned source, not called live ·
-**SPEC** = also in official OpenAPI spec.
+This document is a record of that three-way check (plus the dated updates noted); it has not been
+re-verified end-to-end in the 2026-12-21 refresh. Where a claim is not backed by a live call or the
+source extraction, it is labelled SRC (source only) or marked unknown.
 
-> Trust hierarchy: **live behaviour + pinned source > official spec** (spec has material gaps — see Discrepancy register).
+Counts (from the 2026-12-13 extraction): **88 upstream route registrations → 77 normalized
+paths; spec documents 31 paths; 30 paths in both; 47 source-only paths; 1 spec-only path** (a spec
+typo, below). Verification labels: **LIVE** = exercised against the running instance ·
+**SRC** = verified in Crafty source, not called live · **SPEC** = also in official OpenAPI spec.
+
+> Trust hierarchy: **live behaviour + Crafty source > official spec** (spec has material gaps — see Discrepancy register).
 
 ## Authentication & permission model (read this first)
 - **Two credential kinds, one header:** `Authorization: Bearer <token>` (prefix stripped, case-insensitive),
@@ -66,7 +76,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - `GET /api/v2/servers/status/` — per-server `running`, `version`, `online`, `max`, `desc`, `icon` (supplementary diagnostics; wake readiness uses the Minecraft status probe — see client contract below;
   note stopped servers report `version:"False"`/`max:0` string artefacts, and values lag the process by one stats cycle). **LIVE/SRC — missing from spec**
 - `GET /api/v2/servers/{id}/` — full record: `path` (in-container server dir, e.g. `/crafty/servers/<id>`),
-  `execution_command`, `server_ip`, `server_port`, `type` (`minecraft-java`/`minecraft-bedrock`), `ping_mode`, `count_players`. **LIVE/SPEC** (spec's example schema is wrong, see register)
+  `execution_command`, `server_ip`, `server_port`, `type` (`minecraft-java`/`minecraft-bedrock`), `ping_mode`, `count_players`. **LIVE/SPEC** (spec's example schema is wrong, see register). The Rust client implements this as `CraftyClient::server_detail`, but no Rust flow consumes it yet (`#[allow(dead_code)]` in `src/crafty.rs`).
 - `GET /api/v2/servers/{id}/stats/` — latest stats record (`running`, `mem` bytes, `cpu`, `world_size`, `online/max`, `started`, `crashed`). **LIVE/SPEC**
 - `GET /api/v2/servers/{id}/history/` — stats history list (5 records after G-C1). **LIVE/SRC** (not in spec)
 
@@ -108,7 +118,10 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
   `GET …/front-door/script.js` (same gate; registered before the generic tuple) serves the switch
   JavaScript from the handler itself. Currently returns
   `available:false` (GET envelope `{status:"ok", data:{enabled, auto_shutdown, idle_timeout_secs, available, detail}}`)
-  / `503 FRONTDOOR_UNAVAILABLE` (POST) when the Rust admin API is unreachable/unconfigured (proxy implemented since M7 on top of the M5 Rust admin API). **LIVE** (isolated instance only)
+  / `503 FRONTDOOR_UNAVAILABLE` (POST) when the Rust admin API is unreachable/unconfigured (proxy implemented since M7 on top of the M5 Rust admin API).
+  POST also requires `Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`) and, when an `Origin`
+  header is present, refuses cross-origin requests with 403 `BAD_ORIGIN` (defense in depth: the platform's
+  `/api/v2/` XSRF check is a no-op). **LIVE** (isolated instance only)
 
 ### Supporting / optional
 - `GET /api/v2/servers/{id}/logs/` + `…/logs/files/` — server console logs; require `LOGS` permission
@@ -121,7 +134,7 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 - Files API (`/servers/{id}/files…`) — alternative for reading `server.properties`/`whitelist.json` if the Front Door
   ever runs without shared filesystem access; current design uses the server `path` on the same host. **SRC** (mostly not in spec)
 
-## Discrepancy register (official spec vs. pinned source/live)
+## Discrepancy register (official spec vs. Crafty source/live)
 | # | Spec says | Source/live truth |
 |---|---|---|
 | A1 | API keys: nothing | Full key lifecycle exists and is required (`/users/{id}/key…`); names globally unique |
@@ -132,8 +145,9 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
 | A6 | `customize`: GET/PATCH; `tasks`: POST only; task: PATCH/DELETE | Source also has DELETE customize, GET tasks, GET task |
 | A7 | Action enum as listed | Source also special-cases `eula` (undocumented); unknown actions go to the console |
 
-## Front Door client contract (implemented M1/M3/M6)
-- Base URL + bearer token from TOML `[crafty] base_url` + `token_file` (never logged; token file `0600` outside the repo; the Rust client has no env-var config support).
+## Front Door client contract (implemented M1/M3/M6; checked against `src/crafty.rs` 2026-12-21)
+- Base URL + bearer token from TOML `[crafty] base_url` + `token_file` (never logged; token file `0600` outside the repo — enforced on Unix at startup: a group/world-accessible file is refused, as is a token shorter than 8 chars after trim or containing whitespace/control/non-ASCII bytes; the Rust client has no env-var config support).
+- HTTP client hardening (`src/crafty.rs`): 30 s total request timeout, 5 s connect timeout, redirects disabled (the bearer token never follows a redirect), response bodies capped at 1 MiB and parsed from bytes. TLS verification is on unless `allow_insecure_tls` is set; config validation refuses that flag for non-loopback/non-private hosts.
   **Minting runbook:** admin session → create role (server mask `10000000…` COMMANDS-only, or as needed) →
   create dedicated user → admin-session `PATCH …/key/` → retrieve bearer once → store `0600` → delete any admin-owned test keys.
 - Treat every action `200` as *queued*: probe the backend's own Minecraft status endpoint on
@@ -149,10 +163,18 @@ in both; 47 source-only paths; 1 spec-only path** (a spec typo, below). Verifica
   container (`/usr/lib/jvm/java-{8,11,17,21,25}-openjdk-amd64/bin/java` on the pinned image; 8
   via `jre/bin/java`), verified by re-GETting `execution_command`. Front Door itself never calls this. **LIVE/SRC**
 
-## Appendix — complete upstream route catalogue (v4.11.1)
-Generated 2026-12-13 from the pinned source (`api_handlers.py` + metrics handlers at `HEAD`) cross-checked
-against the official OpenAPI spec. Paths are normalized (`{}` = path parameter). “Spec” = present in the
-official OpenAPI spec at all (methods may still differ — see mismatches in Discrepancy register).
+## Appendix — complete upstream route catalogue (extracted from v4.11.1; current baseline v4.11.2)
+Generated 2026-12-13 from the Crafty v4.11.1 source (`api_handlers.py` + metrics handlers at its `HEAD`)
+cross-checked against the official OpenAPI spec. Paths are normalized (`{}` = path parameter). “Spec” =
+present in the official OpenAPI spec at all (methods may still differ — see mismatches in Discrepancy
+register). `—` means no method/entry was recorded for that column in the extraction.
+
+Counting note: the table lists **80 rows** = 77 upstream source paths + 1 spec-only upstream row (the
+singular-`server` typo) + our 2 patch rows (flagged). Four upstream source rows carry no methods in the
+extraction (`/api/v2/{}` not-found catch-all and the three `crafty/admin/upload/*` paths), so 73 rows
+show source methods; 30 of the 77 are also in the spec. The 2026-12-13 counts above (30 in both, 47
+source-only, 1 spec-only) are the extraction's own totals reproduced unchanged; they were not
+re-verified against a fresh source tree in this refresh.
 
 | Path | Source methods | Spec methods | Handler | Handler file |
 |---|---|---|---|---|

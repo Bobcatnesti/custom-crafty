@@ -515,6 +515,19 @@ after its verdict:
 
 `cargo test` 72/72 + clippy clean after the changes (Wyse, 2026-12-21).
 
+## 2026-12-21 IPv6 join attempt (real phone client)
+
+IPv4 join via Front Door works (Bedrock 26.71 client, BDS 1.26.71.1).
+IPv6 could NOT be verified: Front Door bound the host's global IPv6
+(`2001:...`) and answered TCP/UDP probes from the host itself, but the
+phone client failed before reaching Front Door (`Terracotta` /
+InitialConnection-149) for both the LAN IPv6 and the Tailscale IPv6
+entry; the dev laptop has no global IPv6 either. Conclusion recorded in
+INSTALL §16: IPv6 is implemented but UNVERIFIED with a real client;
+IPv4 is the tested path. Dual-stack bind (`public_bind = "::"`) does let
+one listener serve both families, and the IPv4-mapped-address relay
+regression found during this test was fixed (commit `801fef6`).
+
 ## Key commands
 - Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
   (Windows laptop has no cargo by default — rustup user-local per guide.)

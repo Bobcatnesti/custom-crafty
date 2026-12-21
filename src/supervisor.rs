@@ -304,22 +304,7 @@ impl Supervisor {
                 if other_id == id {
                     continue;
                 }
-                let public_clash = cfg.effective_public_bind() == oc.effective_public_bind()
-                    && cfg.public_port == oc.public_port;
-                let local_clash = cfg.local_port == oc.local_port;
-                let cross_a =
-                    !cfg.public_bind_specific() && cfg.public_port == oc.local_port;
-                let cross_b =
-                    !oc.public_bind_specific() && oc.public_port == cfg.local_port;
-                let udp_clash = cfg.public_udp_port > 0
-                    && oc.public_udp_port > 0
-                    && cfg.effective_public_bind() == oc.effective_public_bind()
-                    && cfg.public_udp_port == oc.public_udp_port;
-                let local_udp_clash = cfg.public_udp_port > 0
-                    && oc.public_udp_port > 0
-                    && cfg.effective_local_udp_port() == oc.effective_local_udp_port();
-                if public_clash || local_clash || cross_a || cross_b || udp_clash || local_udp_clash
-                {
+                if crate::config::port_space_conflict(&cfg, oc).is_some() {
                     return Err(AdminError::Conflict(format!(
                         "ports of backend {id} conflict with listening backend {other_id}"
                     )));
@@ -640,8 +625,8 @@ impl Supervisor {
         self.prune_finished().await;
         // Save-before-commit: build the prospective registry, persist it,
         // and only then swap it in. A failed save leaves memory unchanged.
-        let (id, settings_changed, was_listening) = {
-            let mut inner = self.lock_inner();
+        let (id, settings_changed, was_listening, reg_clone) = {
+            let inner = self.lock_inner();
             let id = resolve(&inner, key)
                 .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))?;
             let (old_auto, old_idle) = {
@@ -657,12 +642,16 @@ impl Supervisor {
                 entry.idle_timeout_secs = new_idle;
                 entry.enabled = enabled;
             }
-            save_registry(&reg_clone, &self.state_path)?;
             let changed = new_auto != old_auto || new_idle != old_idle;
             let was_listening = inner.runtimes.contains_key(&id);
-            inner.registry = reg_clone;
-            (id, changed, was_listening)
+            (id, changed, was_listening, reg_clone)
         };
+        // Save OUTSIDE the std mutex (2026-12-21 audit M5: fsync while
+        // holding it stalls a Tokio worker and every queued admin call).
+        // Writers are serialized by `mutation`, so save-then-commit keeps
+        // the save-before-commit guarantee.
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         if enabled {
             // Live auto/idle changes only take effect on a fresh handle:
             // restart this backend's listener so it picks up the new values.
@@ -722,8 +711,8 @@ impl Supervisor {
         enabled: bool,
     ) -> AdminResult<BackendStatus> {
         validate_backend(&cfg).map_err(|e| AdminError::Invalid(format!("{e:#}")))?;
-        {
-            let mut inner = self.lock_inner();
+        let reg_clone = {
+            let inner = self.lock_inner();
             for e in inner.registry.backends.values() {
                 if e.id == cfg.id {
                     return Err(AdminError::Conflict(format!(
@@ -743,44 +732,8 @@ impl Supervisor {
                 // loopback local (D-022); cross-checks only against
                 // the non-specific side; UDP space checked too.
                 let ec = e.effective_config();
-                if ec.effective_public_bind() == cfg.effective_public_bind()
-                    && ec.public_port == cfg.public_port
-                {
-                    return Err(AdminError::Conflict(format!(
-                        "public_port {} already used by backend {:?}",
-                        cfg.public_port, e.id
-                    )));
-                }
-                if ec.local_port == cfg.local_port {
-                    return Err(AdminError::Conflict(format!(
-                        "local_port {} already used by backend {:?}",
-                        cfg.local_port, e.id
-                    )));
-                }
-                if (!cfg.public_bind_specific() && cfg.public_port == ec.local_port)
-                    || (!ec.public_bind_specific() && ec.public_port == cfg.local_port)
-                {
-                    return Err(AdminError::Conflict(format!(
-                        "ports of backend {:?} cross-conflict with backend {:?}",
-                        cfg.id, e.id
-                    )));
-                }
-                if cfg.public_udp_port > 0 && ec.public_udp_port > 0 {
-                    if cfg.effective_public_bind() == ec.effective_public_bind()
-                        && cfg.public_udp_port == ec.public_udp_port
-                    {
-                        return Err(AdminError::Conflict(format!(
-                            "public_udp_port {} already used by backend {:?}",
-                            cfg.public_udp_port, e.id
-                        )));
-                    }
-                    if cfg.effective_local_udp_port() == ec.effective_local_udp_port() {
-                        return Err(AdminError::Conflict(format!(
-                            "local_udp_port {} already used by backend {:?}",
-                            cfg.effective_local_udp_port(),
-                            e.id
-                        )));
-                    }
+                if let Some(reason) = crate::config::port_space_conflict(&cfg, &ec) {
+                    return Err(AdminError::Conflict(reason));
                 }
                 if e.id == cfg.crafty_server_id || e.crafty_server_id == cfg.id {
                     return Err(AdminError::Conflict(format!(
@@ -815,9 +768,12 @@ impl Supervisor {
             };
             let mut reg_clone = inner.registry.clone();
             reg_clone.backends.insert(cfg.id.clone(), entry);
-            save_registry(&reg_clone, &self.state_path)?;
-            inner.registry = reg_clone;
-        }
+            reg_clone
+        };
+        // Save outside the std mutex (audit M5; writers serialized by
+        // `mutation`, so save-then-commit stays safe).
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         if enabled {
             if let Err(e) = self.set_enabled_inner(&cfg.id, true, None, None).await {
                 // Atomic register semantics: a failed enable removes the
@@ -1057,13 +1013,16 @@ impl Supervisor {
         // removed for good, so a physically deleted server dir must not
         // wedge unregister forever (the real-test cleanup defect).
         self.stop_runtime(&id, true, true).await?;
-        {
-            let mut inner = self.lock_inner();
+        let reg_clone = {
+            let inner = self.lock_inner();
             let mut reg_clone = inner.registry.clone();
             reg_clone.backends.remove(&id);
-            save_registry(&reg_clone, &self.state_path)?;
-            inner.registry = reg_clone;
-        }
+            reg_clone
+        };
+        // Save outside the std mutex (audit M5; writers serialized by
+        // `mutation`, so save-then-commit stays safe).
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         tracing::info!(backend = %id, "backend unregistered");
         status_before.listening = false;
         status_before.enabled = false;

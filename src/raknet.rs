@@ -56,9 +56,11 @@ pub const RAKNET_PROTOCOL_VERSION: u8 = 11;
 const MIN_MTU: usize = 576;
 const MAX_MTU: usize = 1400;
 
-/// Reliability classes (3-bit field). Index presence per class:
-/// reliable index {2,3,4,6,7}; sequenced index {1,4,7};
-/// ordering index + channel {3,7}; channel byte only {1,4}.
+/// Reliability classes (3-bit field). Index presence per class,
+/// capture-verified against BDS 1.21.44.01 (2026-12-21 probes; exact
+/// pong-echo lengths): reliable index {2,3,4,7}; sequenced index {1,4};
+/// ordering index {1,3,4}; channel {1,3,4,7}. Header lengths: 0->0,
+/// 1->7, 2->3, 3->7, 4->10, 5->0, 6->0, 7->4 bytes.
 #[allow(dead_code)]
 pub mod reliability {
     pub const UNRELIABLE: u8 = 0;
@@ -71,15 +73,20 @@ pub mod reliability {
     pub const BOTH_RELIABLE_ORDERED: u8 = 7;
 
     pub fn has_reliable_index(r: u8) -> bool {
-        matches!(r, RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | RELIABLE_WITH_ACK | BOTH_RELIABLE_ORDERED)
+        // Capture (BDS 1.21.44.01): 2,3,4 and 7 carry a reliable index;
+        // 6 carries none (it behaves like 5 on the wire).
+        matches!(r, RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
     }
     pub fn has_sequenced_index(r: u8) -> bool {
-        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
+        // Capture: class 1 also carries a sequenced index.
+        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_SEQUENCED)
     }
     pub fn has_ordering_index(r: u8) -> bool {
-        matches!(r, RELIABLE_ORDERED | BOTH_RELIABLE_ORDERED)
+        // Capture: class 1 carries ordering+channel too (7-byte header).
+        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED)
     }
     pub fn has_channel(r: u8) -> bool {
+        // Capture: class 7's 4th byte behaves like a 5-bit channel.
         matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
     }
     pub fn is_reliable(r: u8) -> bool {
@@ -128,12 +135,16 @@ pub fn encode_address(addr: SocketAddr) -> Vec<u8> {
             v
         }
         SocketAddr::V6(a) => {
-            // Fork IPv6 form: [0x06][16 inverted bytes][port BE].
+            // Native IPv6 form (capture-verified 2026-12-21 against BDS
+            // 1.21.44.01): 29 bytes mirroring sockaddr_in6 behind a 0x06
+            // marker: [06][family u16 native][port BE][flowinfo u32]
+            // [16 address bytes, NOT inverted][scope_id u32].
             let mut v = vec![0x06];
-            for o in a.ip().octets() {
-                v.push(!o);
-            }
+            v.extend_from_slice(&(10u16).to_ne_bytes()); // AF_INET6
             v.extend_from_slice(&a.port().to_be_bytes());
+            v.extend_from_slice(&a.flowinfo().to_ne_bytes());
+            v.extend_from_slice(&a.ip().octets());
+            v.extend_from_slice(&a.scope_id().to_ne_bytes());
             v
         }
     }
@@ -150,17 +161,25 @@ pub fn decode_address(b: &[u8]) -> Option<(SocketAddr, usize)> {
             Some((SocketAddr::from((ip, port)), 7))
         }
         0x06 => {
-            if b.len() < 19 {
+            // 29-byte sockaddr_in6-style form (capture-verified
+            // 2026-12-21): [06][family u16 native][port BE][flowinfo u32]
+            // [16 address bytes][scope_id u32].
+            if b.len() < 29 {
                 return None;
             }
+            let port = u16::from_be_bytes([b[3], b[4]]);
             let mut octets = [0u8; 16];
-            for i in 0..16 {
-                octets[i] = !b[1 + i];
-            }
-            let port = u16::from_be_bytes([b[17], b[18]]);
+            octets.copy_from_slice(&b[9..25]);
+            let flowinfo = u32::from_ne_bytes([b[5], b[6], b[7], b[8]]);
+            let scope_id = u32::from_ne_bytes([b[25], b[26], b[27], b[28]]);
             Some((
-                SocketAddr::from((std::net::Ipv6Addr::from(octets), port)),
-                19,
+                SocketAddr::V6(std::net::SocketAddrV6::new(
+                    std::net::Ipv6Addr::from(octets),
+                    port,
+                    flowinfo,
+                    scope_id,
+                )),
+                29,
             ))
         }
         _ => None,
@@ -266,16 +285,27 @@ pub fn build_open_connection_request_2(
 
 const NIC_INTERNAL_SLOTS: usize = 20;
 
-/// NewIncomingConnection (0x13) fork format (capture-verified):
-/// `[id][external][internal x20][time i64][guid]` = 164 bytes.
+/// Milliseconds since this process started (BDS's 0x10 second tail is its
+/// RakNet uptime in ms; we send our own process uptime).
+pub fn uptime_ms() -> i64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as i64
+}
+
+/// NewIncomingConnection (0x13) fork format:
+/// `[id][external][internal x20][ping time i64][pong time i64]` = 164 bytes.
 /// Slot 0 is `internal0`, slot 1 is `internal1` (or empty), the rest
-/// are 0.0.0.0:0.
+/// are 0.0.0.0:0. Tails per the wiki (ping time echoed, pong time); BDS
+/// itself never sends a NIC, so this is UNVERIFIED against BDS (2026-12-21
+/// capture) — sizes are capture-confirmed for the header part.
 pub fn build_new_incoming_connection(
     external: SocketAddr,
     internal0: SocketAddr,
     internal1: Option<SocketAddr>,
-    time: i64,
-    guid: i64,
+    ping_time: i64,
+    pong_time: i64,
 ) -> Vec<u8> {
     let zero = SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, 0));
     let mut v = vec![ID_NEW_INCOMING_CONNECTION];
@@ -285,8 +315,8 @@ pub fn build_new_incoming_connection(
     for _ in 0..(NIC_INTERNAL_SLOTS - 2) {
         v.extend_from_slice(&encode_address(zero));
     }
-    v.extend_from_slice(&time.to_be_bytes());
-    v.extend_from_slice(&guid.to_be_bytes());
+    v.extend_from_slice(&ping_time.to_be_bytes());
+    v.extend_from_slice(&pong_time.to_be_bytes());
     v
 }
 
@@ -299,13 +329,15 @@ pub fn build_connection_request(guid: i64, time: i64) -> Vec<u8> {
     v
 }
 
-/// ConnectionRequestAccepted (0x10) fork format (capture-verified):
-/// `[id][external][00 00][internal x20][time i64][guid]` = 166 bytes.
+/// ConnectionRequestAccepted (0x10) fork format (capture-verified
+/// 2026-12-21 against BDS 1.21.44.01): `[id][external][00 00][internal
+/// x20][request time i64][uptime ms i64]` = 166 bytes. The first tail
+/// echoes the CR timestamp; the second is RakNet uptime (NOT a GUID).
 pub fn build_connection_request_accepted(
     external: SocketAddr,
     internal0: SocketAddr,
-    time: i64,
-    guid: i64,
+    request_time: i64,
+    uptime_ms: i64,
 ) -> Vec<u8> {
     let zero = SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, 0));
     let mut v = vec![ID_CONNECTION_REQUEST_ACCEPTED];
@@ -315,8 +347,8 @@ pub fn build_connection_request_accepted(
     for _ in 0..(NIC_INTERNAL_SLOTS - 1) {
         v.extend_from_slice(&encode_address(zero));
     }
-    v.extend_from_slice(&time.to_be_bytes());
-    v.extend_from_slice(&guid.to_be_bytes());
+    v.extend_from_slice(&request_time.to_be_bytes());
+    v.extend_from_slice(&uptime_ms.to_be_bytes());
     v
 }
 
@@ -845,6 +877,9 @@ struct OutgoingPayload {
 pub struct RakNetSessionConfig {
     pub backend: Arc<BackendHandle>,
     pub client_addr: SocketAddr,
+    /// Session identity (kept for diagnostics; the 0x10 tail is no longer
+    /// derived from it after the 2026-12-21 capture fix).
+    #[allow(dead_code)]
     pub client_guid: i64,
     pub client_mtu: usize,
     pub server_guid: i64,
@@ -993,12 +1028,13 @@ pub async fn run_raknet_session(
                                         tracing::debug!(backend = %backend.cfg.id, "raknet client session established");
                                     }
                                     Some(&ID_CONNECTION_REQUEST) => {
-                                        let g = payload_guid(&delivered.payload).unwrap_or(cfg.client_guid);
+                                        let req_time = payload_request_time(&delivered.payload)
+                                            .unwrap_or_else(now_millis);
                                         let p = OutgoingPayload {
                                             reliability: reliability::RELIABLE_ORDERED,
                                             ordering_channel: 0,
                                             payload: build_connection_request_accepted(
-                                                client_addr, client_addr, now_millis(), g,
+                                                client_addr, client_addr, req_time, uptime_ms(),
                                             ),
                                         };
                                         send_payloads(&cfg.public_socket, client_addr, &mut client_tx, client_mtu, vec![p]).await;
@@ -1095,18 +1131,19 @@ pub async fn run_raknet_session(
                             // Fork handshake order (capture-verified):
                             // ConnectionRequest (reliable) then NIC
                             // (reliable-ordered).
+                            let cr_time = now_millis();
                             let cr = OutgoingPayload {
                                 reliability: reliability::RELIABLE,
                                 ordering_channel: 0,
-                                payload: build_connection_request(back_guid, now_millis()),
+                                payload: build_connection_request(back_guid, cr_time),
                             };
                             send_payloads(&back_socket, backend_addr, &mut back_tx, backend_mtu, vec![cr]).await;
                             let nic = build_new_incoming_connection(
                                 backend_addr,
                                 backend_addr,
                                 Some(back_local),
+                                cr_time,
                                 now_millis(),
-                                back_guid,
                             );
                             let p = OutgoingPayload {
                                 reliability: reliability::RELIABLE_ORDERED,
@@ -1155,12 +1192,13 @@ pub async fn run_raknet_session(
                                         // BDS's NIC to us: confirmed; not forwarded.
                                     }
                                     Some(&ID_CONNECTION_REQUEST) => {
-                                        let g = payload_guid(&delivered.payload).unwrap_or(back_guid);
+                                        let req_time = payload_request_time(&delivered.payload)
+                                            .unwrap_or_else(now_millis);
                                         let p = OutgoingPayload {
                                             reliability: reliability::RELIABLE_ORDERED,
                                             ordering_channel: 0,
                                             payload: build_connection_request_accepted(
-                                                backend_addr, backend_addr, now_millis(), g,
+                                                backend_addr, backend_addr, req_time, uptime_ms(),
                                             ),
                                         };
                                         send_payloads(&back_socket, backend_addr, &mut back_tx, backend_mtu, vec![p]).await;
@@ -1228,9 +1266,10 @@ pub async fn run_raknet_session(
     }
 }
 
-fn payload_guid(payload: &[u8]) -> Option<i64> {
-    if payload.len() >= 9 {
-        Some(i64::from_be_bytes(payload[1..9].try_into().ok()?))
+/// ConnectionRequest timestamp (bytes 9..17) for the 0x10 request-time echo.
+fn payload_request_time(payload: &[u8]) -> Option<i64> {
+    if payload.len() >= 17 {
+        Some(i64::from_be_bytes(payload[9..17].try_into().ok()?))
     } else {
         None
     }
@@ -1429,6 +1468,21 @@ mod tests {
         let (back, used) = decode_address(&enc).unwrap();
         assert_eq!(back, a);
         assert_eq!(used, 7);
+    }
+
+    #[test]
+    fn address_ipv6_sockaddr_layout_from_capture() {
+        // Golden bytes from a BDS 1.21.44.01 Reply2 over ::1 (2026-12-21):
+        // [06][AF_INET6 u16 native][port BE][flowinfo][addr NOT inverted][scope].
+        let a: SocketAddr = "[::1]:60507".parse().unwrap();
+        let enc = encode_address(a);
+        assert_eq!(enc.len(), 29);
+        assert_eq!(&enc[..5], &[0x06, 0x0a, 0x00, 0xec, 0x5b]);
+        assert_eq!(&enc[9..25], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(&enc[25..29], &[0, 0, 0, 0]);
+        let (back, used) = decode_address(&enc).unwrap();
+        assert_eq!(back, a);
+        assert_eq!(used, 29);
     }
 
     #[test]

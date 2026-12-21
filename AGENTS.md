@@ -78,6 +78,21 @@ is optional; treat it as one example, not a requirement.)
    and reuses its world by default, `--purge` deletes — keep it that way).
 7. If a step fails in a way the guide doesn't cover: **stop, write down the
    exact error, and ask the human.** Do not improvise fixes on live systems.
+8. **Always check for a newer Crafty release before starting a task.** Query
+   upstream (GitLab releases API:
+   `https://gitlab.com/api/v4/projects/crafty-controller%2Fcrafty-4/releases?per_page=1`,
+   or `git tag -l 'v4.*' | sort -V | tail -1` in a Crafty clone). If a newer
+   4.x release exists than the one `main` targets (see the current baseline in
+   `docs/crafty/BRANCH-STRATEGY.md` / `crafty-patch/version-manifest.json`):
+   - If the user's request is **not** about that version (e.g. "add a
+     feature", "fix all the code"), **stop** and ask:
+     "Crafty <new> is available (we target <current>). Should I
+     forward-port it first? yes/no" — then wait for the answer; yes means
+     run the forward-port workflow (`docs/crafty/porting/FORWARD-PORTING.md`
+     on `docs/crafty-kb`) before the original task, no means continue.
+   - If the user's request **is** to update/forward-port to that version,
+     just do it.
+   If the check cannot be done (offline), say so explicitly and continue.
 
 ## Permanent Markdown Documentation Maintenance Rules
 

@@ -148,6 +148,12 @@ def write_config(tmp: Path, backends: int, public: list[int], local: list[int]) 
         "",
     ]
     for i in range(backends):
+        srv = tmp / f"server-{i}"
+        srv.mkdir()
+        (srv / "server.properties").write_text(
+            f"online-mode=false\nwhite-list=false\nserver-port={local[i]}\n",
+            encoding="utf-8",
+        )
         lines += [
             "[[backends]]",
             f'id = "load-{i}"',
@@ -156,6 +162,7 @@ def write_config(tmp: Path, backends: int, public: list[int], local: list[int]) 
             f"public_port = {public[i]}",
             f"local_port = {local[i]}",
             'transfer_host = "127.0.0.1"',
+            f'server_dir = "{srv}"',
             "protocol_version = 776",
             'server_version_name = "26.2"',
             "",

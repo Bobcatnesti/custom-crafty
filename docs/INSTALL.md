@@ -212,7 +212,7 @@ git clone https://github.com/Bobcatnesti/custom-crafty.git
 cd custom-crafty
 cargo build --release
 cargo test
-cargo clippy --all-targets   # sanity: 71 unit tests pass, clippy clean
+cargo clippy --all-targets   # sanity: 72 unit tests pass, clippy clean
 # binary: target/release/frontdoor
 ```
 

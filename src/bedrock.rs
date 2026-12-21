@@ -177,11 +177,11 @@ pub async fn ping_bedrock(host: &str, port: u16) -> Option<BedrockStatus> {
     parse_pong(&buf[..n])
 }
 
-/// HTTP capability check against a NetherNet-era BDS (26.50+):
-/// `GET /v1/join` returns JSON server information. Returns the raw JSON
-/// body plus parsed status. >=26.60 BDS binds TCP (HTTP signaling);
-/// older RakNet BDS has no HTTP listener (connect fails fast -> None).
-pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, BedrockStatus)> {
+/// Raw NetherNet capability exchange: `GET /v1/join` against the BDS HTTP
+/// signaling listener. Returns (body, content-type-is-JSON) on any 2xx
+/// (the wiki: "A successful response has a 2xx status, an application/json
+/// content type, and a JSON object with server information").
+async fn nethernet_join_http(host: &str, port: u16) -> Option<(String, bool)> {
     if port == 0 {
         return None;
     }
@@ -200,11 +200,30 @@ pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, Bedroc
         Ok(Ok(_)) => {}
         _ => return None,
     }
-    let text = String::from_utf8_lossy(&buf);
-    let (_, body) = text.split_once("\r\n\r\n")?;
-    if !text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200") {
+    let text = String::from_utf8_lossy(&buf).to_string();
+    if !text.starts_with("HTTP/1.1 2") && !text.starts_with("HTTP/1.0 2") {
         return None;
     }
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    let json_ct = head.to_ascii_lowercase().contains("content-type: application/json");
+    Some((body.to_string(), json_ct))
+}
+
+/// Capability-only NetherNet check: true when the signaling listener answers
+/// 2xx with a JSON content type, even if the body is empty. BDS >=26.71
+/// answers `GET /v1/join` with `200 application/json` and NO body (the wiki
+/// documents a server-info JSON object), so liveness must not depend on the
+/// body alone. Never used for discovery commits.
+pub async fn nethernet_capability_ok(host: &str, port: u16) -> bool {
+    matches!(nethernet_join_http(host, port).await, Some((_, true)))
+}
+
+/// HTTP capability check against a NetherNet-era BDS (26.50+):
+/// `GET /v1/join` returns JSON server information. Returns the raw JSON
+/// body plus parsed status. >=26.60 BDS binds TCP (HTTP signaling);
+/// older RakNet BDS has no HTTP listener (connect fails fast -> None).
+pub async fn ping_nethernet_raw(host: &str, port: u16) -> Option<(String, BedrockStatus)> {
+    let (body, _) = nethernet_join_http(host, port).await?;
     let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
     let get_str = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let get_num = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
@@ -1012,6 +1031,31 @@ mod tests {
         assert_eq!(sj["players"], 0);
         assert_eq!(sj["maxPlayers"], 5);
         assert_eq!(sj["name"], "BDS-Minimal");
+    }
+
+    #[tokio::test]
+    async fn empty_join_body_is_capability_only() {
+        // BDS >=26.71: 200 application/json with NO body. Strict parse
+        // yields None (nothing to discover) but the capability check
+        // must pass (the signaling listener is alive).
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                sock.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            }
+        });
+        assert_eq!(ping_nethernet_raw("127.0.0.1", port).await, None);
+        assert!(nethernet_capability_ok("127.0.0.1", port).await);
+        server.await.unwrap();
     }
 
     #[test]

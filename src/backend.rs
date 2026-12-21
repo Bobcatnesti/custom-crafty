@@ -522,6 +522,27 @@ impl BackendHandle {
         if st.is_none() {
             st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
         }
+        if st.is_none()
+            && crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await
+        {
+            // BDS >=26.71: 200 application/json with an empty body. Alive,
+            // but nothing to discover: synthesize from cached identity so
+            // the SDP gate / server list proceed. update_bedrock_discovery
+            // only keeps non-empty/positive fields, so trusted discovery is
+            // never overwritten with zeros.
+            let (name, proto, ver, max, level, gamemode, uid) =
+                self.bedrock_sleeping_identity().await;
+            st = Some(crate::bedrock::BedrockStatus {
+                server_name: name,
+                protocol: proto,
+                version: ver,
+                online: 0,
+                max,
+                gamemode,
+                server_uid: uid,
+                level,
+            });
+        }
         // Same identity guardrail as probe_once: a foreign answerer must
         // not overwrite trusted Bedrock discovery/last-seen state.
         if st.is_some() && self.crafty_running().await == Some(false) {
@@ -596,13 +617,35 @@ impl BackendHandle {
     /// run their own guardrail; the POST path commits explicitly via
     /// [`Self::commit_bedrock_discovery`] after its grace loop).
     pub async fn probe_nethernet_raw(&self) -> Option<(String, crate::bedrock::BedrockStatus)> {
-        let r =
-            crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.effective_local_udp_port())
-                .await;
+        let port = self.cfg.effective_local_udp_port();
+        let r = crate::bedrock::ping_nethernet_raw("127.0.0.1", port).await;
         if let Some((_, st)) = &r {
             if self.crafty_running().await != Some(false) {
                 self.update_bedrock_discovery(Some(st));
             }
+            return r;
+        }
+        // BDS >=26.71 answers GET /v1/join with 200 application/json and an
+        // EMPTY body: the signaling listener is alive but publishes no info.
+        // Return the cached identity so the SDP-exchange gate proceeds;
+        // committing it later is harmless (update_bedrock_discovery keeps
+        // only non-empty/positive fields).
+        if crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await {
+            let (name, proto, ver, max, level, gamemode, uid) =
+                self.bedrock_sleeping_identity().await;
+            return Some((
+                String::new(),
+                crate::bedrock::BedrockStatus {
+                    server_name: name,
+                    protocol: proto,
+                    version: ver,
+                    online: 0,
+                    max,
+                    gamemode,
+                    server_uid: uid,
+                    level,
+                },
+            ));
         }
         r
     }

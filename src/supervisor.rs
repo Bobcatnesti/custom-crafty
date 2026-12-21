@@ -226,7 +226,12 @@ impl Supervisor {
             inner
                 .runtimes
                 .iter()
-                .filter(|(_, rt)| rt.task.is_finished())
+                // A finished Bedrock worker is just as dead as a finished
+                // listener (2026-12-21 audit H1): prune both.
+                .filter(|(_, rt)| {
+                    rt.task.is_finished()
+                        || rt.udp_task.as_ref().is_some_and(|t| t.is_finished())
+                })
                 .map(|(id, _)| id.clone())
                 .collect()
         };
@@ -248,7 +253,18 @@ impl Supervisor {
                     }
                 }
                 if let Some(t) = rt.udp_task {
-                    t.abort();
+                    if t.is_finished() {
+                        match t.await {
+                            Ok(Ok(())) => tracing::warn!(backend = %id, "bedrock listener exited"),
+                            Ok(Err(e)) => tracing::error!(backend = %id, error = %e, "bedrock listener failed"),
+                            Err(e) => tracing::error!(backend = %id, error = %e, "bedrock listener task failed"),
+                        }
+                        self.lock_inner()
+                            .start_errors
+                            .insert(id.clone(), "bedrock listener exited unexpectedly".to_string());
+                    } else {
+                        t.abort();
+                    }
                 }
             }
         }

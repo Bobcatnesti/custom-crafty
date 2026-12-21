@@ -477,6 +477,19 @@ impl BackendHandle {
         )
     }
 
+    /// `crafty_running()` bounded to 2s, failing open (None) on timeout:
+    /// a hung Crafty must not stall a server-list ping for its 30s
+    /// request timeout (2026-12-21 audit H-4).
+    async fn crafty_running_quick(&self) -> Option<bool> {
+        match tokio::time::timeout(Duration::from_secs(2), self.crafty_running()).await {
+            Ok(v) => v,
+            Err(_) => {
+                tracing::debug!(backend = %self.cfg.id, "Crafty status check timed out; failing open");
+                None
+            }
+        }
+    }
+
     /// Protocol number to claim in our status-probe handshake: the
     /// backend's known protocol, else -1 (the wiki Server List Ping
     /// convention for "ping to learn the version"; strict/modded
@@ -521,6 +534,27 @@ impl BackendHandle {
             crate::bedrock::ping_nethernet("127.0.0.1", self.cfg.effective_local_udp_port()).await;
         if st.is_none() {
             st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
+        }
+        if st.is_none()
+            && crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await
+        {
+            // BDS >=26.71: 200 application/json with an empty body. Alive,
+            // but nothing to discover: synthesize from cached identity so
+            // the SDP gate / server list proceed. update_bedrock_discovery
+            // only keeps non-empty/positive fields, so trusted discovery is
+            // never overwritten with zeros.
+            let (name, proto, ver, max, level, gamemode, uid) =
+                self.bedrock_sleeping_identity().await;
+            st = Some(crate::bedrock::BedrockStatus {
+                server_name: name,
+                protocol: proto,
+                version: ver,
+                online: 0,
+                max,
+                gamemode,
+                server_uid: uid,
+                level,
+            });
         }
         // Same identity guardrail as probe_once: a foreign answerer must
         // not overwrite trusted Bedrock discovery/last-seen state.
@@ -596,13 +630,35 @@ impl BackendHandle {
     /// run their own guardrail; the POST path commits explicitly via
     /// [`Self::commit_bedrock_discovery`] after its grace loop).
     pub async fn probe_nethernet_raw(&self) -> Option<(String, crate::bedrock::BedrockStatus)> {
-        let r =
-            crate::bedrock::ping_nethernet_raw("127.0.0.1", self.cfg.effective_local_udp_port())
-                .await;
+        let port = self.cfg.effective_local_udp_port();
+        let r = crate::bedrock::ping_nethernet_raw("127.0.0.1", port).await;
         if let Some((_, st)) = &r {
             if self.crafty_running().await != Some(false) {
                 self.update_bedrock_discovery(Some(st));
             }
+            return r;
+        }
+        // BDS >=26.71 answers GET /v1/join with 200 application/json and an
+        // EMPTY body: the signaling listener is alive but publishes no info.
+        // Return the cached identity so the SDP-exchange gate proceeds;
+        // committing it later is harmless (update_bedrock_discovery keeps
+        // only non-empty/positive fields).
+        if crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await {
+            let (name, proto, ver, max, level, gamemode, uid) =
+                self.bedrock_sleeping_identity().await;
+            return Some((
+                String::new(),
+                crate::bedrock::BedrockStatus {
+                    server_name: name,
+                    protocol: proto,
+                    version: ver,
+                    online: 0,
+                    max,
+                    gamemode,
+                    server_uid: uid,
+                    level,
+                },
+            ));
         }
         r
     }
@@ -824,7 +880,7 @@ impl BackendHandle {
             }
         };
         if let Some(raw) = cached_raw {
-            if self.crafty_running().await != Some(false) {
+            if self.crafty_running_quick().await != Some(false) {
                 return (raw, true);
             }
             tracing::debug!(
@@ -835,7 +891,7 @@ impl BackendHandle {
         if let Some(info) = self.probe_once().await {
             // Foreign squatter answered while Crafty says stopped:
             // never serve its status as ours (audit M2).
-            if self.crafty_running().await != Some(false) {
+            if self.crafty_running_quick().await != Some(false) {
                 return (info.raw, true);
             }
         }

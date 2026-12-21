@@ -128,6 +128,13 @@ pub fn sleeping_status(
                 status["players"] = json!({});
             }
             status["players"]["online"] = json!(0);
+            // A running-empty server omits sample; keeping the last
+            // session's names would leak players and contradict the
+            // "looks exactly like the backend running empty" goal
+            // (2026-12-21 audit F4).
+            if let Some(players) = status["players"].as_object_mut() {
+                players.remove("sample");
+            }
             if status["players"]
                 .get("max")
                 .and_then(|m| m.as_u64())

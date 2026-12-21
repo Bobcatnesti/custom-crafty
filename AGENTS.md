@@ -57,7 +57,7 @@ is optional; treat it as one example, not a requirement.)
 - `tests/e2e_version_cycle.py` — live cycle against real Crafty (26.x servers).
 - `crafty-patch/` — GPL Crafty patch (Front Door switch + credits card) + `reapply.py` (gated re-apply script). See its README before touching.
 - `examples/` — sample `frontdoor.toml` + systemd unit.
-- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, SMALL-MODEL-GUIDE (maintenance recipes), UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume point), PORTABLE-PROMPT (generic small-model pack).
+- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, SMALL-MODEL-GUIDE (maintenance recipes), UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume point), PORTABLE-PROMPT (generic small-model pack), crafty/BRANCH-STRATEGY (Crafty compatibility branches + matrix).
 
 ## Hard rules (never break these)
 1. **Never guess packet IDs.** IDs differ per version (Transfer is 11 in 766,
@@ -78,6 +78,47 @@ is optional; treat it as one example, not a requirement.)
    and reuses its world by default, `--purge` deletes — keep it that way).
 7. If a step fails in a way the guide doesn't cover: **stop, write down the
    exact error, and ask the human.** Do not improvise fixes on live systems.
+
+## Permanent Markdown Documentation Maintenance Rules
+
+Applies to **every future task** (coding, debugging, testing, research,
+backporting, forward-porting, audits) and to **every primary agent and
+subagent**. Documentation is as important as the implementation: treat it as
+part of the deliverable, never as an afterthought. If a subagent is used, its
+prompt must include these rules (or point at this section) and its work must
+follow them too.
+
+**Before starting work**
+- Read this `AGENTS.md` completely first.
+- Read the relevant Markdown before touching related code: `docs/CONTINUATION.md`
+  (resume point), then the docs that own the topic you are about to change
+  (`ARCHITECTURE`, `DECISIONS`, `INSTALL`, `UPDATING`, `SMALL-MODEL-GUIDE`,
+  `crafty-patch/README.md`, `crafty-patch/BACKPORT.md`, …). Do not redo documented
+  research; build on it.
+
+**Whenever code or data changes**
+- If code is **added**: document its purpose, location, dependencies, behavior and tests.
+- If code is **modified**: update behavior details, compatibility information, commands/flags, config fields and test counts.
+- If code is **removed**: delete stale references and update file maps/dependency maps.
+- If code or a dependency is **upgraded**: record the new protocol/library/specification version everywhere it appears.
+- If a bug is **fixed**: record the root cause where it helps future troubleshooting.
+- Update `docs/CONTINUATION.md`'s resume point after any major milestone (it is the file a future agent reads first).
+- Verify documentation claims against the actual code/data (grep, counts, run the command) instead of trusting memory. Use exact paths, exact commands, exact versions.
+- Never mark a version/protocol/feature TESTED or VERIFIED without live PASS evidence; write UNVERIFIED, PARTIAL or Unknown honestly (hard rule 2 applies to documentation too).
+- Keep relative Markdown links working; when moving/renaming a document, fix every link to it.
+
+**Keeping documentation consistent**
+- One topic, one owning document: extend it instead of creating a duplicate.
+- Preserve dated/historical entries (`CONTINUATION` is a log); mark superseded snapshots clearly rather than silently deleting history, unless the entry is simply wrong.
+- Resolve conflicting or duplicated instructions by reconciling them into one correct statement without losing important requirements.
+- Do not create documentation just to increase file count; adapt the existing structure.
+
+**Periodic audits**
+- Run a repository-wide Markdown audit regularly (and before declaring a task
+  finished): broken links, stale counts/versions/dates, contradictions between
+  documents, commands that no longer exist, superseded snapshots presented as
+  current state.
+- After editing a document, read it back to verify the change is actually present and correct.
 
 ## The two everyday tasks
 - **Run unit tests:** on this computer, `cargo test` +

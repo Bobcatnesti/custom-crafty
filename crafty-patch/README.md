@@ -57,9 +57,10 @@ snippet is guarded by its own marker). The script is
 idempotent (already-patched trees are left untouched after full
 verification) and verifies markers + Python syntax afterwards.
 Safety gates (2026-12-16 audit hardening): refuses trees whose
-`app/config/version.json` is not the pinned Crafty 4.11.1 unless
-`--allow-untested` (a missing/unparseable `version.json` warns and
-proceeds — fixtures only, see INSTALL §14.2); refuses a `.patch`
+`app/config/version.json` is not a supported Crafty (4.11.1 or 4.11.2;
+both apply+verify, 4.11.2 boot-smoked) unless `--allow-untested`
+(a missing/unparseable `version.json` warns and proceeds — fixtures
+only, see INSTALL §14.2); refuses a `.patch`
 touching anything but the expected 4 files; probes for the Crafty
 symbols the handler couples to (base-handler methods, the
 `RolesController`/servers/management/server-perms controller methods,

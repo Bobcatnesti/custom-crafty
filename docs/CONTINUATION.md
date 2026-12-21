@@ -463,6 +463,58 @@ its design floor, do NOT shrink further); code-vs-wiki 0 Critical/High.
   `E2E_PASS` (35.3s, keepalives echoed through hold, Transfer, relay
   `[1,12,14,4]`); link check 0 broken.
 
+## 2026-12-21 Bedrock 26.71 test (real client through Front Door)
+
+- BDS **1.26.71.1** set up directly on the Wyse (`~/bd-test`, props
+  server-port 19136 after the journal, online-mode=false, flat-ish light
+  settings), Front Door Bedrock listener public UDP+TCP **19134**
+  (`public_bind` = LAN IP) → local 19136.
+- **Finding:** 26.71 answers `GET /v1/join` `200 application/json` with
+  an EMPTY body (1.26.66 returned the JSON object the wiki documents).
+  Front Door's strict probe treated the backend as dead and refused the
+  Bedrock SDP handshake with 503.
+- **Fix (committed):** `nethernet_join_http` shared helper +
+  `nethernet_capability_ok`; `probe_nethernet_raw`/`probe_bedrock` treat
+  empty-body 2xx+JSON as alive, synthesizing status from cached identity.
+  `update_bedrock_discovery` keeps only non-empty/positive fields, so
+  trusted discovery is never overwritten with zeros. New unit test
+  `empty_join_body_is_capability_only` (72 tests pass, clippy clean).
+- **Real join PASS:** user's Bedrock 26.71 client → `192.168.1.244:19134`
+  → BDS logged `Player Spawned: Bobcatnesti`; FD logged
+  `bedrock SDP relay established relays=2`. First end-to-end NetherNet
+  session through Front Door.
+- Config gotcha for direct-BDS tests: with `loopback_bind=true`,
+  `bind_port` must equal `local_port`, and `local_udp_port` must match
+  the BDS `server-port` the journal writes (they are one port for BDS
+  UDP game + TCP signaling).
+
+## 2026-12-21 audit verification round (subagent reports reconciled)
+
+Independent Verification Auditor re-ran the baseline (72/72, clippy `-D
+warnings` clean) and adjudicated the three wave-1 reports. Fixes applied
+after its verdict:
+
+- **Login Start cap 512 → 32 KiB** (`listener.rs`): real 1.19/1.19.2
+  clients send an RSA signature block (~600 B); the handshake read was
+  already 1024 B.
+- **Dead Bedrock worker noticed** (`supervisor.rs prune_finished`): a
+  finished `udp_task` now prunes the runtime, logs its result and records
+  `start_error` instead of silently reporting `listening:true`.
+- **Server-list ping bounded** (`backend.rs`): `crafty_running_quick()`
+  (2 s timeout, fail open) so a hung Crafty cannot stall a ping for 30 s.
+- **Sleeping status drops `players.sample`** (`status.rs`) when forcing
+  online 0 (running-empty servers omit it; avoids leaking names).
+- **Pong MOTD truncated on a UTF-8 char boundary** (`bedrock.rs`).
+- **`reapply.py`**: credits card no longer gates the idempotent fast path
+  or post-apply verification (cosmetic policy made consistent); docstring
+  notes missing/unparseable version.json warns+proceeds (fixtures).
+- Verified-correct refutations kept out of the code: `server-port`
+  65535 is legal; the foreign-squatter negative-cache idea would weaken
+  the D-025 refusal; legacy-registry hardcodes need a migration, not
+  removal.
+
+`cargo test` 72/72 + clippy clean after the changes (Wyse, 2026-12-21).
+
 ## Key commands
 - Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
   (Windows laptop has no cargo by default — rustup user-local per guide.)

@@ -35,7 +35,7 @@ new file mode 100644
 index 0000000..bf5101b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,562 @@
+@@ -0,0 +1,575 @@
 +import json
 +import logging
 +import os
@@ -216,13 +216,26 @@ index 0000000..bf5101b
 +            return True
 +        role = RolesController.get_role_with_servers(role_id) or {}
 +        servers.append({"server_id": str(server_id), "permissions": "10000000"})
-+        RolesController.update_role(
-+            role_id,
-+            None,
-+            servers,
-+            role.get("manager"),
-+            role.get("mfa_required", False),
-+        )
++        try:
++            import inspect
++            params = inspect.signature(RolesController.update_role).parameters
++        except (TypeError, ValueError):
++            params = {}
++        if "mfa_required" in params:
++            RolesController.update_role(
++                role_id,
++                None,
++                servers,
++                role.get("manager"),
++                role.get("mfa_required", False),
++            )
++        else:
++            # Backport shim (Crafty <4.11): update_role(role_id, role_data,
++            # permissions_mask) applies ONE mask to EVERY server of the
++            # role, so calling it would reset other grants. Grant only this
++            # server's row, exactly as update_role does for a new server.
++            from app.classes.models.server_permissions import PermissionsServers
++            PermissionsServers.get_or_create(role_id, server_id, "10000000")
 +        return True
 +    except Exception as e:
 +        logger.warning("Front Door role grant failed for %s: %s", server_id, e)

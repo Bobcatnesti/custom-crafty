@@ -28,8 +28,10 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
 
 ## Remaining (optional / non-blocking)
 1. v4.11.2 boot smoke result (container start + front-door route) and a doc note.
-2. Independent verification audit of the last three audit reports (subagent was
-   still running at handoff; findings were not yet applied).
+2. ~~Independent verification audit~~ **DONE 2026-12-21**: verified fixes applied
+   and pushed (`fe38a93`) — Login Start cap, dead Bedrock worker detection,
+   bounded Crafty check, players.sample, UTF-8 pong, reapply credits policy;
+   72/72 tests + clippy clean afterwards. See docs/CONTINUATION.md.
 3. Capture-blocked: native IPv6 RakNet `Address` 29-byte layout, RakNet M1
    sequenced-reliability framing, M2 Accepted/NIC tails (need wire captures).
 4. Online-mode (Mojang) Java live test needs a real account; 778 online takeover

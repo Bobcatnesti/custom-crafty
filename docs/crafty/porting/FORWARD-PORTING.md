@@ -1,17 +1,18 @@
 # Forward-porting the Front Door patch to a new Crafty release
 
 Audience: a developer or agent deciding *how hard* a new Crafty 4.x release is
-and then doing the port. Procedure in depth: [PORTING-GUIDE.md](PORTING-GUIDE.md);
-tick-list: [PORTING-CHECKLIST.md](PORTING-CHECKLIST.md); known failures:
+and then doing the port. Procedure in depth:
+[PORTING-GUIDE.md](PORTING-GUIDE.md); tick-list:
+[PORTING-CHECKLIST.md](PORTING-CHECKLIST.md); known failures:
 [PATCH-CONFLICTS.md](PATCH-CONFLICTS.md); evidence template:
 [templates/PORT-RECORD.md](templates/PORT-RECORD.md). Current branch/version
 matrix: [../BRANCH-STRATEGY.md](../BRANCH-STRATEGY.md). Repair manual for the
 current base: [../../INSTALL.md](../../INSTALL.md) §14.
 
-Upstream is `https://gitlab.com/crafty-controller/crafty-4` (GPL-3.0).
-All numbers below were measured on 2026-12-21 against upstream (the clone
-`~/dev/crafty-fp`, 75 v4 tags, HEAD `v4.11.2`, or GitLab's API/raw files)
-unless a source is cited.
+Upstream is `https://gitlab.com/crafty-controller/crafty-4` (GPL-3.0). All
+numbers below were measured on 2026-12-21 against upstream (the clone
+`~/dev/crafty-fp`, 75 v4 tags, HEAD `v4.11.2`, or GitLab's API/raw files) unless
+a source is cited.
 
 ## 1. How much effort a release costs
 
@@ -23,19 +24,19 @@ unless a source is cited.
 | **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | `server_config.html` +100/−110 (210 changed lines; Family B→A redesign), `api_handlers.py` +24/−3, `servers_controller.py` +27/−0, `credits.html` +9/−9, `management_controller.py` +4/−2. | **~2–5 days**: re-derive anchors and snippet selection, full live checklist. |
 | **Crafty 5.x / framework break** | Unknown | Unknown — no evidence exists yet. | **Unbounded**, treat as unsupported until a dedicated port (see §4). |
 
-Why patch releases are cheap: the patch's surface is four files, and the
-handler (`front_door.py`) is a whole new file extracted from the `.patch`, so
-it can never conflict. The two template files and `api_handlers.py` are the
-ones that move; in v4.11.1→v4.11.2 they did not move at all.
+Why patch releases are cheap: the patch's surface is four files, and the handler
+(`front_door.py`) is a whole new file extracted from the `.patch`, so it can
+never conflict. The two template files and `api_handlers.py` are the ones that
+move; in v4.11.1→v4.11.2 they did not move at all.
 
-Cadence (GitLab releases API): v4.11.0 2026-09-16, v4.11.1 2026-11-18,
-v4.11.2 2026-12-16. Roughly one release every 1–3 months; checking for one
-monthly is enough. Future cadence is **Unknown**.
+Cadence (GitLab releases API): v4.11.0 2026-09-16, v4.11.1 2026-11-18, v4.11.2
+2026-12-16. Roughly one release every 1–3 months; checking for one monthly is
+enough. Future cadence is **Unknown**.
 
 ## 2. Forward-port workflow (exact commands)
 
-Run in a POSIX shell (Linux, macOS, WSL or Git Bash). Do **not** run docker
-or cargo builds on a small dev box while the model is loaded; see `AGENTS.md`
+Run in a POSIX shell (Linux, macOS, WSL or Git Bash). Do **not** run docker or
+cargo builds on a small dev box while the model is loaded; see `AGENTS.md`
 "Hardware assumption".
 
 ### 2.1 Detect the new release
@@ -60,9 +61,9 @@ git -C "$CRAFTY_CLONE" rev-parse "$TAG^{commit}"
 git -C "$CRAFTY_CLONE" worktree add /tmp/crafty-port "$TAG"
 ```
 
-Replace **both** `<...>` values. Never copy the example tag: `TAG` is the
-new release, `BASE_TAG` is what `main` targets today. Record tag **and**
-SHA in the port record; never write "4.x" as the target.
+Replace **both** `<...>` values. Never copy the example tag: `TAG` is the new
+release, `BASE_TAG` is what `main` targets today. Record tag **and** SHA in the
+port record; never write "4.x" as the target.
 
 ### 2.3 Diff the integration files
 
@@ -82,8 +83,8 @@ git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" --stat -- $INTEG
 git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" -- $INTEG
 ```
 
-Read the actual hunks, not just the stat. Map every hunk to an integration
-point in §3 before running the applier.
+Read the actual hunks, not just the stat. Map every hunk to an integration point
+in §3 before running the applier.
 
 ### 2.4 Apply on a pristine tree
 
@@ -170,9 +171,9 @@ baseline (DECISIONS D-002).
 
 ### 2.7 Update the docs pin/status
 
-Update **current-state** mentions only. A version inside a dated log entry,
-a "verified on ..." record or a "renamed from ..." note is history: leave it
-(see `docs/SMALL-MODEL-GUIDE.md`, literal-reader rule 2).
+Update **current-state** mentions only. A version inside a dated log entry, a
+"verified on ..." record or a "renamed from ..." note is history: leave it (see
+`docs/SMALL-MODEL-GUIDE.md`, literal-reader rule 2).
 
 | File | What to update |
 |---|---|
@@ -197,9 +198,9 @@ cargo clippy --all-targets
 The Crafty patch itself is Python; these guard the Rust core that consumes the
 same admin API. On a 6 GB-VRAM box run them before/after the live test, not
 alongside a Minecraft server. On Windows the default MSVC toolchain needs the
-Visual Studio C++ build tools (`link.exe`); without them the build stops at
-link time — run the suite on a Linux host instead and never report a run that
-did not happen.
+Visual Studio C++ build tools (`link.exe`); without them the build stops at link
+time — run the suite on a Linux host instead and never report a run that did not
+happen.
 
 Before any production use, run the INSTALL §14.6 live checklist on that exact
 version. Apply+verify only proves anchors, probe symbols and syntax.
@@ -207,8 +208,8 @@ version. Apply+verify only proves anchors, probe symbols and syntax.
 ### 2.9 Record, commit, clean up
 
 Fill the port record, update `BACKPORT.md` if applicable, commit the docs,
-`reapply.py` and `version-manifest.json` changes on the port branch, push
-that branch (`git push -u origin "port/crafty-$TAG"`; never `main`), then:
+`reapply.py` and `version-manifest.json` changes on the port branch, push that
+branch (`git push -u origin "port/crafty-$TAG"`; never `main`), then:
 
 ```bash
 git -C "$CRAFTY_CLONE" worktree remove /tmp/crafty-port
@@ -252,18 +253,18 @@ Stop and record **UNSUPPORTED** rather than papering over with anchors when:
 
 1. **`BaseApiHandler`/`BaseHandler` architecture is gone or renamed again** —
    `load_and_validate` renamed a second time is a warning; `BaseApiHandler`
-   missing entirely is the v4.0.0-alpha precedent (PATCH-CONFLICTS §10). Needs
-   a handler-base rewrite, not an anchor.
-2. **`authenticate_user`/auth decorators move** out of `base_handler.py` into
-   a new framework layer.
+   missing entirely is the v4.0.0-alpha precedent (PATCH-CONFLICTS §10). Needs a
+   handler-base rewrite, not an anchor.
+2. **`authenticate_user`/auth decorators move** out of `base_handler.py` into a
+   new framework layer.
 3. **The server-config template is redesigned again** (new form shape, no
    `text-center` save row, no AJAX success branch) or the frontend leaves
    server-rendered templates. Anchor mode has nothing to hold on to.
 4. **Route registration moves** from the `api_handlers.py` tuple list to
    decorators/blueprints/routers.
 5. **The permission model is replaced** (neither mask helpers nor list helper).
-6. **`app/config/version.json` disappears or changes schema** — the gate
-   needs rewriting, and you lose the cheap version check.
+6. **`app/config/version.json` disappears or changes schema** — the gate needs
+   rewriting, and you lose the cheap version check.
 7. **Crafty 5.x**: any framework-level restructure (different web framework,
    Python version beyond the handler's syntax, packaging changes). Treat as a
    new project: keep the 4.11 line working, open a port record with the exact
@@ -292,7 +293,7 @@ per-file changed-interval counts: see §3 (script loops consecutive tags,
 ```
 
 Boot smoke on v4.11.2 (2026-12-21): image built, container healthy,
-`/api/v2/crafty/check/` → `{"status":"ok"}`, unauthenticated front-door route
-→ 403 `ACCESS_DENIED`, no errors in the log. Patch applies+verifies on v4.11.2
-and `dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`,
+`/api/v2/crafty/check/` → `{"status":"ok"}`, unauthenticated front-door route →
+403 `ACCESS_DENIED`, no errors in the log. Patch applies+verifies on v4.11.2 and
+`dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`,
 `docs/crafty/BRANCH-STRATEGY.md`.

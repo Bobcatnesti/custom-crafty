@@ -64,13 +64,14 @@ to reach it (127.0.0.1 yields `FRONTDOOR_UNAVAILABLE`).
 ¹ On 4.1–4.2 the script include uses the `server_uuid` id key
 (`script_include_for`, BACKPORT.md adaptation 4); at 4.3.2 it is `server_id`.
 
-² Auto-enroll on B/C/D uses the signature-adaptive role shim (2026-12-21):
-when `update_role` has the legacy
-`(role_id, role_data=None, permissions_mask="00000000")` signature it applies
-one mask to every server of the role, so the shim instead grants only this
-server via `PermissionsServers.get_or_create`. The shim has no isolated live
-test; the B/C live cycles above recorded auto-enroll, D has no live test, and
-the cells stay Supported-with-shim (AV).
+² Auto-enroll on B/C/D: `_grant_frontdoor_role` calls the 4.11-shaped
+`update_role(role_id, None, servers, manager, mfa)`; the legacy signature is
+`update_role(role_id, role_data=None, permissions_mask="00000000")`, so
+without a shim the call raises `TypeError`, is caught, and the grant fails
+closed (auto-enroll is skipped unless the role already holds the server).
+The compatibility branches carry a signature-adaptive role shim for this
+(see `crafty-patch/BACKPORT.md` there); it has no isolated live test, so the
+B/C/D cells stay Supported-with-shim (AV).
 
 **LJ evidence is recorded for families A (v4.11.2), B (v4.9.0) and C
 (v4.3.2).** Family D has no live pass. Per-feature cells above stay at the

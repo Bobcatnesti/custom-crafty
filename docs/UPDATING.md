@@ -77,7 +77,7 @@ re-fetched bearer differs byte-wise each mint, so the provisioner checks it list
 servers rather than comparing strings — unless `--overwrite-token` is passed). Flags that bite: `--server-id` is **required** (repeatable)
 even for `--check`; `--token-out` is where the minted token is written when not checking.
 Run `--help` on the tool for the current flag list before scripting against it. Manual sequence
-below works on v4.11.1; re-verify after updates.
+below works on v4.11.1/4.11.2; re-verify after updates.
 In order (admin **session** for steps 1–4; step 4 retrieval also works with an fd session):
 1. `POST /api/v2/roles/` `{name, servers:[{server_id, permissions:"10000000"}], manager:null, mfa_required:false}`
    (mask bit 0 = `COMMANDS`; add bits per EnumPermissionsServer order in [CRAFTY-API.md](CRAFTY-API.md)).
@@ -129,16 +129,18 @@ Order of evidence (**never copy packet IDs across versions** — e.g. Transfer i
 
 Extracting/adding a row (check `--help` for the current flags):
 ```
-python3 tools/extract_profile.py <version-name> --protocol <N> --source auto|jar|md \
+uv run python tools/extract_profile.py <version-name> --protocol <N> --source auto|jar|md \
   --java <era-jdk-binary> --workdir <dir> --append-to profiles.json
 ```
+(fall back to `python3` when uv is unavailable)
 - `--protocol` must be passed explicitly (the tool does not lookup-by-version for you);
   `--source md` needs no Java, `--source jar` uses the jar report (best evidence).
 - Era→JDK mapping (matching both runners): ≥775 → jdk25, 766–774 → jdk21,
   755–765 → jdk17, ≤754 → jdk8. Portability note: `crafty_bot_run.py` hardcodes the
   container's system JDK paths (`/usr/lib/jvm/java-<N>-openjdk-amd64/...`, asserted via the
-  `java_selection` PATCH), while `matrix_batch.py` uses portable `~/jdks`/`~/dev/mc-matrix/jdks`
-  folders — know which machine each runner expects before debugging a JDK failure.
+  `java_selection` PATCH), while `matrix_batch.py` uses portable JDK folders under
+  `~/dev/mc-matrix/jdks` (`--jdk-base` overrides) — know which machine each runner
+  expects before debugging a JDK failure.
 - `--append-to` refuses a protocol that already has a row ("edit/remove that row by hand") —
   see §5.2 for the rollback procedure; do not hand-edit packet numbers on a hunch.
 - Batch candidates: `tools/gen_all_profiles.py` (minecraft-data; floors at
@@ -214,9 +216,12 @@ is probed first, RakNet (UDP) as fallback; both share the public port number.
 - Container BDS needs `loopback_bind=false` (journal must leave `server-ip` blank or BDS binds
   container loopback, unreachable via the published port — verified live).
 - Known parked limits (not Front Door defects): NetherNet fake-client SDP POSTs get BDS
-  `200 + "37"` (identity/service-registration gate — real signed-in clients are unaffected);
-  the RakNet login bot gets `notAuthenticated` for every self-signed offline chain tried
-  (BDS chain policy). See [CONTINUATION.md](CONTINUATION.md) Bedrock notes before re-attempting.
+  `200 + "37"` (identity/service-registration gate). A real signed-in client is not gated:
+  it joined through Front Door on BDS 1.26.71.1 (2026-12-21 — BDS logged `Player Spawned`,
+  Front Door logged `bedrock SDP relay established relays=2`); the fake-client session has
+  no automated PASS token yet. The RakNet login bot gets `notAuthenticated` for every
+  self-signed offline chain tried (BDS chain policy). See [CONTINUATION.md](CONTINUATION.md)
+  Bedrock notes before re-attempting.
 
 ## 6. Dev-environment essentials (full detail in [ENVIRONMENT.md](ENVIRONMENT.md))
 - **Single-computer-first:** one machine is enough — user-local rustup + portable JDKs +

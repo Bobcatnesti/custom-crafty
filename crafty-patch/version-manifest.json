@@ -18,7 +18,7 @@
       "tags_tested": 11,
       "apply_mode": "git-apply",
       "verification": "apply+verify on every tag; boot smoke v4.10.8 and v4.11.2",
-      "notes": "Template has server_id.type; load_and_validate exists (4.11+)."
+      "notes": "Template exposes server_type (server_id.type exists only in rendered runtime data); load_and_validate exists (4.11+)."
     },
     {
       "id": "B",

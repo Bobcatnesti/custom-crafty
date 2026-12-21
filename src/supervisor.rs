@@ -304,22 +304,7 @@ impl Supervisor {
                 if other_id == id {
                     continue;
                 }
-                let public_clash = cfg.effective_public_bind() == oc.effective_public_bind()
-                    && cfg.public_port == oc.public_port;
-                let local_clash = cfg.local_port == oc.local_port;
-                let cross_a =
-                    !cfg.public_bind_specific() && cfg.public_port == oc.local_port;
-                let cross_b =
-                    !oc.public_bind_specific() && oc.public_port == cfg.local_port;
-                let udp_clash = cfg.public_udp_port > 0
-                    && oc.public_udp_port > 0
-                    && cfg.effective_public_bind() == oc.effective_public_bind()
-                    && cfg.public_udp_port == oc.public_udp_port;
-                let local_udp_clash = cfg.public_udp_port > 0
-                    && oc.public_udp_port > 0
-                    && cfg.effective_local_udp_port() == oc.effective_local_udp_port();
-                if public_clash || local_clash || cross_a || cross_b || udp_clash || local_udp_clash
-                {
+                if crate::config::port_space_conflict(&cfg, oc).is_some() {
                     return Err(AdminError::Conflict(format!(
                         "ports of backend {id} conflict with listening backend {other_id}"
                     )));
@@ -747,44 +732,8 @@ impl Supervisor {
                 // loopback local (D-022); cross-checks only against
                 // the non-specific side; UDP space checked too.
                 let ec = e.effective_config();
-                if ec.effective_public_bind() == cfg.effective_public_bind()
-                    && ec.public_port == cfg.public_port
-                {
-                    return Err(AdminError::Conflict(format!(
-                        "public_port {} already used by backend {:?}",
-                        cfg.public_port, e.id
-                    )));
-                }
-                if ec.local_port == cfg.local_port {
-                    return Err(AdminError::Conflict(format!(
-                        "local_port {} already used by backend {:?}",
-                        cfg.local_port, e.id
-                    )));
-                }
-                if (!cfg.public_bind_specific() && cfg.public_port == ec.local_port)
-                    || (!ec.public_bind_specific() && ec.public_port == cfg.local_port)
-                {
-                    return Err(AdminError::Conflict(format!(
-                        "ports of backend {:?} cross-conflict with backend {:?}",
-                        cfg.id, e.id
-                    )));
-                }
-                if cfg.public_udp_port > 0 && ec.public_udp_port > 0 {
-                    if cfg.effective_public_bind() == ec.effective_public_bind()
-                        && cfg.public_udp_port == ec.public_udp_port
-                    {
-                        return Err(AdminError::Conflict(format!(
-                            "public_udp_port {} already used by backend {:?}",
-                            cfg.public_udp_port, e.id
-                        )));
-                    }
-                    if cfg.effective_local_udp_port() == ec.effective_local_udp_port() {
-                        return Err(AdminError::Conflict(format!(
-                            "local_udp_port {} already used by backend {:?}",
-                            cfg.effective_local_udp_port(),
-                            e.id
-                        )));
-                    }
+                if let Some(reason) = crate::config::port_space_conflict(&cfg, &ec) {
+                    return Err(AdminError::Conflict(reason));
                 }
                 if e.id == cfg.crafty_server_id || e.crafty_server_id == cfg.id {
                     return Err(AdminError::Conflict(format!(

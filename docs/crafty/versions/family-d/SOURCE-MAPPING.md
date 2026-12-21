@@ -1,9 +1,8 @@
 # Family D source mapping (reference tag v4.0.22, `c431a42f`)
 
-Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md)
-(our line numbers verified against `compat/crafty-4.x`). Upstream line numbers
-are exact for v4.0.22; the boot smoke was on v4.0.0-beta, where template details
-differ as noted.
+Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md) (our line numbers verified
+against `compat/crafty-4.x`). Upstream line numbers are exact for v4.0.22; the boot smoke was on v4.0.0-beta,
+where template details differ as noted.
 
 | Purpose | Upstream file | Upstream function/class (exact, from that tag) | Our implementation (patch line/function or reapply.py variant) | Notes (why it differs in this family) |
 |---|---|---|---|---|

@@ -1,10 +1,8 @@
 # Port record — <Crafty tag>
 
-> Reusable template. Copy this file (or paste it into the PR description /
-> `crafty-patch/BACKPORT.md` row) for every port. Fill every field; write "not
-> run" or "unknown" instead of guessing. Companion docs:
-> [../PORTING-GUIDE.md](../PORTING-GUIDE.md),
-> [../PORTING-CHECKLIST.md](../PORTING-CHECKLIST.md),
+> Reusable template. Copy this file (or paste it into the PR description / `crafty-patch/BACKPORT.md` row) for
+> every port. Fill every field; write "not run" or "unknown" instead of guessing. Companion docs:
+> [../PORTING-GUIDE.md](../PORTING-GUIDE.md), [../PORTING-CHECKLIST.md](../PORTING-CHECKLIST.md),
 > [../PATCH-CONFLICTS.md](../PATCH-CONFLICTS.md).
 
 ## Target
@@ -26,8 +24,7 @@ What the target tree actually looks like (facts, not assumptions):
 
 - `app/config/version.json`: `<major.minor.sub or missing>`
 - `server_config.html` type-gate key: `<server_id.type | server_type | absent>`
-- `server_config.html` server-id key:
-  `<server_id.server_id | server_id.server_uuid>`
+- `server_config.html` server-id key: `<server_id.server_id | server_id.server_uuid>`
 - form shape: `<AJAX save (id?) | classic POST (form id?)>`
 - `api_handlers.py` logs route line: `<exact line>`
 - `server_perms_controller.py` API: `<mask helpers | list helper>`
@@ -45,14 +42,11 @@ grep -n "<pattern>" <file>
 What was changed to make the port reproducible:
 
 - `reapply.py` anchors: `<none | list>`
-- `reapply.py` snippet selection:
-  `<none | switch_html_for | script_include_for | ...>`
+- `reapply.py` snippet selection: `<none | switch_html_for | script_include_for | ...>`
 - `reapply.py` route handling: `<exact line | pattern fallback>`
 - `reapply.py` probes: `<none | era-conditional ...>`
-- Handler shims in `front_door.py`:
-  `<none | _fd_parse_body | list-perms auth | ...>`
-- `.patch` regenerated?
-  `<no | yes, from clean clone of <tag>, --stat = 4 files>`
+- Handler shims in `front_door.py`: `<none | _fd_parse_body | list-perms auth | ...>`
+- `.patch` regenerated? `<no | yes, from clean clone of <tag>, --stat = 4 files>`
 
 ## Feature parity
 
@@ -101,7 +95,6 @@ Raw output (trimmed):
 
 - Re-check when: `<upstream template/permission/base-handler changes>`
 - Related records: `<other tags in the same band>`
-- Manifest/docs: `crafty-patch/version-manifest.json` updated if the verified
-  range changed; `docs/crafty/BRANCH-STRATEGY.md` matrix updated if branch
-  status changed
+- Manifest/docs: `crafty-patch/version-manifest.json` updated if the verified range changed;
+  `docs/crafty/BRANCH-STRATEGY.md` matrix updated if branch status changed
 - Follow-up: `<issue/PR/none>`

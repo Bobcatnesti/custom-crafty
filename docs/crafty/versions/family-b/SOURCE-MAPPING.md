@@ -1,9 +1,8 @@
 # Family B source mapping (reference tag v4.9.0, `ae80dabb`)
 
-Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md):
-"patch Lnn" = line in `crafty-patch/front_door_config_switch.patch`, "reapply
-Lnn" = `crafty-patch/reapply.py` (both on the compatibility branches, verified
-against `compat/crafty-4.x`). Upstream line numbers are exact for v4.9.0.
+Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md): "patch Lnn" = line in
+`crafty-patch/front_door_config_switch.patch`, "reapply Lnn" = `crafty-patch/reapply.py` (both on the
+compatibility branches, verified against `compat/crafty-4.x`). Upstream line numbers are exact for v4.9.0.
 
 | Purpose | Upstream file | Upstream function/class (exact, from that tag) | Our implementation (patch line/function or reapply.py variant) | Notes (why it differs in this family) |
 |---|---|---|---|---|

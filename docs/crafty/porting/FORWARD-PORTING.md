@@ -1,18 +1,15 @@
 # Forward-porting the Front Door patch to a new Crafty release
 
-Audience: a developer or agent deciding *how hard* a new Crafty 4.x release is
-and then doing the port. Procedure in depth:
-[PORTING-GUIDE.md](PORTING-GUIDE.md); tick-list:
-[PORTING-CHECKLIST.md](PORTING-CHECKLIST.md); known failures:
-[PATCH-CONFLICTS.md](PATCH-CONFLICTS.md); evidence template:
-[templates/PORT-RECORD.md](templates/PORT-RECORD.md). Current branch/version
-matrix: [../BRANCH-STRATEGY.md](../BRANCH-STRATEGY.md). Repair manual for the
-current base: [../../INSTALL.md](../../INSTALL.md) §14.
+Audience: a developer or agent deciding *how hard* a new Crafty 4.x release is and then doing the port.
+Procedure in depth: [PORTING-GUIDE.md](PORTING-GUIDE.md); tick-list:
+[PORTING-CHECKLIST.md](PORTING-CHECKLIST.md); known failures: [PATCH-CONFLICTS.md](PATCH-CONFLICTS.md);
+evidence template: [templates/PORT-RECORD.md](templates/PORT-RECORD.md). Current branch/version matrix:
+[../BRANCH-STRATEGY.md](../BRANCH-STRATEGY.md). Repair manual for the current base:
+[../../INSTALL.md](../../INSTALL.md) §14.
 
-Upstream is `https://gitlab.com/crafty-controller/crafty-4` (GPL-3.0). All
-numbers below were measured on 2026-12-21 against upstream (the clone
-`~/dev/crafty-fp`, 75 v4 tags, HEAD `v4.11.2`, or GitLab's API/raw files) unless
-a source is cited.
+Upstream is `https://gitlab.com/crafty-controller/crafty-4` (GPL-3.0). All numbers below were measured on
+2026-12-21 against upstream (the clone `~/dev/crafty-fp`, 75 v4 tags, HEAD `v4.11.2`, or GitLab's API/raw
+files) unless a source is cited.
 
 ## 1. How much effort a release costs
 
@@ -24,20 +21,17 @@ a source is cited.
 | **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | `server_config.html` +100/−110 (210 changed lines; Family B→A redesign), `api_handlers.py` +24/−3, `servers_controller.py` +27/−0, `credits.html` +9/−9, `management_controller.py` +4/−2. | **~2–5 days**: re-derive anchors and snippet selection, full live checklist. |
 | **Crafty 5.x / framework break** | Unknown | Unknown — no evidence exists yet. | **Unbounded**, treat as unsupported until a dedicated port (see §4). |
 
-Why patch releases are cheap: the patch's surface is four files, and the handler
-(`front_door.py`) is a whole new file extracted from the `.patch`, so it can
-never conflict. The two template files and `api_handlers.py` are the ones that
-move; in v4.11.1→v4.11.2 they did not move at all.
+Why patch releases are cheap: the patch's surface is four files, and the handler (`front_door.py`) is a whole
+new file extracted from the `.patch`, so it can never conflict. The two template files and `api_handlers.py`
+are the ones that move; in v4.11.1→v4.11.2 they did not move at all.
 
-Cadence (GitLab releases API): v4.11.0 2026-09-16, v4.11.1 2026-11-18, v4.11.2
-2026-12-16. Roughly one release every 1–3 months; checking for one monthly is
-enough. Future cadence is **Unknown**.
+Cadence (GitLab releases API): v4.11.0 2026-09-16, v4.11.1 2026-11-18, v4.11.2 2026-12-16. Roughly one release
+every 1–3 months; checking for one monthly is enough. Future cadence is **Unknown**.
 
 ## 2. Forward-port workflow (exact commands)
 
-Run in a POSIX shell (Linux, macOS, WSL or Git Bash). Do **not** run docker or
-cargo builds on a small dev box while the model is loaded; see `AGENTS.md`
-"Hardware assumption".
+Run in a POSIX shell (Linux, macOS, WSL or Git Bash). Do **not** run docker or cargo builds on a small dev box
+while the model is loaded; see `AGENTS.md` "Hardware assumption".
 
 ### 2.1 Detect the new release
 
@@ -61,9 +55,8 @@ git -C "$CRAFTY_CLONE" rev-parse "$TAG^{commit}"
 git -C "$CRAFTY_CLONE" worktree add /tmp/crafty-port "$TAG"
 ```
 
-Replace **both** `<...>` values. Never copy the example tag: `TAG` is the new
-release, `BASE_TAG` is what `main` targets today. Record tag **and** SHA in the
-port record; never write "4.x" as the target.
+Replace **both** `<...>` values. Never copy the example tag: `TAG` is the new release, `BASE_TAG` is what
+`main` targets today. Record tag **and** SHA in the port record; never write "4.x" as the target.
 
 ### 2.3 Diff the integration files
 
@@ -83,21 +76,19 @@ git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" --stat -- $INTEG
 git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" -- $INTEG
 ```
 
-Read the actual hunks, not just the stat. Map every hunk to an integration point
-in §3 before running the applier.
+Read the actual hunks, not just the stat. Map every hunk to an integration point in §3 before running the
+applier.
 
 ### 2.4 Apply on a pristine tree
 
-From the Front Door checkout, first create the port branch (never work on
-`main`):
+From the Front Door checkout, first create the port branch (never work on `main`):
 
 ```bash
 git switch -c "port/crafty-$TAG" main
 ```
 
-These commands use POSIX paths (`/tmp`, `$VAR`) and `python3`: run them in
-Linux, macOS, WSL or Git Bash. Where `uv` is installed, `uv run python` is
-preferred over `python3` (AGENTS.md).
+These commands use POSIX paths (`/tmp`, `$VAR`) and `python3`: run them in Linux, macOS, WSL or Git Bash.
+Where `uv` is installed, `uv run python` is preferred over `python3` (AGENTS.md).
 
 ```bash
 python3 crafty-patch/reapply.py /tmp/crafty-port --allow-untested
@@ -113,15 +104,14 @@ python3 crafty-patch/reapply.py /tmp/crafty-port-anchors --allow-untested --forc
 diff -ru /tmp/crafty-port /tmp/crafty-port-anchors     # must print nothing
 ```
 
-Save the full output of both runs. On any `FAIL`, use
-[PATCH-CONFLICTS.md](PATCH-CONFLICTS.md); never hand-edit the target tree as the
-fix — encode the adaptation in `reapply.py` (or a regenerated `.patch`), then
+Save the full output of both runs. On any `FAIL`, use [PATCH-CONFLICTS.md](PATCH-CONFLICTS.md); never
+hand-edit the target tree as the fix — encode the adaptation in `reapply.py` (or a regenerated `.patch`), then
 re-run on a fresh tree.
 
 ### 2.5 Boot smoke
 
-Same procedure as the v4.11.2 smoke (no committed script; PASS recorded
-2026-12-21 in `docs/DECISIONS.md` D-002). Build and run:
+Same procedure as the v4.11.2 smoke (no committed script; PASS recorded 2026-12-21 in `docs/DECISIONS.md`
+D-002). Build and run:
 
 ```bash
 docker build -t crafty-frontdoor:"$TAG"-patched /tmp/crafty-port
@@ -142,17 +132,15 @@ docker logs crafty-fp-smoke 2>&1 | grep -iE 'traceback|error' || echo clean
 docker rm -f crafty-fp-smoke
 ```
 
-(Substitute a real server id for `1` if needed; auth rejects before lookup, and
-the 403 `ACCESS_DENIED` is the expected unauthenticated answer.)
+(Substitute a real server id for `1` if needed; auth rejects before lookup, and the 403 `ACCESS_DENIED` is the
+expected unauthenticated answer.)
 
 ### 2.6 Widen the version gate
 
-The gate trusts `trusted_versions` in `crafty-patch/version-manifest.json`
-(currently `["4.11.1", "4.11.2"]`; the manifest is the source of truth) and
-falls back to `SUPPORTED_VERSIONS` in `crafty-patch/reapply.py` (currently
-`((4, 11, 1), (4, 11, 2))`, L303) when the manifest is absent. Only after
-apply+verify (and ideally the boot smoke) pass, add the new version to both,
-e.g. for a future verified 4.12.0:
+The gate trusts `trusted_versions` in `crafty-patch/version-manifest.json` (currently `["4.11.1", "4.11.2"]`;
+the manifest is the source of truth) and falls back to `SUPPORTED_VERSIONS` in `crafty-patch/reapply.py`
+(currently `((4, 11, 1), (4, 11, 2))`, L303) when the manifest is absent. Only after apply+verify (and ideally
+the boot smoke) pass, add the new version to both, e.g. for a future verified 4.12.0:
 
 ```python
 # crafty-patch/reapply.py
@@ -164,16 +152,14 @@ SUPPORTED_VERSIONS = ((4, 11, 1), (4, 11, 2), (4, 12, 0))
 "trusted_versions": ["4.11.1", "4.11.2", "4.12.0"]
 ```
 
-The gate exists to refuse silently patching an unread tree; never add a version
-you have not at least apply+verified, and never edit the target's
-`version.json`. `dev` 4.11.3 applies but is deliberately not a supported
-baseline (DECISIONS D-002).
+The gate exists to refuse silently patching an unread tree; never add a version you have not at least
+apply+verified, and never edit the target's `version.json`. `dev` 4.11.3 applies but is deliberately not a
+supported baseline (DECISIONS D-002).
 
 ### 2.7 Update the docs pin/status
 
-Update **current-state** mentions only. A version inside a dated log entry, a
-"verified on ..." record or a "renamed from ..." note is history: leave it (see
-`docs/SMALL-MODEL-GUIDE.md`, literal-reader rule 2).
+Update **current-state** mentions only. A version inside a dated log entry, a "verified on ..." record or a
+"renamed from ..." note is history: leave it (see `docs/SMALL-MODEL-GUIDE.md`, literal-reader rule 2).
 
 | File | What to update |
 |---|---|
@@ -195,21 +181,19 @@ cargo test
 cargo clippy --all-targets
 ```
 
-The Crafty patch itself is Python; these guard the Rust core that consumes the
-same admin API. On a 6 GB-VRAM box run them before/after the live test, not
-alongside a Minecraft server. On Windows the default MSVC toolchain needs the
-Visual Studio C++ build tools (`link.exe`); without them the build stops at link
-time — run the suite on a Linux host instead and never report a run that did not
-happen.
+The Crafty patch itself is Python; these guard the Rust core that consumes the same admin API. On a 6 GB-VRAM
+box run them before/after the live test, not alongside a Minecraft server. On Windows the default MSVC
+toolchain needs the Visual Studio C++ build tools (`link.exe`); without them the build stops at link time —
+run the suite on a Linux host instead and never report a run that did not happen.
 
-Before any production use, run the INSTALL §14.6 live checklist on that exact
-version. Apply+verify only proves anchors, probe symbols and syntax.
+Before any production use, run the INSTALL §14.6 live checklist on that exact version. Apply+verify only
+proves anchors, probe symbols and syntax.
 
 ### 2.9 Record, commit, clean up
 
-Fill the port record, update `BACKPORT.md` if applicable, commit the docs,
-`reapply.py` and `version-manifest.json` changes on the port branch, push that
-branch (`git push -u origin "port/crafty-$TAG"`; never `main`), then:
+Fill the port record, update `BACKPORT.md` if applicable, commit the docs, `reapply.py` and
+`version-manifest.json` changes on the port branch, push that branch (`git push -u origin "port/crafty-$TAG"`;
+never `main`), then:
 
 ```bash
 git -C "$CRAFTY_CLONE" worktree remove /tmp/crafty-port
@@ -219,10 +203,9 @@ git -C "$CRAFTY_CLONE" worktree remove /tmp/crafty-port-anchors
 ## 3. Volatility table
 
 Counts = how many of the **74 consecutive-tag intervals** between the 75 v4 tags
-(`git tag -l 'v4.*' | sort -V`, v4.0.0-alpha → v4.11.2) changed the file, i.e.
-"releases where this file moved". They are indicators, not per-release odds: a
-hotfix tag can make one interval small, and some intervals jump several
-versions. Recent-era column = v4.10.0..v4.11.2 (11 intervals).
+(`git tag -l 'v4.*' | sort -V`, v4.0.0-alpha → v4.11.2) changed the file, i.e. "releases where this file
+moved". They are indicators, not per-release odds: a hotfix tag can make one interval small, and some
+intervals jump several versions. Recent-era column = v4.10.0..v4.11.2 (11 intervals).
 
 | Integration point | Upstream file | Changed v4.0→v4.11 | In 4.10→4.11 era | Failure symptom | Fix path |
 |---|---|---|---|---|---|
@@ -241,39 +224,32 @@ versions. Recent-era column = v4.10.0..v4.11.2 (11 intervals).
 | Management controller | `app/classes/controllers/management_controller.py` | 14/74 | 1/11 | probe fail on management methods | update probe |
 | New handler file | `…/servers/server/front_door.py` | n/a — our file | n/a | none | extracted from the `.patch`; cannot conflict |
 
-What this says: the handler's *backend* coupling (`base_api_handler.py`) is the
-most volatile part in the current era, while the *template* anchors were stable
-through 4.10→4.11 (the one template change survived: the patch applies on
-v4.11.1). Across the whole 4.x history the template changed most often (20/74),
-which is why the patch minimizes template lines.
+What this says: the handler's *backend* coupling (`base_api_handler.py`) is the most volatile part in the
+current era, while the *template* anchors were stable through 4.10→4.11 (the one template change survived: the
+patch applies on v4.11.1). Across the whole 4.x history the template changed most often (20/74), which is why
+the patch minimizes template lines.
 
 ## 4. When it stops being easy
 
 Stop and record **UNSUPPORTED** rather than papering over with anchors when:
 
-1. **`BaseApiHandler`/`BaseHandler` architecture is gone or renamed again** —
-   `load_and_validate` renamed a second time is a warning; `BaseApiHandler`
-   missing entirely is the v4.0.0-alpha precedent (PATCH-CONFLICTS §10). Needs a
-   handler-base rewrite, not an anchor.
-2. **`authenticate_user`/auth decorators move** out of `base_handler.py` into a
-   new framework layer.
-3. **The server-config template is redesigned again** (new form shape, no
-   `text-center` save row, no AJAX success branch) or the frontend leaves
-   server-rendered templates. Anchor mode has nothing to hold on to.
-4. **Route registration moves** from the `api_handlers.py` tuple list to
-   decorators/blueprints/routers.
+1. **`BaseApiHandler`/`BaseHandler` architecture is gone or renamed again** — `load_and_validate` renamed a
+   second time is a warning; `BaseApiHandler` missing entirely is the v4.0.0-alpha precedent (PATCH-CONFLICTS
+   §10). Needs a handler-base rewrite, not an anchor.
+2. **`authenticate_user`/auth decorators move** out of `base_handler.py` into a new framework layer.
+3. **The server-config template is redesigned again** (new form shape, no `text-center` save row, no AJAX
+   success branch) or the frontend leaves server-rendered templates. Anchor mode has nothing to hold on to.
+4. **Route registration moves** from the `api_handlers.py` tuple list to decorators/blueprints/routers.
 5. **The permission model is replaced** (neither mask helpers nor list helper).
-6. **`app/config/version.json` disappears or changes schema** — the gate needs
-   rewriting, and you lose the cheap version check.
-7. **Crafty 5.x**: any framework-level restructure (different web framework,
-   Python version beyond the handler's syntax, packaging changes). Treat as a
-   new project: keep the 4.11 line working, open a port record with the exact
-   upstream evidence, and only attempt it as a dedicated port with a live test.
+6. **`app/config/version.json` disappears or changes schema** — the gate needs rewriting, and you lose the
+   cheap version check.
+7. **Crafty 5.x**: any framework-level restructure (different web framework, Python version beyond the
+   handler's syntax, packaging changes). Treat as a new project: keep the 4.11 line working, open a port
+   record with the exact upstream evidence, and only attempt it as a dedicated port with a live test.
 
-In those cases: do not guess and do not hand-edit a deployed tree. Record the
-failure in `crafty-patch/BACKPORT.md` / the port record, keep `main` on the last
-verified Crafty version, and tell the maintainer what upstream change broke the
-assumption.
+In those cases: do not guess and do not hand-edit a deployed tree. Record the failure in
+`crafty-patch/BACKPORT.md` / the port record, keep `main` on the last verified Crafty version, and tell the
+maintainer what upstream change broke the assumption.
 
 ## Appendix: evidence for this document
 
@@ -292,8 +268,7 @@ per-file changed-interval counts: see §3 (script loops consecutive tags,
   `git diff --quiet <prev> <tag> -- <file>`)
 ```
 
-Boot smoke on v4.11.2 (2026-12-21): image built, container healthy,
-`/api/v2/crafty/check/` → `{"status":"ok"}`, unauthenticated front-door route →
-403 `ACCESS_DENIED`, no errors in the log. Patch applies+verifies on v4.11.2 and
-`dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`,
+Boot smoke on v4.11.2 (2026-12-21): image built, container healthy, `/api/v2/crafty/check/` →
+`{"status":"ok"}`, unauthenticated front-door route → 403 `ACCESS_DENIED`, no errors in the log. Patch
+applies+verifies on v4.11.2 and `dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`,
 `docs/crafty/BRANCH-STRATEGY.md`.

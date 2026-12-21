@@ -1,8 +1,8 @@
 # Family C source mapping (reference tag v4.3.2, `66525418`)
 
-Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md)
-(our line numbers verified against `compat/crafty-4.x`). Upstream line numbers
-are exact for v4.3.2; the 4.1–4.2 id-key difference is noted where it applies.
+Notation as in [`../family-a/SOURCE-MAPPING.md`](../family-a/SOURCE-MAPPING.md) (our line numbers verified
+against `compat/crafty-4.x`). Upstream line numbers are exact for v4.3.2; the 4.1–4.2 id-key difference is
+noted where it applies.
 
 | Purpose | Upstream file | Upstream function/class (exact, from that tag) | Our implementation (patch line/function or reapply.py variant) | Notes (why it differs in this family) |
 |---|---|---|---|---|

@@ -674,3 +674,15 @@ regression found during this test was fixed (commit `801fef6`).
   the `workflow` scope. The file is parked outside the repo until
   `gh auth refresh -h github.com -s workflow` is run. Everything above was
   executed on the Wyse instead.
+
+## 2026-12-21 Master prompt: permanent Markdown formatting standards
+
+- `docs/PORTABLE-PROMPT.md` (the master prompt pack) gained a
+  "DOCUMENTATION FORMATTING (permanent, every agent AND subagent)" section
+  inside the copy-paste master prompt, plus a formatting hard rule in its
+  AGENTS.md template. It records line-length targets (100-120 prose, 150
+  warning, 200 table-row warning), heading/list/table/code/visual rules,
+  the no-mechanical-wrap rule, the validation checklist and permanence
+  across primary agents, subagents, new and existing documents.
+- Root `AGENTS.md` points at those standards from its documentation
+  maintenance rules instead of duplicating them.

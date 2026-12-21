@@ -1,7 +1,7 @@
 # Family A source mapping (reference tag v4.11.2, `a2005c3e`)
 
-Upstream paths are relative to the Crafty checkout at the reference tag.
-"Patch Lnn" = line in `crafty-patch/front_door_config_switch.patch` on the
+Upstream paths are relative to the Crafty checkout at the reference tag. "Patch
+Lnn" = line in `crafty-patch/front_door_config_switch.patch` on the
 compatibility branches (verified against `compat/crafty-4.x`; the handler
 section starts at patch L38). "reapply Lnn" = `crafty-patch/reapply.py` on the
 same branch. Upstream line numbers were read at the reference tag with

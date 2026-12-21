@@ -1,14 +1,14 @@
 # CONTINUE.md — project handoff
 
-**Objective:** Front Door — a Rust/Tokio Minecraft front door for Crafty Controller 4
-(sleeping status, wake-on-join, hold + Transfer, idle-stop, Java + Bedrock, dynamic
-per-version profiles, Crafty Config-page switch + auto-enroll).
+**Objective:** Front Door — a Rust/Tokio Minecraft front door for Crafty
+Controller 4 (sleeping status, wake-on-join, hold + Transfer, idle-stop, Java +
+Bedrock, dynamic per-version profiles, Crafty Config-page switch + auto-enroll).
 
-**Status (2026-12-21):** Working delivery. The Rust suite has
-73 unit tests (73/73 + clippy clean on the Wyse) and the core product is
-live-verified. M9 load testing and M10 packaging/audits/rollback drill are
-done; the GitHub release workflow is parked until a token with `workflow`
-scope is available, and a few Bedrock/online-mode items stay evidence-gated.
+**Status (2026-12-21):** Working delivery. The Rust suite has 73 unit tests
+(73/73 + clippy clean on the Wyse) and the core product is live-verified. M9
+load testing and M10 packaging/audits/rollback drill are done; the GitHub
+release workflow is parked until a token with `workflow` scope is available, and
+a few Bedrock/online-mode items stay evidence-gated.
 
 Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
 [docs/INSTALL.md](docs/INSTALL.md). Crafty compatibility entry:
@@ -22,9 +22,9 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
   BDS 1.21.44.01.
 - Bedrock NetherNet era: SDP proxy + ICE rewrite + UDP media relays. A real
   signed-in Bedrock 26.71 client joined through Front Door to BDS 1.26.71.1 on
-  2026-12-21 (BDS `Player Spawned`, Front Door `SDP relay established relays=2`).
-  The fake-client session remains gated (BDS answers `37`), so that table row
-  stays PARTIAL.
+  2026-12-21 (BDS `Player Spawned`, Front Door
+  `SDP relay established relays=2`). The fake-client session remains gated (BDS
+  answers `37`), so that table row stays PARTIAL.
 - BDS 26.71 empty-body `GET /v1/join` tolerated as capability-only (commit
   `aa8394f`).
 - Crafty patch (Config-page switch + credits card + handler-served `script.js`):
@@ -45,10 +45,10 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
    NewIncomingConnection packet, so its timestamp/GUID tails were never
    byte-compared; sizes match and interop passes. Needs a capture.
 3. **Fake-client NetherNet session** gated: BDS answers every unauthenticated
-   SDP offer with `200` + body `37` (identity/service-registration gate).
-   Real signed-in clients work (verified 2026-12-21); no automated PASS token.
-4. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is
-   not available, so `hasJoined` is unit-tested only. 778 online takeover is
+   SDP offer with `200` + body `37` (identity/service-registration gate). Real
+   signed-in clients work (verified 2026-12-21); no automated PASS token.
+4. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is not
+   available, so `hasJoined` is unit-tested only. 778 online takeover is
    unsupported by design.
 
 ## Tests performed
@@ -72,29 +72,32 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout                    # ba
 python3 crafty-patch/reapply.py /path/to/crafty-checkout --check            # gates only, writes nothing
 python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # other 4.x families
 ```
-Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first flow).
+Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
+flow).
 
 ## Important decisions
-- Crafty is the management plane; the Rust service owns Front Door state (D-001…).
+- Crafty is the management plane; the Rust service owns Front Door state
+  (D-001…).
 - Packet IDs live in `profiles.json` (D-020), never hardcoded.
-- Transfer loops back through the public port (D-003); backends stay localhost/container.
+- Transfer loops back through the public port (D-003); backends stay
+  localhost/container.
 - Patch is GPL-3.0 (modifies Crafty); Rust service is MIT (D-014).
 
 ## Git
-- `main` = latest commit on `origin/main`; it tracks Crafty v4.11.2 + the
-  latest Front Door work. Tips move, so read them from git, not from a doc.
+- `main` = latest commit on `origin/main`; it tracks Crafty v4.11.2 + the latest
+  Front Door work. Tips move, so read them from git, not from a doc.
 - Compatibility branches (renamed 2026-12-21 from `backport/crafty-older-4x` and
   `compat/family-*`): `compat/crafty-4.x` (umbrella), `compat/crafty-4.10-4.11`,
-  `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`, `compat/crafty-4.0`.
-  The `docs/crafty-kb` documentation branch was retired on 2026-12-21
-  (knowledge base consolidated into `main`).
+  `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`, `compat/crafty-4.0`. The
+  `docs/crafty-kb` documentation branch was retired on 2026-12-21 (knowledge
+  base consolidated into `main`).
 - Branch strategy + compatibility matrix:
   [docs/crafty/BRANCH-STRATEGY.md](docs/crafty/BRANCH-STRATEGY.md).
 - Remote: https://github.com/Bobcatnesti/custom-crafty
 
 ## Recommended next actions
-1. Keep each branch's `crafty-patch/BACKPORT.md` current when new live
-   evidence lands on that branch.
+1. Keep each branch's `crafty-patch/BACKPORT.md` current when new live evidence
+   lands on that branch.
 2. Pursue M9 load testing and M10 packaging.
 3. Bedrock NIC tails and the fake-client NetherNet gate: only with new evidence.
 
@@ -103,17 +106,17 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 - **Status: complete.** Every tracked Markdown file on `main` (35) was read,
   updated and verified, plus the two Markdown dependents
   (`crafty-patch/version-manifest.json` note,
-  `docs/crafty/releases/gen_release_inventory.py` branch text). Relative
-  links: 0 broken. No PDF/TeX/MDX papers exist; the
-  architecture/API/research/compatibility documents are this project's
-  technical papers and are included.
+  `docs/crafty/releases/gen_release_inventory.py` branch text). Relative links:
+  0 broken. No PDF/TeX/MDX papers exist; the
+  architecture/API/research/compatibility documents are this project's technical
+  papers and are included.
 - **Propagated** to every compatibility branch with docs-only commits
-  (implementation untouched; `src/` verified identical to `main` at sync
-  time). Each branch kept its own `crafty-patch/BACKPORT.md` evidence and
-  its `FEATURE-PARITY.md` role-shim footnote.
-- **Branches retired:** `docs/crafty-kb` (knowledge base consolidated here)
-  and `docs/complete-documentation-refresh` (fully contained in `main`).
-  See the Git section.
+  (implementation untouched; `src/` verified identical to `main` at sync time).
+  Each branch kept its own `crafty-patch/BACKPORT.md` evidence and its
+  `FEATURE-PARITY.md` role-shim footnote.
+- **Branches retired:** `docs/crafty-kb` (knowledge base consolidated here) and
+  `docs/complete-documentation-refresh` (fully contained in `main`). See the Git
+  section.
 - **Small-model simulation** (persona, not a measured model run): a literal
   4B-class reader walked the version-bump, forward-port and protocol-row
   recipes. The traps it hit (copied example tags, hardcoded old base tag,
@@ -122,5 +125,5 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
   [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) and
   [docs/crafty/porting/FORWARD-PORTING.md](docs/crafty/porting/FORWARD-PORTING.md);
   the re-run completes or stops safely.
-- **Blocked:** none. `cargo test` cannot run in the Windows workspace (no
-  MSVC linker); the static count is 73, matching the recorded 73/73 run.
+- **Blocked:** none. `cargo test` cannot run in the Windows workspace (no MSVC
+  linker); the static count is 73, matching the recorded 73/73 run.

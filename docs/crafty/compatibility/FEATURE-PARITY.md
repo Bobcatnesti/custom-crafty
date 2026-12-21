@@ -13,7 +13,7 @@ proven:
 |---|---|---|
 | AV | Applied + verified (rc=0, markers, route order, Python syntax) | BACKPORT.md 74-tag sweep (70 pass) |
 | BS | Boot smoke (image built, container up, front-door route → 403) | BACKPORT.md: v4.10.8, v4.0.0-beta; crafty-patch/README.md: v4.11.2 |
-| LJ | Live INSTALL §14.6 checklist pass | **None recorded for any family** |
+| LJ | Live INSTALL §14.6 checklist pass | Family A v4.11.2 full flip cycle, 2026-12-21 (evidence below) |
 
 `Supported` = works without an era shim; `Supported-with-shim` = one of the
 backport shims/variants is required; `Unsupported` = known to fail as written;
@@ -21,33 +21,41 @@ backport shims/variants is required; `Unsupported` = known to fail as written;
 
 | Feature | A (4.10–4.11.x) | B (4.4–4.9.x) | C (4.1–4.3.x) | D (4.0.x) |
 |---|---|---|---|---|
-| Enable/disable switch | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
-| Auto-shutdown toggle | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
-| Idle timeout | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
-| Dedicated API handler | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+| Enable/disable switch | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+| Auto-shutdown toggle | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+| Idle timeout | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+| Dedicated API handler | Supported (AV, BS, LJ) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | script.js delivery | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV)¹ | Supported-with-shim (AV, BS) |
-| Rust admin API calls | Unverified | Unverified | Unverified | Unverified |
+| Rust admin API calls | Supported (LJ) | Unverified | Unverified | Unverified |
 | Error mapping PORT_IN_USE / UNAVAILABLE | Unverified | Unverified | Unverified | Unverified |
-| Auto-enroll role grant | Unverified (AV)² | Unsupported (AV)³ | Unsupported (AV)³ | Unsupported (AV)³ |
-| Record-port sync | Unverified (AV)² | Unverified (AV)³ | Unverified (AV)³ | Unverified (AV)³ |
-| Audit logging | Supported (AV) | Supported (AV) | Supported (AV) | Supported (AV) |
-| CONFIG authorization | Supported (AV, BS) | Supported (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+| Auto-enroll role grant | Supported (LJ) | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ | Supported-with-shim (AV)³ |
+| Record-port sync | Unverified (AV) | Unverified (AV) | Unverified (AV) | Unverified (AV) |
+| Audit logging | Supported (AV, LJ) | Supported (AV) | Supported (AV) | Supported (AV) |
+| CONFIG authorization | Supported (AV, BS, LJ) | Supported (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | Java/Bedrock type gate | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
 | Cancel/revert | Supported (AV, BS) | Supported-with-shim (AV) | Supported-with-shim (AV) | Supported-with-shim (AV, BS) |
+
+**Family A live evidence (2026-12-21, v4.11.2, isolated real Crafty):**
+flip on → HTTP 200 `enabled:true` → Front Door auto-enrolled `mc-80a8ec42`
+(public 25720, local 25620) and journaled `server-port=25620`,
+`accepts-transfers=true`, `server-ip=` → flip off → HTTP 200
+`enabled:false` → FD backend disabled, listener stopped, properties restored
+byte-identical → both actions present in Crafty's audit log. Operational
+note: the FD admin API must bind the Docker bridge gateway for the container
+to reach it (127.0.0.1 yields `FRONTDOOR_UNAVAILABLE`).
 
 ¹ On 4.1–4.2 the script include uses the `server_uuid` id key
 (`script_include_for`, BACKPORT.md adaptation 4); at 4.3.2 it is `server_id`.
 
-² Signature matches at A (`RolesController.update_role` is 4.11-shaped), but
-no authenticated call was ever exercised; boot smoke only proved the
-unauthenticated 403 path.
+² Legacy role-grant signature: `update_role(role_id, role_data=None,
+permissions_mask="00000000")` applies ONE mask to every server of the role.
+The backport shim (2026-12-21) detects the signature and instead grants only
+this server via `PermissionsServers.get_or_create`; still only AV evidence.
 
-³ `_grant_frontdoor_role` calls the 4.11-shaped `update_role(role_id, None,
-servers, manager, mfa)`; the legacy signature is
-`update_role(role_id, role_data=None, permissions_mask="00000000")`, so the
-call raises `TypeError`, is caught, and the grant fails closed. Auto-enroll is
-skipped unless the role already holds the server. A family-specific role
-shim is required before this can be claimed.
+³ Auto-enroll on B/C/D now uses the signature-adaptive role shim
+(2026-12-21); it has not been exercised live, so it stays
+Supported-with-shim (AV).
 
-**No cell has LJ evidence.** Do not mark any version TESTED until a live
-INSTALL §14.6 pass is recorded in terminal output (AGENTS.md hard rule 2).
+**LJ evidence exists only for family A (v4.11.2).** B/C/D live flip cycles are
+still pending; do not mark any version TESTED until a live INSTALL §14.6 pass
+is recorded in terminal output (AGENTS.md hard rule 2).

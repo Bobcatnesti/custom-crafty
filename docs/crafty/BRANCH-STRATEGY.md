@@ -1,13 +1,13 @@
 # Branch strategy (Crafty compatibility work)
 
-Repository: https://github.com/Bobcatnesti/custom-crafty
-Last updated: 2026-12-21
+Repository: https://github.com/Bobcatnesti/custom-crafty Last updated:
+2026-12-21
 
 ## Purpose
 
-Separate Crafty-version compatibility work into branches while keeping the
-Front Door Rust core shared. `main` stays the latest, most verified line; older
-Crafty releases get compatibility branches only when a shared branch stops being
+Separate Crafty-version compatibility work into branches while keeping the Front
+Door Rust core shared. `main` stays the latest, most verified line; older Crafty
+releases get compatibility branches only when a shared branch stops being
 practical.
 
 ## Branch compatibility matrix (actual Git state, 2026-12-21)
@@ -21,16 +21,16 @@ practical.
 | `compat/crafty-4.1-4.3` | 4.1.x - 4.3.x | C | v4.3.2 | Verification branch |
 | `compat/crafty-4.0` | 4.0.0-beta - 4.0.22 | D | v4.0.22 | Verification branch |
 
-Branch tips move, so this table records ranges and purpose rather than tip
-SHAs; use `git log -1 <branch>` for the current tip.
+Branch tips move, so this table records ranges and purpose rather than tip SHAs;
+use `git log -1 <branch>` for the current tip.
 
-Evidence lives in `crafty-patch/BACKPORT.md` **on the compatibility
-branches** (branch-only file): the 74-tag sweep (v4.0.0-alpha ... v4.11.1,
-2026-12-16) applied+verified every tag except the four v4.0.0 alphas
-(70/74), and v4.11.2 was re-verified afterwards (`git apply`, rc=0). Boot
-smokes were run on v4.10.8, v4.11.2, v4.9.0, v4.3.2 and v4.0.0-beta. Live
-INSTALL §14.6 passes are recorded for A (v4.11.2), B (v4.9.0, with a
-trailing-newline restore caveat) and C (v4.3.2); family D has none yet.
+Evidence lives in `crafty-patch/BACKPORT.md` **on the compatibility branches**
+(branch-only file): the 74-tag sweep (v4.0.0-alpha ... v4.11.1, 2026-12-16)
+applied+verified every tag except the four v4.0.0 alphas (70/74), and v4.11.2
+was re-verified afterwards (`git apply`, rc=0). Boot smokes were run on v4.10.8,
+v4.11.2, v4.9.0, v4.3.2 and v4.0.0-beta. Live INSTALL §14.6 passes are recorded
+for A (v4.11.2), B (v4.9.0, with a trailing-newline restore caveat) and C
+(v4.3.2); family D has none yet.
 
 Historical branch names: until 2026-12-21 the scheme was
 `backport/crafty-older-4x` plus `compat/family-*`; they were renamed to the
@@ -48,9 +48,9 @@ range scheme above.
 
 Family boundaries are verified by patch application across the whole range
 (`crafty-patch/version-manifest.json` is the machine-readable copy: pinned
-baseline 4.11.2, trusted 4.11.1/4.11.2). Runtime evidence is per family, not
-per tag: boot smokes on the five tags listed above and live §14.6 passes for
-A/B/C; every other tag is apply+verify only (see BACKPORT.md).
+baseline 4.11.2, trusted 4.11.1/4.11.2). Runtime evidence is per family, not per
+tag: boot smokes on the five tags listed above and live §14.6 passes for A/B/C;
+every other tag is apply+verify only (see BACKPORT.md).
 
 ## Rules
 
@@ -68,10 +68,10 @@ A/B/C; every other tag is apply+verify only (see BACKPORT.md).
 ## Naming scheme
 
 `compat/crafty-<range>` for compatibility branches (`4.x` = umbrella over all
-supported versions, otherwise an inclusive range like `4.4-4.9`). Family
-letters A-D stay in the documentation, not in branch names. The former
-`docs/crafty-kb` documentation branch was retired on 2026-12-21: its
-knowledge base is consolidated into `main` under `docs/crafty/`.
+supported versions, otherwise an inclusive range like `4.4-4.9`). Family letters
+A-D stay in the documentation, not in branch names. The former `docs/crafty-kb`
+documentation branch was retired on 2026-12-21: its knowledge base is
+consolidated into `main` under `docs/crafty/`.
 
 Create a new branch only when a porting task actually needs one; the umbrella
 already verifies all families today.

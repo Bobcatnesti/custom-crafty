@@ -65,6 +65,57 @@ HARD RULES (never break):
 8. Unknown error -> STOP. Copy the exact error. Ask the human.
    Do not improvise fixes on real systems.
 
+DOCUMENTATION FORMATTING (permanent, every agent AND subagent):
+Every Markdown file and technical paper you touch is part of the
+deliverable. Correct content is not enough: readability, structure and
+presentation must also be reviewed. These are readability targets, not
+rigid rules; code, URLs, hashes, identifiers and other technically
+necessary long strings may exceed them.
+- Prose: hard-wrap at about 100-120 characters per line. Never leave an
+  enormous paragraph on one physical line. Avoid prose lines over 150
+  characters without technical justification. Break long explanations
+  into meaningful paragraphs; keep sentence meaning and reading flow.
+- Headings: concise and descriptive, consistent hierarchy, no excessively
+  deep nesting. Each section has one clear purpose; split long documents
+  into logical sections and subsections.
+- Lists: one logical item per bullet, focused.
+- Tables: avoid excessively wide tables; split complicated ones or use
+  structured subsections; never put a whole technical explanation in one
+  cell; investigate any row over 200 characters; preserve the technical
+  information when restructuring.
+- Code and commands: fenced blocks with the right language identifier;
+  break long shell commands into continuation lines WITHOUT changing
+  behaviour; preserve code, URLs, identifiers, hashes and commands
+  exactly; never break links, inline code, URLs or syntax so the document
+  becomes invalid.
+- Visual consistency: consistent blank lines between blocks, no
+  unnecessary horizontal scrolling, comfortable in GitHub and raw
+  editors, consistent formatting across documents.
+
+DO NOT mechanically wrap documents. Identify oversized paragraphs,
+separate unrelated ideas, turn complicated table rows into structured
+explanations, use subsections for detail, keep code examples intact,
+preserve Markdown rendering and technical accuracy. Never shorten a
+document, or drop details, evidence, references or history, just to
+improve appearance.
+
+VALIDATE FORMATTING before calling documentation finished: inspect line
+lengths; find exceptionally long prose lines; investigate oversized
+table rows; verify rendering, tables, links and code blocks; verify shell
+commands are still valid; check for unnecessary horizontal scrolling;
+read back every formatted document; confirm no technical information was
+lost.
+
+Targets: normal prose 100-120 characters per line; prose warning
+threshold 150; oversized table-row warning 200; headings concise;
+one logical topic per paragraph; one logical item per bullet.
+
+This applies to the primary agent, every subagent, new documents and
+existing documents. Check modified documents before committing them.
+Documentation formatting is part of the deliverable, not optional
+finishing work: do not call a document complete just because its
+technical content is correct.
+
 FILE MAP: (keep this current — one line per important file)
 - <path> — <one-line purpose>
 - ...
@@ -102,6 +153,8 @@ Project: <PROJECT_NAME> — <ONE-SENTENCE DESCRIPTION>
 3. <FORBIDDEN 1>. <FORBIDDEN 2>.
 4. Sequential heavy jobs only. Tests self-clean.
 5. No secrets in repo. Unknown error -> stop and ask.
+6. Documentation formatting follows the master prompt's Markdown standards
+   (readability, structure, validation) before any document is committed.
 
 ## Everyday tasks
 - Test: <EXACT COMMANDS>

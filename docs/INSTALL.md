@@ -730,8 +730,15 @@ production Crafty.
   the manual UDP-field step (§6).
 - **Legacy 0xFE server-list ping** (pre-1.7 clients): not answered (below
   the supported floor of 1.8.9).
-- **Bedrock IPv6** backends: RakNet address encoding follows the IPv4 fork
-  format; IPv6 binds are untested.
+- **IPv6 (all listeners):** implemented (bind accepts IPv4/IPv6, RakNet
+  address codec now uses the capture-verified 29-byte IPv6 form, media relays
+  bind in the advertised family), but **UNVERIFIED with a real client**:
+  as of 2026-12-21 the maintainer's network could not route a LAN client to
+  the host's global IPv6 (phone got Terracotta/InitialConnection-149 at the
+  network layer; the dev laptop has no global IPv6), so only self-tests from
+  the host itself (TCP probe + UDP pong over `::1` and the host address)
+  passed. IPv4 is the tested path; use it unless you can test IPv6 on your
+  own network. The host's global IPv6 is also dynamic and may change.
 - **Pre-1.20.5 jar reports:** some profile rows rely on minecraft-data
   (exact/sibling) rather than jar reports; all 51 rows are nonetheless
   live-verified end-to-end by the bot sweep (§12).

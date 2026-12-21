@@ -394,6 +394,51 @@ impl BackendConfig {
     }
 }
 
+/// Pairwise port-space conflict between two backends (TCP public/local,
+/// cross public<->local, and the Bedrock UDP equivalents). Single source of
+/// the rule used by config validation, admin register and start checks
+/// (2026-12-21 audit M6). Returns a human-readable reason on conflict.
+pub fn port_space_conflict(a: &BackendConfig, b: &BackendConfig) -> Option<String> {
+    if a.effective_public_bind() == b.effective_public_bind() && a.public_port == b.public_port {
+        return Some(format!(
+            "public_port {} already used by backend {:?}",
+            a.public_port, b.id
+        ));
+    }
+    if a.local_port == b.local_port {
+        return Some(format!(
+            "local_port {} already used by backend {:?}",
+            a.local_port, b.id
+        ));
+    }
+    if (!a.public_bind_specific() && a.public_port == b.local_port)
+        || (!b.public_bind_specific() && b.public_port == a.local_port)
+    {
+        return Some(format!(
+            "ports of backend {:?} cross-conflict with backend {:?}",
+            a.id, b.id
+        ));
+    }
+    if a.public_udp_port > 0 && b.public_udp_port > 0 {
+        if a.effective_public_bind() == b.effective_public_bind()
+            && a.public_udp_port == b.public_udp_port
+        {
+            return Some(format!(
+                "public_udp_port {} already used by backend {:?}",
+                a.public_udp_port, b.id
+            ));
+        }
+        if a.effective_local_udp_port() == b.effective_local_udp_port() {
+            return Some(format!(
+                "local_udp_port {} already used by backend {:?}",
+                a.effective_local_udp_port(),
+                b.id
+            ));
+        }
+    }
+    None
+}
+
 /// Validate a whole backend set: per-backend rules plus cross-backend
 /// uniqueness — ids, Crafty UUIDs, non-empty server dirs, and the combined
 /// public+local port space (a local target port may not equal any public
@@ -401,10 +446,6 @@ impl BackendConfig {
 pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
     let mut ids: HashSet<&str> = HashSet::new();
     let mut crafty_ids: HashSet<&str> = HashSet::new();
-    let mut publics: HashSet<(IpAddr, u16)> = HashSet::new();
-    let mut locals: HashSet<u16> = HashSet::new();
-    let mut udp_publics: HashSet<(IpAddr, u16)> = HashSet::new();
-    let mut udp_locals: HashSet<u16> = HashSet::new();
     let mut dirs: HashSet<String> = HashSet::new();
     for b in backends {
         validate_backend(b)?;
@@ -421,48 +462,19 @@ pub fn validate_backend_set(backends: &[BackendConfig]) -> Result<()> {
         if !crafty_ids.insert(&b.crafty_server_id) {
             bail!("duplicate crafty_server_id {}", b.crafty_server_id);
         }
-        if !publics.insert((b.effective_public_bind(), b.public_port)) {
-            bail!("duplicate/conflicting public_port {}", b.public_port);
-        }
-        if !locals.insert(b.local_port) {
-            bail!("duplicate/conflicting local_port {}", b.local_port);
-        }
-        // UDP (Bedrock) port space is separate from TCP, but must be
-        // internally consistent: public listener vs local targets.
-        if b.public_udp_port > 0 {
-            if !udp_publics.insert((b.effective_public_bind(), b.public_udp_port)) {
-                bail!("duplicate/conflicting public_udp_port {}", b.public_udp_port);
-            }
-            let local_udp = b.effective_local_udp_port();
-            if !udp_locals.insert(local_udp) {
-                bail!("duplicate/conflicting local_udp_port {}", local_udp);
-            }
-        }
         let dir = b.server_dir.trim().trim_end_matches('/');
         if !dir.is_empty() && !dirs.insert(dir.to_string()) {
             bail!("duplicate server_dir {dir:?} (backend {})", b.id);
         }
     }
-    // Cross-check public vs local numbers: equal numbers are only safe
-    // when the public listener binds one specific non-loopback address
-    // (the <device IP>:P -> localhost:P shape), which cannot collide
-    // with loopback-only Docker publishes on the same port number.
-    for b in backends {
-        if !b.public_bind_specific() {
-            for o in backends {
-                if b.public_port == o.local_port {
-                    bail!(
-                        "public_port {} of backend {} conflicts with local_port of backend {} \
-                         (set public_bind to a specific LAN IP to allow <IP>:{} -> localhost:{})",
-                        b.public_port, b.id, o.id, b.public_port, b.public_port
-                    );
-                }
-                if b.public_udp_port > 0 && b.public_udp_port == o.effective_local_udp_port() {
-                    bail!(
-                        "public_udp_port {} of backend {} conflicts with local_udp_port of backend {}",
-                        b.public_udp_port, b.id, o.id
-                    );
-                }
+    // Port-space rules (single shared predicate, audit M6): publics key by
+    // (bind IP, port) so a specific-IP bind may share a port number with a
+    // loopback local (D-022); cross-checks only in the non-specific
+    // direction; UDP space checked too.
+    for (i, b) in backends.iter().enumerate() {
+        for o in &backends[i + 1..] {
+            if let Some(reason) = port_space_conflict(b, o) {
+                bail!("{reason}");
             }
         }
     }

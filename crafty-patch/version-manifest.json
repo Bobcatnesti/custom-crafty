@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "updated": "2026-12-21",
+  "pinned_baseline": "4.11.2",
+  "trusted_versions": ["4.11.1", "4.11.2"],
+  "unsupported": [
+    {
+      "match": "alpha",
+      "reason": "4.0.0 alphas predate BaseApiHandler (different auth base); an alpha-specific handler would be required"
+    }
+  ],
+  "families": [
+    {
+      "id": "A",
+      "name": "current",
+      "min": "4.10.0",
+      "max": "4.11.2",
+      "tags_tested": 11,
+      "apply_mode": "git-apply",
+      "verification": "apply+verify on every tag; boot smoke v4.10.8 and v4.11.2",
+      "notes": "Template has server_id.type; load_and_validate exists (4.11+)."
+    },
+    {
+      "id": "B",
+      "name": "legacy template",
+      "min": "4.4.0",
+      "max": "4.9.99",
+      "tags_tested": 23,
+      "apply_mode": "anchor-legacy",
+      "verification": "apply+verify 23/23 (2026-12-21); boot smoke v4.9.0",
+      "notes": "Pre-redesign template; server_type key; shallower switch anchor."
+    },
+    {
+      "id": "C",
+      "name": "list permissions",
+      "min": "4.1.0",
+      "max": "4.3.99",
+      "tags_tested": 11,
+      "apply_mode": "anchor-legacy+shims",
+      "verification": "apply+verify 11/11 (2026-12-21); boot smoke v4.3.2",
+      "notes": "No mask permission helpers (list-based); 4.1-4.2 template uses server_uuid."
+    },
+    {
+      "id": "D",
+      "name": "classic form",
+      "min": "4.0.0",
+      "max": "4.0.99",
+      "tags_tested": 25,
+      "apply_mode": "anchor-legacy+savehook",
+      "verification": "apply+verify 25/25 (2026-12-21); boot smoke v4.0.0-beta",
+      "notes": "Classic POST form save hook; numeric-id logs route; no type key in the oldest templates."
+    }
+  ]
+}

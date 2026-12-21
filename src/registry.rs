@@ -52,8 +52,13 @@ impl RegistryEntry {
             server_dir: String::new(),
             loopback_bind: true,
             bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
-            protocol_version: Some(776),
-            server_version_name: Some("26.2".into()),
+            // No fabricated version seeds (2026-12-21 audit M9): unset
+            // means the backend's own status ping discovers it. The
+            // transfer_host below is required non-empty by validation;
+            // such legacy entries have an empty server_dir and cannot
+            // start until the operator re-registers them anyway.
+            protocol_version: None,
+            server_version_name: None,
             max_players: 20,
             motd: None,
             wake_timeout_secs: 300,

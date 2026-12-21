@@ -444,11 +444,7 @@ impl BackendHandle {
     }
 
     async fn fetch_crafty_running(&self) -> Option<bool> {
-        let r = match self
-            .crafty
-            .server_status(&self.cfg.crafty_server_id)
-            .await
-        {
+        let r = match self.crafty.server_status(&self.cfg.crafty_server_id).await {
             Ok(Some(st)) => Some(st.running),
             _ => None,
         };
@@ -535,9 +531,7 @@ impl BackendHandle {
         if st.is_none() {
             st = crate::bedrock::ping_bedrock("127.0.0.1", port).await;
         }
-        if st.is_none()
-            && crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await
-        {
+        if st.is_none() && crate::bedrock::nethernet_capability_ok("127.0.0.1", port).await {
             // BDS >=26.71: 200 application/json with an empty body. Alive,
             // but nothing to discover: synthesize from cached identity so
             // the SDP gate / server list proceed. update_bedrock_discovery
@@ -747,8 +741,7 @@ impl BackendHandle {
                 );
             }
         }
-        let (name, proto, ver, max, _level, gamemode, uid) =
-            self.bedrock_sleeping_identity().await;
+        let (name, proto, ver, max, _level, gamemode, uid) = self.bedrock_sleeping_identity().await;
         crate::bedrock::build_motd(
             &name,
             proto,
@@ -1359,7 +1352,10 @@ mod tests {
                 transfer_host: "127.0.0.1".into(),
                 server_dir: dir.display().to_string(),
                 loopback_bind: true,
-                bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
+                bind_port: 0,
+                public_udp_port: 0,
+                local_udp_port: 0,
+                public_bind: None,
                 protocol_version: Some(776),
                 server_version_name: Some("26.2".into()),
                 max_players: 20,

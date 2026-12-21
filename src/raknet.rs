@@ -75,7 +75,10 @@ pub mod reliability {
     pub fn has_reliable_index(r: u8) -> bool {
         // Capture (BDS 1.21.44.01): 2,3,4 and 7 carry a reliable index;
         // 6 carries none (it behaves like 5 on the wire).
-        matches!(r, RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
+        matches!(
+            r,
+            RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED
+        )
     }
     pub fn has_sequenced_index(r: u8) -> bool {
         // Capture: class 1 also carries a sequenced index.
@@ -83,11 +86,17 @@ pub mod reliability {
     }
     pub fn has_ordering_index(r: u8) -> bool {
         // Capture: class 1 carries ordering+channel too (7-byte header).
-        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED)
+        matches!(
+            r,
+            UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED
+        )
     }
     pub fn has_channel(r: u8) -> bool {
         // Capture: class 7's 4th byte behaves like a 5-bit channel.
-        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
+        matches!(
+            r,
+            UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED
+        )
     }
     pub fn is_reliable(r: u8) -> bool {
         has_reliable_index(r)
@@ -95,7 +104,11 @@ pub mod reliability {
 }
 
 fn u24le(v: u32) -> [u8; 3] {
-    [(v & 0xff) as u8, ((v >> 8) & 0xff) as u8, ((v >> 16) & 0xff) as u8]
+    [
+        (v & 0xff) as u8,
+        ((v >> 8) & 0xff) as u8,
+        ((v >> 16) & 0xff) as u8,
+    ]
 }
 
 fn read_u24le(b: &[u8]) -> Option<u32> {
@@ -390,7 +403,10 @@ pub fn parse_open_connection_reply_2(b: &[u8]) -> Option<u16> {
 pub enum Datagram {
     Ack(Vec<u32>),
     Nack(Vec<u32>),
-    Data { seq: u32, packets: Vec<(Encapsulated, Option<SplitHeader>)> },
+    Data {
+        seq: u32,
+        packets: Vec<(Encapsulated, Option<SplitHeader>)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1250,7 +1266,14 @@ pub async fn run_raknet_session(
             ordering_channel: 0,
             payload: vec![ID_DISCONNECTION_NOTIFICATION],
         };
-        send_payloads(&back_socket, backend_addr, &mut back_tx, backend_mtu, vec![p]).await;
+        send_payloads(
+            &back_socket,
+            backend_addr,
+            &mut back_tx,
+            backend_mtu,
+            vec![p],
+        )
+        .await;
     }
     // Audit L-A (wiki RakNet Disconnection Notification): mirror the
     // notification to the client too — whichever side ended the
@@ -1262,7 +1285,14 @@ pub async fn run_raknet_session(
             ordering_channel: 0,
             payload: vec![ID_DISCONNECTION_NOTIFICATION],
         };
-        send_payloads(&cfg.public_socket, client_addr, &mut client_tx, client_mtu, vec![p]).await;
+        send_payloads(
+            &cfg.public_socket,
+            client_addr,
+            &mut client_tx,
+            client_mtu,
+            vec![p],
+        )
+        .await;
     }
 }
 
@@ -1290,12 +1320,7 @@ fn next_guid_salt() -> u64 {
     n ^ (crate::bedrock::now_millis() as u64).rotate_left(23) ^ ((std::process::id() as u64) << 32)
 }
 
-async fn retransmit_tick(
-    sock: &UdpSocket,
-    dest: SocketAddr,
-    tx: &mut SenderState,
-    now: Instant,
-) {
+async fn retransmit_tick(sock: &UdpSocket, dest: SocketAddr, tx: &mut SenderState, now: Instant) {
     let mut resend: Vec<Vec<u8>> = Vec::new();
     for (bytes, sent_at) in tx.unacked.values_mut() {
         if now.duration_since(*sent_at) >= Duration::from_millis(400) {
@@ -1328,7 +1353,11 @@ impl DatagramBuilder {
     fn new(mtu: usize) -> Self {
         // 0x84: valid bit + fork bit both observed implementations
         // (BDS and the reference client) set on data datagrams.
-        Self { mtu, cur: vec![0x84, 0, 0, 0], reliable: None }
+        Self {
+            mtu,
+            cur: vec![0x84, 0, 0, 0],
+            reliable: None,
+        }
     }
     fn has_data(&self) -> bool {
         self.cur.len() > 4
@@ -1343,8 +1372,7 @@ impl DatagramBuilder {
         self.cur[2] = s[1];
         self.cur[3] = s[2];
         if self.reliable == Some(true) && tx.unacked.len() < MAX_UNACKED {
-            tx.unacked
-                .insert(seq, (self.cur.clone(), Instant::now()));
+            tx.unacked.insert(seq, (self.cur.clone(), Instant::now()));
         }
         out.push(std::mem::replace(&mut self.cur, vec![0x84, 0, 0, 0]));
         self.reliable = None;
@@ -1478,7 +1506,10 @@ mod tests {
         let enc = encode_address(a);
         assert_eq!(enc.len(), 29);
         assert_eq!(&enc[..5], &[0x06, 0x0a, 0x00, 0xec, 0x5b]);
-        assert_eq!(&enc[9..25], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(
+            &enc[9..25],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        );
         assert_eq!(&enc[25..29], &[0, 0, 0, 0]);
         let (back, used) = decode_address(&enc).unwrap();
         assert_eq!(back, a);
@@ -1576,10 +1607,18 @@ mod tests {
             payload: vec![b],
         };
         assert!(rx.feed(mk(10, 2, 2), None).is_empty());
-        let out: Vec<u8> = rx.feed(mk(11, 0, 0), None).iter().map(|p| p.payload[0]).collect();
+        let out: Vec<u8> = rx
+            .feed(mk(11, 0, 0), None)
+            .iter()
+            .map(|p| p.payload[0])
+            .collect();
         assert_eq!(out, vec![0]);
         assert!(rx.feed(mk(11, 0, 0), None).is_empty()); // duplicate reliable idx
-        let out: Vec<u8> = rx.feed(mk(12, 1, 1), None).iter().map(|p| p.payload[0]).collect();
+        let out: Vec<u8> = rx
+            .feed(mk(12, 1, 1), None)
+            .iter()
+            .map(|p| p.payload[0])
+            .collect();
         assert_eq!(out, vec![1, 2]);
     }
 
@@ -1594,7 +1633,11 @@ mod tests {
             ordering_channel: 0,
             payload: chunk.to_vec(),
         };
-        let sh = |index: u32| SplitHeader { count: 3, index, id: 42 };
+        let sh = |index: u32| SplitHeader {
+            count: 3,
+            index,
+            id: 42,
+        };
         assert!(rx.feed(mk(1, b"hello-"), Some(sh(0))).is_empty());
         assert!(rx.feed(mk(2, b"wor"), Some(sh(1))).is_empty());
         let out = rx.feed(mk(3, b"ld!"), Some(sh(2)));

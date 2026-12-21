@@ -51,7 +51,10 @@ impl RegistryEntry {
             transfer_host: "127.0.0.1".into(),
             server_dir: String::new(),
             loopback_bind: true,
-            bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
+            bind_port: 0,
+            public_udp_port: 0,
+            local_udp_port: 0,
+            public_bind: None,
             // No fabricated version seeds (2026-12-21 audit M9): unset
             // means the backend's own status ping discovers it. The
             // transfer_host below is required non-empty by validation;

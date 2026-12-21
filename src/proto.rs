@@ -112,10 +112,7 @@ fn validate_profile(p: &ProtocolProfile) -> Result<()> {
         bail!("profile protocol must be > 0, got {}", p.protocol);
     }
     if p.version_name.trim().is_empty() || p.version_name.len() > 64 {
-        bail!(
-            "profile {}: version_name must be 1..=64 chars",
-            p.protocol
-        );
+        bail!("profile {}: version_name must be 1..=64 chars", p.protocol);
     }
     // -1 is the "packet absent" sentinel and is only meaningful for the
     // optional packets below; every other id must be a real (>= 0) id.
@@ -439,7 +436,12 @@ pub fn md_profile_from_value(version: &str, protocol: i32, doc: &Value) -> Optio
         names.iter().find_map(|n| m.get(*n).copied())
     }
 
-    fn fields_of(doc: &Value, state: &str, direction: &str, type_name: &str) -> Vec<(String, String)> {
+    fn fields_of(
+        doc: &Value,
+        state: &str,
+        direction: &str,
+        type_name: &str,
+    ) -> Vec<(String, String)> {
         let Some(entry) = doc
             .get(state)
             .and_then(|s| s.get(direction))
@@ -580,9 +582,7 @@ fn load_default_table() -> Result<ProfileTable> {
             return ProfileTable::load(candidate);
         }
     }
-    bail!(
-        "no profiles file found (set profiles_file in frontdoor.toml or FRONTDOOR_PROFILES)"
-    )
+    bail!("no profiles file found (set profiles_file in frontdoor.toml or FRONTDOOR_PROFILES)")
 }
 
 /// Initialise the global profile table from the configured profiles
@@ -961,11 +961,17 @@ mod tests {
         // Empty version name / negative required ids are rejected.
         let mut bad = sample_row(776, 11);
         bad.version_name = String::new();
-        let bad_text = serde_json::to_string(&ProfilesFile { profiles: vec![bad] }).unwrap();
+        let bad_text = serde_json::to_string(&ProfilesFile {
+            profiles: vec![bad],
+        })
+        .unwrap();
         assert!(ProfileTable::parse(&bad_text, None).is_err());
         let mut bad2 = sample_row(776, 11);
         bad2.status_response = -1;
-        let bad2_text = serde_json::to_string(&ProfilesFile { profiles: vec![bad2] }).unwrap();
+        let bad2_text = serde_json::to_string(&ProfilesFile {
+            profiles: vec![bad2],
+        })
+        .unwrap();
         assert!(ProfileTable::parse(&bad2_text, None).is_err());
     }
 
@@ -1019,10 +1025,13 @@ mod tests {
     #[test]
     fn md_profile_from_value_fixture() {
         fn container(fields: &[(&str, &str)]) -> Value {
-            serde_json::json!(["container", fields
-                .iter()
-                .map(|(n, t)| serde_json::json!({"name": n, "type": t}))
-                .collect::<Vec<_>>()])
+            serde_json::json!([
+                "container",
+                fields
+                    .iter()
+                    .map(|(n, t)| serde_json::json!({"name": n, "type": t}))
+                    .collect::<Vec<_>>()
+            ])
         }
         fn packet_value(mappings: &[(&str, i32)]) -> Value {
             let map: serde_json::Map<String, Value> = mappings
@@ -1031,10 +1040,7 @@ mod tests {
                 .collect();
             serde_json::json!(["container", [{"name": "name", "type": ["mapper", {"type": "varint", "mappings": map}]}]])
         }
-        fn types_with(
-            packet: Value,
-            extra: &[(&str, Value)],
-        ) -> serde_json::Map<String, Value> {
+        fn types_with(packet: Value, extra: &[(&str, Value)]) -> serde_json::Map<String, Value> {
             let mut m = serde_json::Map::new();
             m.insert("packet".to_string(), packet);
             for (k, v) in extra {
@@ -1063,11 +1069,7 @@ mod tests {
                 ),
                 (
                     "packet_success",
-                    container(&[
-                        ("uuid", "uuid"),
-                        ("name", "pstring"),
-                        ("sessionId", "uuid"),
-                    ]),
+                    container(&[("uuid", "uuid"), ("name", "pstring"), ("sessionId", "uuid")]),
                 ),
             ],
         );
@@ -1082,7 +1084,10 @@ mod tests {
                 container(&[("name", "pstring"), ("uuid", "uuid")]),
             )],
         );
-        let status_c = types_with(packet_value(&[("server_info", 0), ("ping_response", 1)]), &[]);
+        let status_c = types_with(
+            packet_value(&[("server_info", 0), ("ping_response", 1)]),
+            &[],
+        );
         let status_s = types_with(packet_value(&[("request", 0), ("ping", 1)]), &[]);
         let config_c = types_with(
             packet_value(&[("disconnect", 2), ("keep_alive", 4), ("transfer", 12)]),

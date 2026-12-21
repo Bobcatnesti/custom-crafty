@@ -28,27 +28,28 @@ pub async fn run_listener(
 ) -> Result<()> {
     // Preserve the io::Error chain in the ready signal so callers can
     // classify AddrInUse (PORT_IN_USE warning) instead of stringifying.
-    let listener = match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_port))
-        .await
-        .with_context(|| {
-            format!(
-                "binding backend {} public port {}",
-                backend.cfg.id, backend.cfg.public_port
-            )
-        }) {
-        Ok(l) => {
-            if let Some(tx) = ready {
-                let _ = tx.send(Ok(()));
+    let listener =
+        match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_port))
+            .await
+            .with_context(|| {
+                format!(
+                    "binding backend {} public port {}",
+                    backend.cfg.id, backend.cfg.public_port
+                )
+            }) {
+            Ok(l) => {
+                if let Some(tx) = ready {
+                    let _ = tx.send(Ok(()));
+                }
+                l
             }
-            l
-        }
-        Err(e) => {
-            if let Some(tx) = ready {
-                let _ = tx.send(Err(e));
+            Err(e) => {
+                if let Some(tx) = ready {
+                    let _ = tx.send(Err(e));
+                }
+                return Err(anyhow::anyhow!("listener failed to bind"));
             }
-            return Err(anyhow::anyhow!("listener failed to bind"));
-        }
-    };
+        };
     tracing::info!(backend = %backend.cfg.id, port = backend.cfg.public_port, "listening");
     loop {
         tokio::select! {
@@ -155,7 +156,10 @@ struct LoginStart {
     uuid: [u8; 16],
 }
 
-fn parse_login_start(pkt: &Packet, profile: Option<&crate::proto::ProtocolProfile>) -> Result<LoginStart> {
+fn parse_login_start(
+    pkt: &Packet,
+    profile: Option<&crate::proto::ProtocolProfile>,
+) -> Result<LoginStart> {
     let mut c = Cursor::new(&pkt.data);
     let name = c.string(16).context("parsing login start name")?;
     // 1.20.2+ Login Start carries a UUID; older formats are name-only.
@@ -209,8 +213,30 @@ where
     let client_profile = crate::proto::profile_for(hs_info.protocol);
     match hs_info.intent {
         1 => status_flow(&mut stream, &backend, client_profile).await,
-        2 => login_flow(stream, hs_info, peer_ip, &backend, &limits, false, client_profile).await,
-        3 => login_flow(stream, hs_info, peer_ip, &backend, &limits, true, client_profile).await,
+        2 => {
+            login_flow(
+                stream,
+                hs_info,
+                peer_ip,
+                &backend,
+                &limits,
+                false,
+                client_profile,
+            )
+            .await
+        }
+        3 => {
+            login_flow(
+                stream,
+                hs_info,
+                peer_ip,
+                &backend,
+                &limits,
+                true,
+                client_profile,
+            )
+            .await
+        }
         other => {
             tracing::debug!(intent = other, "unknown handshake intent, closing");
             Ok(())
@@ -229,16 +255,19 @@ where
     // Status packet ids come from the client's profile row; without one
     // the universal 0/1 ids (identical in every protocol) are used.
     let (req_id, resp_id, ping_id, pong_id) = match &profile {
-        Some(p) => (p.status_request, p.status_response, p.status_ping, p.status_pong),
+        Some(p) => (
+            p.status_request,
+            p.status_response,
+            p.status_ping,
+            p.status_pong,
+        ),
         None => (0, 0, 1, 1),
     };
     let req = read_pkt_timeout(stream, 64, 10).await?;
     if req.id == ping_id {
         // Ping-only clients may skip the Status Request entirely and
         // send Ping first (wiki Server List Ping); echo it as Pong.
-        stream
-            .write_all(&frame(pong_id, &req.data))
-            .await?;
+        stream.write_all(&frame(pong_id, &req.data)).await?;
         stream.flush().await?;
         return Ok(());
     }
@@ -247,9 +276,7 @@ where
     }
     let (raw, _running) = backend.status_for_list().await;
     tracing::debug!(backend = %backend.cfg.id, status_len = raw.len(), "status response ready, writing");
-    stream
-        .write_all(&frame(resp_id, &mc_string(&raw)))
-        .await?;
+    stream.write_all(&frame(resp_id, &mc_string(&raw))).await?;
     stream.flush().await?;
     tracing::debug!(backend = %backend.cfg.id, "status response written");
     // Optional ping/pong; clients may also just disconnect after the response.
@@ -257,9 +284,7 @@ where
         tokio::time::timeout(Duration::from_secs(10), read_packet(stream, 64)).await
     {
         if ping.id == ping_id {
-            stream
-                .write_all(&frame(pong_id, &ping.data))
-                .await?;
+            stream.write_all(&frame(pong_id, &ping.data)).await?;
             stream.flush().await?;
         }
     }
@@ -386,7 +411,8 @@ where
     // Asleep: admission gate before any wake.
     let Some(waiting_guard) = backend.try_enter_waiting(limits.max_waiting_per_backend) else {
         let _ = login_disconnect(
-            &mut stream, disc_id,
+            &mut stream,
+            disc_id,
             "The server is starting and the waiting queue is full. Try again in a minute.",
         )
         .await;
@@ -401,7 +427,8 @@ where
             // Internal details stay server-side; the player gets a generic message.
             tracing::warn!(backend = %backend.cfg.id, player = %login.name, error = %internal, "admission check failed internally, failing closed");
             let _ = login_disconnect(
-                &mut stream, disc_id,
+                &mut stream,
+                disc_id,
                 "Could not verify admission. Please try again later.",
             )
             .await;
@@ -466,7 +493,8 @@ where
                         Ok(wl) => {
                             if !wl.contains(&game_profile.uuid) {
                                 let _ = login_disconnect(
-                                    &mut stream, disc_id,
+                                    &mut stream,
+                                    disc_id,
                                     "You are not white-listed on this server!",
                                 )
                                 .await;
@@ -476,7 +504,8 @@ where
                         Err(e) => {
                             tracing::warn!(backend = %backend.cfg.id, error = %e, "whitelist unavailable, failing closed");
                             let _ = login_disconnect(
-                                &mut stream, disc_id,
+                                &mut stream,
+                                disc_id,
                                 "Could not verify the whitelist. Try again later.",
                             )
                             .await;
@@ -496,7 +525,8 @@ where
     // cleanly instead of racing the stop with a fresh wake.
     if matches!(backend.lifecycle(), LifecycleState::Stopping) {
         let _ = login_disconnect(
-            &mut stream, disc_id,
+            &mut stream,
+            disc_id,
             "The server is restarting. Please reconnect in a moment.",
         )
         .await;
@@ -614,7 +644,12 @@ where
     loop {
         if Instant::now() >= ack_deadline {
             tracing::warn!(backend = %backend.cfg.id, player = %player_name, "login acknowledged timed out, disconnecting");
-            let _ = login_disconnect(&mut writer, profile.login_disconnect, "Login timed out. Please reconnect.").await;
+            let _ = login_disconnect(
+                &mut writer,
+                profile.login_disconnect,
+                "Login timed out. Please reconnect.",
+            )
+            .await;
             return Ok(());
         }
         let pkt = tokio::time::timeout(Duration::from_secs(10), read_packet(&mut reader, 4096))
@@ -869,7 +904,10 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: dir.display().to_string(),
             loopback_bind: true,
-            bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
+            bind_port: 0,
+            public_udp_port: 0,
+            local_udp_port: 0,
+            public_bind: None,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,

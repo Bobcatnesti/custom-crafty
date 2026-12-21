@@ -491,7 +491,10 @@ mod tests {
             transfer_host: "127.0.0.1".into(),
             server_dir: server_dir.display().to_string(),
             loopback_bind: true,
-            bind_port: 0, public_udp_port: 0, local_udp_port: 0, public_bind: None,
+            bind_port: 0,
+            public_udp_port: 0,
+            local_udp_port: 0,
+            public_bind: None,
             protocol_version: Some(776),
             server_version_name: Some("26.2".into()),
             max_players: 20,
@@ -535,8 +538,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
         }
         let crafty = Arc::new(
             CraftyClient::new(&CraftyConfig {
@@ -753,18 +755,18 @@ mod tests {
             .unwrap();
             let token_file = base.join("token");
             std::fs::write(&token_file, "test-token-123456").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
-        }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ =
+                    std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600));
+            }
             let crafty = Arc::new(
                 CraftyClient::new(&CraftyConfig {
                     base_url: "http://127.0.0.1:9".into(),
                     token_file: token_file.display().to_string(),
                     allow_insecure_tls: false,
-                exit_when_unreachable_secs: 0,
+                    exit_when_unreachable_secs: 0,
                 })
                 .unwrap(),
             );

@@ -525,7 +525,9 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
         bail!(
             "backend {}: public_port and local_port must differ \
              (or set public_bind to one specific LAN IP to allow <IP>:{} -> localhost:{})",
-            b.id, b.public_port, b.public_port
+            b.id,
+            b.public_port,
+            b.public_port
         );
     }
     if b.local_udp_port > 0 && b.public_udp_port == 0 {
@@ -564,7 +566,10 @@ pub fn validate_backend(b: &BackendConfig) -> Result<()> {
     }
     if let Some(p) = b.protocol_version {
         if p <= 0 {
-            bail!("backend {}: protocol_version seed must be > 0 when set", b.id);
+            bail!(
+                "backend {}: protocol_version seed must be > 0 when set",
+                b.id
+            );
         }
     }
     if let Some(v) = &b.server_version_name {
@@ -948,7 +953,10 @@ transfer_host = "127.0.0.1"
             1,
         );
         let cfg = FrontDoorConfig::from_toml_str(&same_num).unwrap();
-        assert_eq!(cfg.backends[0].effective_public_bind().to_string(), "192.168.1.244");
+        assert_eq!(
+            cfg.backends[0].effective_public_bind().to_string(),
+            "192.168.1.244"
+        );
         assert!(cfg.backends[0].public_bind_specific());
         // Without the specific bind, public == local is rejected.
         let no_bind = GOOD.replacen("public_port = 25565", "public_port = 25566", 1);

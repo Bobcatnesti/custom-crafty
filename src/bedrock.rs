@@ -200,7 +200,11 @@ async fn nethernet_join_http(host: &str, port: u16) -> Option<(String, bool)> {
     );
     stream.write_all(req.as_bytes()).await.ok()?;
     let mut buf = Vec::new();
-    let read = tokio::time::timeout(Duration::from_secs(2), stream.take(65536).read_to_end(&mut buf)).await;
+    let read = tokio::time::timeout(
+        Duration::from_secs(2),
+        stream.take(65536).read_to_end(&mut buf),
+    )
+    .await;
     match read {
         Ok(Ok(_)) => {}
         _ => return None,
@@ -210,7 +214,9 @@ async fn nethernet_join_http(host: &str, port: u16) -> Option<(String, bool)> {
         return None;
     }
     let (head, body) = text.split_once("\r\n\r\n")?;
-    let json_ct = head.to_ascii_lowercase().contains("content-type: application/json");
+    let json_ct = head
+        .to_ascii_lowercase()
+        .contains("content-type: application/json");
     Some((body.to_string(), json_ct))
 }
 
@@ -302,11 +308,10 @@ async fn http_respond(stream: &mut TcpStream, code: u16, reason: &str, ctype: &s
 /// Minimal HTTP exchange for signaling proxying: send raw request,
 /// read the full (bounded) response, return (status, body).
 async fn http_exchange(host: &str, port: u16, request: &[u8]) -> Option<(u16, Vec<u8>)> {
-    let mut stream =
-        tokio::time::timeout(Duration::from_secs(5), TcpStream::connect((host, port)))
-            .await
-            .ok()?
-            .ok()?;
+    let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect((host, port)))
+        .await
+        .ok()?
+        .ok()?;
     let _ = stream.set_nodelay(true);
     stream.write_all(request).await.ok()?;
     let mut buf = Vec::new();
@@ -325,7 +330,10 @@ async fn http_exchange(host: &str, port: u16, request: &[u8]) -> Option<(u16, Ve
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())?;
-    let body_bytes = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+    let body_bytes = if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
         decode_chunked(body.as_bytes())
     } else {
         body.as_bytes().to_vec()
@@ -412,9 +420,7 @@ pub fn rewrite_answer_sdp(
                 if let Ok(ip) = f[4].parse::<std::net::Ipv4Addr>() {
                     if let Ok(port) = f[5].parse::<u16>() {
                         let addr = std::net::SocketAddr::from((ip, port));
-                        if let Some((_, relay_port)) =
-                            mapping.iter().find(|(a, _)| *a == addr)
-                        {
+                        if let Some((_, relay_port)) = mapping.iter().find(|(a, _)| *a == addr) {
                             f[4] = relay_ip.to_string();
                             f[5] = relay_port.to_string();
                             out_lines.push(format!("a=candidate:{}", f.join(" ")));
@@ -483,8 +489,7 @@ pub async fn spawn_udp_relay(
         let mut client_addr: Option<std::net::SocketAddr> = None;
         let mut buf = [0u8; 2048];
         loop {
-            let received =
-                tokio::time::timeout(idle, s.recv_from(&mut buf)).await;
+            let received = tokio::time::timeout(idle, s.recv_from(&mut buf)).await;
             let (n, src) = match received {
                 Ok(Ok(v)) => v,
                 _ => break,
@@ -513,7 +518,14 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
             Ok(Ok(n)) => {
                 buf.extend_from_slice(&chunk[..n]);
                 if buf.len() > 16384 {
-                    http_respond(&mut stream, 431, "Request Header Fields Too Large", "text/plain", "").await;
+                    http_respond(
+                        &mut stream,
+                        431,
+                        "Request Header Fields Too Large",
+                        "text/plain",
+                        "",
+                    )
+                    .await;
                     return;
                 }
                 if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -535,8 +547,7 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
             // fall through to the sleeping response instead. (Probe first:
             // Crafty saying "stopped" alone is the normal asleep case.)
             let probed = backend.probe_nethernet_raw().await;
-            let foreign =
-                probed.is_some() && backend.crafty_running().await == Some(false);
+            let foreign = probed.is_some() && backend.crafty_running().await == Some(false);
             let live = if foreign { None } else { probed };
             if let Some((raw, _st)) = live {
                 // Live: the backend's own server information, verbatim.
@@ -607,14 +618,8 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                     Some(false) => {
                         let msg = backend.port_conflict_msg();
                         tracing::error!(backend = %backend.cfg.id, "{msg}");
-                        http_respond(
-                            &mut stream,
-                            503,
-                            "Service Unavailable",
-                            "text/plain",
-                            &msg,
-                        )
-                        .await;
+                        http_respond(&mut stream, 503, "Service Unavailable", "text/plain", &msg)
+                            .await;
                         return;
                     }
                     _ => break,
@@ -649,12 +654,26 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
             let Some((status, resp_body)) =
                 http_exchange("127.0.0.1", backend.cfg.effective_local_udp_port(), &req).await
             else {
-                http_respond(&mut stream, 502, "Bad Gateway", "text/plain", "backend signaling failed").await;
+                http_respond(
+                    &mut stream,
+                    502,
+                    "Bad Gateway",
+                    "text/plain",
+                    "backend signaling failed",
+                )
+                .await;
                 return;
             };
             if status != 200 {
                 let text = String::from_utf8_lossy(&resp_body).to_string();
-                http_respond(&mut stream, status, "Backend Error", "application/sdp", &text).await;
+                http_respond(
+                    &mut stream,
+                    status,
+                    "Backend Error",
+                    "application/sdp",
+                    &text,
+                )
+                .await;
                 return;
             }
             // Rewrite the answer's host candidates to UDP relays we hold.
@@ -705,14 +724,17 @@ pub async fn run_bedrock_udp(
     // UDP-ready-then-TCP-fails used to report "listening" with dead
     // NetherNet signaling.
     let mut ready = ready;
-    let socket = match UdpSocket::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port))
-        .await
-        .with_context(|| {
-            format!(
-                "binding backend {} Bedrock UDP port {}",
-                backend.cfg.id, backend.cfg.public_udp_port
-            )
-        }) {
+    let socket = match UdpSocket::bind((
+        backend.cfg.effective_public_bind(),
+        backend.cfg.public_udp_port,
+    ))
+    .await
+    .with_context(|| {
+        format!(
+            "binding backend {} Bedrock UDP port {}",
+            backend.cfg.id, backend.cfg.public_udp_port
+        )
+    }) {
         Ok(s) => s,
         Err(e) => {
             if let Some(tx) = ready.take() {
@@ -724,7 +746,12 @@ pub async fn run_bedrock_udp(
     let socket = Arc::new(socket);
     // NetherNet (26.50+) HTTP signaling shares the same public port
     // number over TCP (RakNet-era clients use UDP on the same number).
-    match TcpListener::bind((backend.cfg.effective_public_bind(), backend.cfg.public_udp_port)).await {
+    match TcpListener::bind((
+        backend.cfg.effective_public_bind(),
+        backend.cfg.public_udp_port,
+    ))
+    .await
+    {
         Ok(listener) => {
             let b = backend.clone();
             let mut sd = shutdown.clone();
@@ -1058,7 +1085,9 @@ mod tests {
             );
             sock.write_all(resp.as_bytes()).await.unwrap();
         });
-        let (raw, st) = ping_nethernet_raw("127.0.0.1", port).await.expect("http probe parses");
+        let (raw, st) = ping_nethernet_raw("127.0.0.1", port)
+            .await
+            .expect("http probe parses");
         assert!(raw.contains("BDS-Minimal"));
         assert_eq!(st.server_name, "BDS-Minimal");
         assert_eq!(st.protocol, 786);
@@ -1067,8 +1096,15 @@ mod tests {
         assert_eq!(st.gamemode, "Creative"); // gameType 1
         server.await.unwrap();
         // Sleeping JSON shape (players forced 0 by caller values).
-        let sj: serde_json::Value =
-            serde_json::from_str(&sleeping_join_json("BDS-Minimal", 786, "1.26.66.1", 5, 0, "")).unwrap();
+        let sj: serde_json::Value = serde_json::from_str(&sleeping_join_json(
+            "BDS-Minimal",
+            786,
+            "1.26.66.1",
+            5,
+            0,
+            "",
+        ))
+        .unwrap();
         assert_eq!(sj["players"], 0);
         assert_eq!(sj["maxPlayers"], 5);
         assert_eq!(sj["name"], "BDS-Minimal");
@@ -1102,7 +1138,10 @@ mod tests {
     #[test]
     fn build_motd_sleeping_shape() {
         let m = build_motd("Test BDS", 686, "1.21.0", 0, 5, "777", "Survival", 19132);
-        assert_eq!(m, "MCPE;Test BDS;686;1.21.0;0;5;777;Survival;0;19132;19132;");
+        assert_eq!(
+            m,
+            "MCPE;Test BDS;686;1.21.0;0;5;777;Survival;0;19132;19132;"
+        );
         // GUID derivation is stable per backend identity.
         assert_eq!(server_guid_for("a", "u-1"), server_guid_for("a", "u-1"));
         assert_ne!(server_guid_for("a", "u-1"), server_guid_for("b", "u-1"));
@@ -1114,12 +1153,18 @@ mod tests {
         let backend: std::net::SocketAddr = "172.22.0.2:54321".parse().unwrap();
         let out = rewrite_answer_sdp(sdp, "192.168.1.244", &[(backend, 40001)]);
         // Host v4 candidate rewritten to relay; srflx untouched.
-        assert!(out.contains("a=candidate:1 1 UDP 2122260223 192.168.1.244 40001 typ host"), "{out}");
+        assert!(
+            out.contains("a=candidate:1 1 UDP 2122260223 192.168.1.244 40001 typ host"),
+            "{out}"
+        );
         assert!(out.contains("typ srflx"), "{out}");
         // IPv6 host candidate dropped; c= rewritten; identity/fingerprint intact.
         assert!(!out.contains("2001:db8"), "{out}");
         assert!(out.contains("c=IN IP4 192.168.1.244"), "{out}");
-        assert!(out.contains("a=identity:{\"idp\":\"x\",\"assertion\":\"keep-me\"}"), "{out}");
+        assert!(
+            out.contains("a=identity:{\"idp\":\"x\",\"assertion\":\"keep-me\"}"),
+            "{out}"
+        );
         assert!(out.contains("a=fingerprint:sha-256 AA:BB:CC"), "{out}");
         // Candidate collection sees only the v4 host candidate.
         assert_eq!(collect_host_candidates(sdp), vec![backend]);
@@ -1136,15 +1181,16 @@ mod tests {
             Duration::from_secs(5),
             std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         client.send_to(b"hello-media", relay_addr).await.unwrap();
         let mut buf = [0u8; 2048];
-        let (n, from) = tokio::time::timeout(Duration::from_secs(3), backend_sock.recv_from(&mut buf))
-            .await
-            .unwrap()
-            .unwrap();
+        let (n, from) =
+            tokio::time::timeout(Duration::from_secs(3), backend_sock.recv_from(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
         assert_eq!(&buf[..n], b"hello-media");
         backend_sock.send_to(b"world-media", from).await.unwrap();
         let (n2, _from2) = tokio::time::timeout(Duration::from_secs(3), client.recv_from(&mut buf))

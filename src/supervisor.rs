@@ -229,8 +229,7 @@ impl Supervisor {
                 // A finished Bedrock worker is just as dead as a finished
                 // listener (2026-12-21 audit H1): prune both.
                 .filter(|(_, rt)| {
-                    rt.task.is_finished()
-                        || rt.udp_task.as_ref().is_some_and(|t| t.is_finished())
+                    rt.task.is_finished() || rt.udp_task.as_ref().is_some_and(|t| t.is_finished())
                 })
                 .map(|(id, _)| id.clone())
                 .collect()
@@ -256,12 +255,17 @@ impl Supervisor {
                     if t.is_finished() {
                         match t.await {
                             Ok(Ok(())) => tracing::warn!(backend = %id, "bedrock listener exited"),
-                            Ok(Err(e)) => tracing::error!(backend = %id, error = %e, "bedrock listener failed"),
-                            Err(e) => tracing::error!(backend = %id, error = %e, "bedrock listener task failed"),
+                            Ok(Err(e)) => {
+                                tracing::error!(backend = %id, error = %e, "bedrock listener failed")
+                            }
+                            Err(e) => {
+                                tracing::error!(backend = %id, error = %e, "bedrock listener task failed")
+                            }
                         }
-                        self.lock_inner()
-                            .start_errors
-                            .insert(id.clone(), "bedrock listener exited unexpectedly".to_string());
+                        self.lock_inner().start_errors.insert(
+                            id.clone(),
+                            "bedrock listener exited unexpectedly".to_string(),
+                        );
                     } else {
                         t.abort();
                     }
@@ -366,23 +370,35 @@ impl Supervisor {
         let mut start_err: Option<(String, bool, bool)> = match ready {
             Ok(Ok(Ok(()))) => None,
             Ok(Ok(Err(e))) => Some((format!("{e:#}"), port_in_use(&e), false)),
-            Ok(Err(_)) => Some(("listener exited before signalling readiness".into(), false, false)),
-            Err(_) => Some(("listener did not signal readiness within 5s".into(), false, false)),
+            Ok(Err(_)) => Some((
+                "listener exited before signalling readiness".into(),
+                false,
+                false,
+            )),
+            Err(_) => Some((
+                "listener did not signal readiness within 5s".into(),
+                false,
+                false,
+            )),
         };
         if start_err.is_none() {
             if let Some(rx) = udp_ready_rx.take() {
                 match tokio::time::timeout(Duration::from_secs(5), rx).await {
                     Ok(Ok(Ok(()))) => {}
-                    Ok(Ok(Err(e))) => {
-                        start_err = Some((format!("{e:#}"), port_in_use(&e), true))
-                    }
+                    Ok(Ok(Err(e))) => start_err = Some((format!("{e:#}"), port_in_use(&e), true)),
                     Ok(Err(_)) => {
-                        start_err =
-                            Some(("bedrock listener exited before signalling readiness".into(), false, true))
+                        start_err = Some((
+                            "bedrock listener exited before signalling readiness".into(),
+                            false,
+                            true,
+                        ))
                     }
                     Err(_) => {
-                        start_err =
-                            Some(("bedrock listener did not signal readiness within 5s".into(), false, true))
+                        start_err = Some((
+                            "bedrock listener did not signal readiness within 5s".into(),
+                            false,
+                            true,
+                        ))
                     }
                 }
             }
@@ -396,10 +412,7 @@ impl Supervisor {
                         handle.cfg.public_udp_port,
                     )
                 } else {
-                    (
-                        handle.cfg.effective_public_bind(),
-                        handle.cfg.public_port,
-                    )
+                    (handle.cfg.effective_public_bind(), handle.cfg.public_port)
                 };
                 let what = if is_udp { "Bedrock" } else { "public" };
                 format!(
@@ -967,7 +980,10 @@ impl Supervisor {
             transfer_host: self.enroll.transfer_host.clone(),
             server_dir: hints.server_dir.trim().to_string(),
             loopback_bind: self.enroll.loopback_bind,
-            bind_port: bind_field, public_udp_port: 0, local_udp_port: 0, public_bind: self.enroll.public_bind.clone(),
+            bind_port: bind_field,
+            public_udp_port: 0,
+            local_udp_port: 0,
+            public_bind: self.enroll.public_bind.clone(),
             protocol_version: self.enroll.protocol_version,
             server_version_name: version_name,
             max_players: 20,

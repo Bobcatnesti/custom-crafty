@@ -254,6 +254,44 @@ sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD update
 - [ ] Docker shape only: admin `bind` = gateway IP (§2a/§6), compose publishes the `bind_port_base` range
   (§§6/9).
 
+### 4b. Alternative: run Front Door from the container image
+
+The repo also packages Front Door itself as a container (`Dockerfile`;
+build/publish details in [packaging/README.md](../packaging/README.md)). Crafty
+stays in its own container/install, so the Crafty-side steps (§3, §5, §8) do not
+change. This is an alternative to the binary + systemd layout above, not a
+replacement for it.
+
+```bash
+docker build -t frontdoor:0.1.0 .
+docker run -d --name frontdoor --restart unless-stopped \
+  -p 25565:25565 \
+  -p 127.0.0.1:26565:26565 \
+  -v /etc/frontdoor/frontdoor.toml:/etc/frontdoor/frontdoor.toml:ro \
+  -v /etc/frontdoor/crafty-token.txt:/etc/frontdoor/crafty-token.txt:ro \
+  -v /etc/frontdoor/admin-token.txt:/etc/frontdoor/admin-token.txt:ro \
+  -v frontdoor-state:/var/lib/frontdoor \
+  -v /path/to/crafty/servers:/crafty/servers \
+  frontdoor:0.1.0
+```
+
+Differences you must account for (the host install does not have them):
+
+- The container runs as uid **10001** (`frontdoor`): token files must be
+  `0600` and readable by that uid.
+- `server_dir` is the path **inside the container**. Mount the Crafty servers
+  tree at a known path (`/crafty/servers` above) and use
+  `/crafty/servers/<uuid>` in the TOML.
+- `state_file` and `profiles_file` must be on writable mounts
+  (`/var/lib/frontdoor/…`; the image ships `/opt/frontdoor/profiles.json`).
+- Set `loopback_bind = false` for Minecraft servers running in other
+  containers: `127.0.0.1` inside the Front Door container is not the host.
+- Publish one TCP port per Java backend (UDP + TCP for Bedrock). Keep the admin
+  port on `127.0.0.1` at the host side; inside the container the admin API may
+  bind `0.0.0.0` because the publish restricts it.
+- Crafty's handler reaches the admin API through the host gateway
+  (`host.docker.internal`, §2a), not `127.0.0.1`.
+
 ## 5. Provision Crafty access (one-time)
 
 Front Door needs a **scoped** Crafty API key limited to lifecycle actions on enrolled servers — never the

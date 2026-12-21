@@ -31,12 +31,31 @@ then build/configure Front Door (§§4–7), enroll (§8), and verify a real fir
 
 | Component | Requirement |
 |---|---|
-| Crafty Controller | **4.11.2** (current upstream release, 2026-12-16; **4.11.1 remains trusted**). The patch applies+verifies on both, and every tag of family A (4.10.0–4.11.2) has apply+verify evidence ([crafty-patch/version-manifest.json](../crafty-patch/version-manifest.json)); §3's version gate trusts only 4.11.1/4.11.2 unless you deliberately override with `--allow-untested`. Version-pin history: [DECISIONS.md](DECISIONS.md) D-002. Minecraft Java + Bedrock servers only. |
-| Rust toolchain | Stable via rustup (user-local install is fine, no admin rights). The project sets `rust-version = "1.85"` in `Cargo.toml` — older toolchains fail with cryptic errors. Build machine only; the deploy host needs no Rust. |
-| Python 3 | For `tools/provision-frontdoor-user.py` and `crafty-patch/reapply.py` (both stdlib-only). |
-| git, curl, openssl | Clone/apply commands, API smoke tests, token generation. |
-| Docker + compose | Shape §2a only. |
-| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the Crafty image ships JDK 8/11/17/21/25 (container image contents; the portable matrix JDKs in `tools/setup_matrix_jdks.sh` are 8/17/21/25) — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
+| Crafty Controller | **4.11.2** (current upstream release, 2026-12-16; 4.11.1 remains trusted) |
+| Rust toolchain | Stable via rustup; project sets `rust-version = "1.85"` (build machine only) |
+| Python 3 | For the provisioner and `reapply.py` (both stdlib-only) |
+| git, curl, openssl | Clone/apply commands, API smoke tests, token generation |
+| Docker + compose | Shape §2a only |
+| Era JDKs | Per-server era JDK (Docker: from the Crafty image; same-host: install it) |
+
+### Details
+
+- **Crafty Controller** — The patch applies+verifies on 4.11.2 and 4.11.1, and every tag of family A
+  (4.10.0–4.11.2) has apply+verify evidence
+  ([crafty-patch/version-manifest.json](../crafty-patch/version-manifest.json)); §3's version gate trusts only
+  4.11.1/4.11.2 unless you deliberately override with `--allow-untested`. Version-pin history:
+  [DECISIONS.md](DECISIONS.md) D-002. Minecraft Java + Bedrock servers only.
+- **Rust toolchain** — Stable via rustup (user-local install is fine, no admin rights). The project sets
+  `rust-version = "1.85"` in `Cargo.toml` — older toolchains fail with cryptic errors. Build machine only; the
+  deploy host needs no Rust.
+- **Python 3** — Needed by `tools/provision-frontdoor-user.py` and `crafty-patch/reapply.py` (both
+  stdlib-only).
+- **git, curl, openssl** — Clone/apply commands, API smoke tests, token generation.
+- **Docker + compose** — Only needed for shape §2a.
+- **Era JDKs** — Docker shape: pick the era JDK per server in Crafty (`java_selection`); the Crafty image
+  ships JDK 8/11/17/21/25 (container image contents; the portable matrix JDKs in
+  `tools/setup_matrix_jdks.sh` are 8/17/21/25) — verify the era you run is offered (`java -version` in the
+  container) instead of assuming. Same-host shape: install the era JDK yourself.
 
 OS: **Linux x86_64 is the supported deploy target** (both shapes below are documented/tested there). The
 binary can also be built for same-host dev use on Windows/macOS (Windows needs the MSVC C++ build tools for
@@ -172,7 +191,8 @@ into a running stock container. That survives `docker restart` but **not** a rec
 name (there is no canonical `crafty` name):
 
 ```bash
-docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
+docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py \
+  <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
 docker cp <clone>/app/classes/web/routes/api/api_handlers.py             <your-container>:/crafty/app/classes/web/routes/api/api_handlers.py
 docker cp <clone>/app/frontend/templates/panel/server_config.html        <your-container>:/crafty/app/frontend/templates/panel/server_config.html
 docker cp <clone>/app/frontend/templates/panel/credits.html              <your-container>:/crafty/app/frontend/templates/panel/credits.html
@@ -302,7 +322,9 @@ token_file = "/etc/frontdoor/admin-token.txt"   # required whenever bind is set;
 enabled = true            # required for Config-page auto-enroll (§8)
 transfer_host = "192.168.1.10"   # host/IP players use in Transfer packets (must be reachable BY players)
 loopback_bind = true      # same-host. Docker shape: false (allocate + journal bind_port)
-port_mode = "allocate"    # "allocate" (FD picks ports) or "crafty" (bind/local follow the Crafty record port; public = record only with `public_bind`)
+# port_mode: "allocate" (FD picks ports) or "crafty" (bind/local follow the Crafty record port;
+# public = record only with `public_bind`)
+port_mode = "allocate"
 # public_port_base = 25700   # optional; defaults shown. Public ports allocated from here…
 # bind_port_base = 25600     # …and backend bind ports from here. Size your compose publish range to match.
 
@@ -333,26 +355,68 @@ Provisioner `--insecure` is the CLI equivalent for that tool.
 
 Field semantics (complete list — anything not here doesn't exist):
 
-| Area | Field | Default / notes |
-|---|---|---|
-| top | `state_file` | JSON registry of enrolled backends (backup it, §11). TOML backends are seeds reconciled into it at startup. |
-| top | `profiles_file` | Packet IDs/era flags per protocol. Missing rows auto-created from status pings (`auto_generated` candidates — §12). |
-| `[crafty]` | `base_url`, `token_file`, `allow_insecure_tls` | Token read once at startup (restart FD after rotating it). |
-| `[crafty]` | `exit_when_unreachable_secs` | Default **0 = disabled**: Front Door keeps running (sleeping status from cache) while Crafty is down. Set >0 (e.g. 60) to couple lifecycles: if Crafty's health endpoint is unreachable continuously for that long, Front Door exits cleanly (code 0) — with systemd `Restart=on-failure` it then **stays down** until you start it again with Crafty. Live-tested 2026-12-16 (container stop → clean FD exit ~threshold; container start + FD start → healthy). |
-| `[admin]` | `bind` (omit = **disabled**), `port`, `token_file` | Token required for any bind, 0600, ≥8 chars. |
-| `[limits]` | `max_total_connections`, `max_waiting_per_backend` | Defaults **1000 / 50**. |
-| `[runtime]` | `worker_threads` | Optional Tokio worker count; leave unset unless measured (D-015). |
-| `[enroll]` | `enabled`, `transfer_host`, `loopback_bind`, `port_mode` | `allocate` + Docker (`loopback_bind=false`): bind allocated from `bind_port_base`, public allocated from `public_port_base` (public = bind if `public_bind` is set), journal = bind port, Crafty record synced to it. `allocate` + loopback (`loopback_bind=true`): bind = `bind_port_hint` (required), public allocated (public = hint if `public_bind` is set). `crafty`: bind/local = Crafty record port; public = record only when `public_bind` is set, otherwise allocated from `public_port_base` (Front Door only wakes/stops). |
-| `[enroll]` | `public_port_base`, `bind_port_base` | Defaults **25700 / 25600**. |
-| `[enroll]` / backend | `public_bind` | Optional specific IP for the public listener. In `crafty` mode this is what makes public == record port legal; a specific non-loopback IP may also reuse a publish-range number (D-022) — never bind `0.0.0.0` into the Docker range. |
-| backend | `id`, `name`, `crafty_server_id`, `server_dir` | Identity + host paths. |
-| backend | `public_port`, `local_port`, `bind_port` | `bind_port` unset/0 = `local_port`. Docker offset publish (`host 25666 → container 25565`): `local_port = 25666`, `bind_port = 25565`. Must be settable or such publishes are inexpressible. |
-| backend | `wake_timeout_secs`, `idle_timeout_secs`, `auto_shutdown`, `max_players` | Defaults **300 / 300 / true / 20** (the worked example above sets wake to 240). Hold wait; idle-stop policy (UI minutes ↔ Rust seconds). |
-| backend | `loopback_bind` | `true` = same-host (journal writes `server-ip=127.0.0.1`); `false` = Docker (blank `server-ip`, journals `bind_port`). |
-| `[enroll]` | `protocol_version`, `version_name` | Optional seeds for auto-enrolled backends' sleeping status before first discovery (otherwise a minimal stub until the first ping). |
-| backend | `transfer_host` | Overrides `[enroll]` for this backend. |
-| backend | `protocol_version`, `server_version_name`, `motd` | Optional seeds for the sleeping status before first discovery (otherwise the first sleeping entry is a minimal stub until the backend runs once). |
-| backend (Bedrock) | `public_udp_port`, `local_udp_port` | `0` = disabled / same-as-public. Same number serves RakNet UDP + NetherNet TCP signaling (TCP/UDP spaces are separate — sharing the number across transports is by design). Same-host shapes need public ≠ effective local UDP (config validation enforces it unless `public_bind` is a specific non-loopback IP). |
+### Top-level keys
+
+- **`state_file`** — JSON registry of enrolled backends (backup it, §11). TOML backends are seeds reconciled
+  into it at startup.
+- **`profiles_file`** — Packet IDs/era flags per protocol. Missing rows auto-created from status pings
+  (`auto_generated` candidates — §12).
+
+### `[crafty]`
+
+- **`base_url`, `token_file`, `allow_insecure_tls`** — Token read once at startup (restart FD after rotating
+  it).
+- **`exit_when_unreachable_secs`** (default **0 = disabled**) — Front Door keeps running (sleeping status from
+  cache) while Crafty is down. Set >0 (e.g. 60) to couple lifecycles: if Crafty's health endpoint is
+  unreachable continuously for that long, Front Door exits cleanly (code 0) — with systemd
+  `Restart=on-failure` it then **stays down** until you start it again with Crafty. Live-tested 2026-12-16
+  (container stop → clean FD exit ~threshold; container start + FD start → healthy).
+
+### `[admin]`
+
+- **`bind`** (omit = **disabled**), **`port`**, **`token_file`** — Token required for any bind, 0600, ≥8 chars.
+
+### `[limits]`
+
+- **`max_total_connections`, `max_waiting_per_backend`** — Defaults **1000 / 50**.
+
+### `[runtime]`
+
+- **`worker_threads`** — Optional Tokio worker count; leave unset unless measured (D-015).
+
+### `[enroll]`
+
+- **`enabled`, `transfer_host`, `loopback_bind`, `port_mode`** — `allocate` + Docker (`loopback_bind=false`):
+  bind allocated from `bind_port_base`, public allocated from `public_port_base` (public = bind if
+  `public_bind` is set), journal = bind port, Crafty record synced to it. `allocate` + loopback
+  (`loopback_bind=true`): bind = `bind_port_hint` (required), public allocated (public = hint if
+  `public_bind` is set). `crafty`: bind/local = Crafty record port; public = record only when `public_bind`
+  is set, otherwise allocated from `public_port_base` (Front Door only wakes/stops).
+- **`public_port_base`, `bind_port_base`** — Defaults **25700 / 25600**.
+- **`public_bind`** (also a backend field) — Optional specific IP for the public listener. In `crafty` mode
+  this is what makes public == record port legal; a specific non-loopback IP may also reuse a publish-range
+  number (D-022) — never bind `0.0.0.0` into the Docker range.
+- **`protocol_version`, `version_name`** — Optional seeds for auto-enrolled backends' sleeping status before
+  first discovery (otherwise a minimal stub until the first ping).
+
+### `[[backends]]`
+
+- **`id`, `name`, `crafty_server_id`, `server_dir`** — Identity + host paths.
+- **`public_port`, `local_port`, `bind_port`** — `bind_port` unset/0 = `local_port`. Docker offset publish
+  (`host 25666 → container 25565`): `local_port = 25666`, `bind_port = 25565`. Must be settable or such
+  publishes are inexpressible.
+- **`wake_timeout_secs`, `idle_timeout_secs`, `auto_shutdown`, `max_players`** — Defaults
+  **300 / 300 / true / 20** (the worked example above sets wake to 240). Hold wait; idle-stop policy (UI
+  minutes ↔ Rust seconds).
+- **`loopback_bind`** — `true` = same-host (journal writes `server-ip=127.0.0.1`); `false` = Docker (blank
+  `server-ip`, journals `bind_port`).
+- **`transfer_host`** — Overrides `[enroll]` for this backend.
+- **`protocol_version`, `server_version_name`, `motd`** — Optional seeds for the sleeping status before first
+  discovery (otherwise the first sleeping entry is a minimal stub until the backend runs once).
+- **Bedrock: `public_udp_port`, `local_udp_port`** (backend) — `0` = disabled / same-as-public. Same number
+  serves RakNet UDP + NetherNet TCP signaling (TCP/UDP spaces are separate — sharing the number across
+  transports is by design). Same-host shapes need public ≠ effective local UDP (config validation enforces it
+  unless `public_bind` is a specific non-loopback IP).
 
 ⚠ **Bedrock auto-enroll limitation:** flipping the switch enrolls a Java-shaped backend
 (`public_udp_port = 0`) — no Bedrock listener spawns until you add the UDP fields above. If the backend was
@@ -425,13 +489,27 @@ backends cannot be unregistered via API by design (startup would resurrect them)
 
 ## 9. Ports & firewall
 
-| Listener | Default | Notes |
-|---|---|---|
-| Player-facing TCP per backend | allocated from `public_port_base` (**25700**), except `crafty` mode with `public_bind` set (public = Crafty record port) | Must **never** collide with the Docker publish range (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback `public_bind` IP may reuse a range number (D-022). |
-| Backend local TCP | `bind_port_base` (**25600**) in allocate+Docker mode (`loopback_bind=false`); allocate+loopback uses the Crafty record port as `bind_port_hint` | Loopback (same-host) or container-published (Docker) only. Never bind `0.0.0.0` publicly. |
-| Bedrock | manual — `public_udp_port` must be set per backend (auto-enroll leaves it `0` = disabled, §6) | UDP listener + same number (TCP signaling); publish both UDP+TCP in compose for container BDS. |
-| Admin API | off unless `[admin] bind` set (`26565` in examples) | Loopback or Docker gateway only. **Never** forward it at your router. |
-| Crafty API | your Crafty bind | **Never public.** Front Door reaches it over LAN/localhost with the scoped token. |
+| Listener | Default |
+|---|---|
+| Player-facing TCP per backend | `public_port_base` (**25700**) |
+| Backend local TCP | `bind_port_base` (**25600**, allocate+Docker) |
+| Bedrock | manual `public_udp_port` (auto-enroll: `0` = disabled) |
+| Admin API | off unless `[admin] bind` set (`26565` in examples) |
+| Crafty API | your Crafty bind |
+
+### Port details
+
+- **Player-facing TCP per backend** — Allocated from `public_port_base` (**25700**), except `crafty` mode with
+  `public_bind` set (public = Crafty record port). Must **never** collide with the Docker publish range
+  (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback
+  `public_bind` IP may reuse a range number (D-022).
+- **Backend local TCP** — `bind_port_base` (**25600**) in allocate+Docker mode (`loopback_bind=false`);
+  allocate+loopback uses the Crafty record port as `bind_port_hint`. Loopback (same-host) or
+  container-published (Docker) only. Never bind `0.0.0.0` publicly.
+- **Bedrock** — `public_udp_port` must be set per backend (auto-enroll leaves it `0` = disabled, §6). UDP
+  listener + same number (TCP signaling); publish both UDP+TCP in compose for container BDS.
+- **Admin API** — Loopback or Docker gateway only. **Never** forward it at your router.
+- **Crafty API** — **Never public.** Front Door reaches it over LAN/localhost with the scoped token.
 
 Router/host firewall: forward **only** Front Door's public ports (TCP, plus UDP+TCP for Bedrock). Never
 forward admin, the backend/publish range, or Crafty. On the host firewall, allow the public ports from the
@@ -496,18 +574,39 @@ failure recorded as `start_error` (enroll returns 409) while other backends keep
 
 ## 13. Troubleshooting
 
-| Symptom | Likely cause / fix |
-|---|---|
-| Panel switch shows "Unavailable" | Admin API unreachable/unconfigured from Crafty. Check, in order: FD running; `frontdoor-admin-url.txt` correct; `[admin] bind` matches the shape (Docker = gateway IP, **not** loopback — §2a); token strings **match** on both sides (not just present), files 0600 **and readable by the in-container `crafty` user**; `extra_hosts` present. Note "not enrolled" is also reported honestly before first enable. |
-| Switch flips (and Saves) but server never enrolls | `[enroll] enabled` false; automation role missing (provisioner must run **before** first flip, §5); wrong `frontdoor-server-dir-prefix` (auto-register falls back to the in-container path FD-on-host can't see); renamed role vs `FRONTDOOR_ROLE_NAME` (env-only in the handler, no config-file fallback — in the Docker shape keep the provisioner's default role name, since container env is stripped, §5). Check Crafty audit log + FD logs. |
-| Startup bail: `at least one [[backends]] entry is required` | Enroll-only config with no seed backend. Keep ≥1 `[[backends]]` forever (§4). |
-| `FRONTDOOR_PORT_IN_USE` in panel | The backend's **public listener** port is already taken (D-024): another FD backend, or docker-proxy holding a range port. Free it or change allocation; that backend is refused (409 + `start_error`) while others run. |
-| Player refused although something answers the backend port | Wrong-server guardrail (D-025): Crafty says this backend is **not running**, so FD refuses to relay to whatever squats its port. Protective — find and kill the squatter; don't "fix" FD. (Distinct symptom from `PORT_IN_USE`.) |
-| Players hang in "logging in…" then drop / reconnect | Expected on pre-transfer eras and protocol mismatch (wake-then-reconnect, §10). Else: backend failed to start (Crafty console; era JDK via `java_selection`), wake slower than `wake_timeout_secs` (first boot/worldgen), admission kick (whitelist/online-mode — §16), or `transfer_host` unreachable from the client. |
-| Server never idle-stops | `auto_shutdown` off (Config page), or players still connected. UI shows minutes; Rust config is seconds. |
-| Sleeping entry shows wrong name/version | Stale last-seen cache. Delete `<id>-last-seen.json` **while FD is stopped**, then start FD (the cache is loaded once at startup — deleting under a running FD changes nothing until restart), or just start the backend once so discovery refreshes. |
-| Crafty wedged (start issued, nothing launches) | Known Crafty command-consumer flake (simultaneous starts can wedge it). Restart the container (`docker restart <your-container>`, stagger starts); patch files in the container layer survive, data volume untouched. The test runner handles this automatically. |
-| TLS errors to Crafty API | Stock Crafty = self-signed. Private/LAN: `allow_insecure_tls = true` (§6). Verification-on requires a publicly-trusted cert on Crafty whose SAN matches `base_url`; there is no custom-CA/system-store option in the client. |
+- **Panel switch shows "Unavailable"** — Admin API unreachable/unconfigured from Crafty. Check, in order: FD
+  running; `frontdoor-admin-url.txt` correct; `[admin] bind` matches the shape (Docker = gateway IP, **not**
+  loopback — §2a); token strings **match** on both sides (not just present), files 0600 **and readable by the
+  in-container `crafty` user**; `extra_hosts` present. Note "not enrolled" is also reported honestly before
+  first enable.
+- **Switch flips (and Saves) but server never enrolls** — `[enroll] enabled` false; automation role missing
+  (provisioner must run **before** first flip, §5); wrong `frontdoor-server-dir-prefix` (auto-register falls
+  back to the in-container path FD-on-host can't see); renamed role vs `FRONTDOOR_ROLE_NAME` (env-only in the
+  handler, no config-file fallback — in the Docker shape keep the provisioner's default role name, since
+  container env is stripped, §5). Check Crafty audit log + FD logs.
+- **Startup bail: `at least one [[backends]] entry is required`** — Enroll-only config with no seed backend.
+  Keep ≥1 `[[backends]]` forever (§4).
+- **`FRONTDOOR_PORT_IN_USE` in panel** — The backend's **public listener** port is already taken (D-024):
+  another FD backend, or docker-proxy holding a range port. Free it or change allocation; that backend is
+  refused (409 + `start_error`) while others run.
+- **Player refused although something answers the backend port** — Wrong-server guardrail (D-025): Crafty
+  says this backend is **not running**, so FD refuses to relay to whatever squats its port. Protective — find
+  and kill the squatter; don't "fix" FD. (Distinct symptom from `PORT_IN_USE`.)
+- **Players hang in "logging in…" then drop / reconnect** — Expected on pre-transfer eras and protocol
+  mismatch (wake-then-reconnect, §10). Else: backend failed to start (Crafty console; era JDK via
+  `java_selection`), wake slower than `wake_timeout_secs` (first boot/worldgen), admission kick
+  (whitelist/online-mode — §16), or `transfer_host` unreachable from the client.
+- **Server never idle-stops** — `auto_shutdown` off (Config page), or players still connected. UI shows
+  minutes; Rust config is seconds.
+- **Sleeping entry shows wrong name/version** — Stale last-seen cache. Delete `<id>-last-seen.json` **while FD
+  is stopped**, then start FD (the cache is loaded once at startup — deleting under a running FD changes
+  nothing until restart), or just start the backend once so discovery refreshes.
+- **Crafty wedged (start issued, nothing launches)** — Known Crafty command-consumer flake (simultaneous
+  starts can wedge it). Restart the container (`docker restart <your-container>`, stagger starts); patch
+  files in the container layer survive, data volume untouched. The test runner handles this automatically.
+- **TLS errors to Crafty API** — Stock Crafty = self-signed. Private/LAN: `allow_insecure_tls = true` (§6).
+  Verification-on requires a publicly-trusted cert on Crafty whose SAN matches `base_url`; there is no
+  custom-CA/system-store option in the client.
 
 ## 14. Repairing the Crafty patch after a Crafty update
 
@@ -590,7 +689,8 @@ Bake the four files into the image you deploy from (durable), or — dev/test co
 restart (they survive restart, not recreate; use YOUR container name):
 
 ```bash
-docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
+docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py \
+  <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
 docker cp <clone>/app/classes/web/routes/api/api_handlers.py             <your-container>:/crafty/app/classes/web/routes/api/api_handlers.py
 docker cp <clone>/app/frontend/templates/panel/server_config.html        <your-container>:/crafty/app/frontend/templates/panel/server_config.html
 docker cp <clone>/app/frontend/templates/panel/credits.html              <your-container>:/crafty/app/frontend/templates/panel/credits.html

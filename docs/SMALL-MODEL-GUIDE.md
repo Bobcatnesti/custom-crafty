@@ -16,7 +16,9 @@ adapted to *any* project/infrastructure, see
   Wyse mini-PC reachable by `ssh wyse-muse`, is optional; ignore it unless
   you have one. The same commands run in both places.)
 - Install tools **user-local, no admin rights**: Rust via rustup (recipe 1),
-  Java via a portable JDK folder (recipe 3). Docker is **not** needed.
+  Java via a portable JDK folder (recipes 2–3). Docker is **not** needed for
+  unit tests or the stub-Crafty matrix (recipes 1 and 3) — only the
+  real-Crafty bot sweep needs an isolated Crafty + Docker.
 - **Sequence heavy jobs on this computer:** edit → unit tests → pause the
   model → one live Minecraft test → restart the model. Never run the model
   and a Minecraft server at the same time (CPU/RAM contention, flaky tests).
@@ -57,7 +59,9 @@ On **this computer**, in the repo root. First time only: if `cargo --version`
 fails, install Rust user-local (no admin rights, ~1 GB free disk):
 
 - Windows: download `rustup-init.exe` from <https://rustup.rs>, run it,
-  choose the default install, then open a **new** terminal.
+  choose the default install, then open a **new** terminal. The default
+  MSVC toolchain also needs the Visual Studio C++ build tools (`link.exe`)
+  — without them the build stops at link time.
 - Linux/macOS: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
 
 Then, every time:
@@ -67,7 +71,8 @@ cargo test
 cargo clippy --all-targets
 ```
 
-Good result: `test result: ok.` and clippy finishes with **no warnings**.
+Good result: `test result: ok.` (73 tests at 2026-12-21) and clippy
+finishes with **no warnings**.
 If tests fail: read the first failure only, fix that one thing, re-run.
 If the same test fails 3 times, stop and ask the human.
 
@@ -92,7 +97,7 @@ Pick the Java version for this Minecraft version (era table):
 |---|---|---|
 | 26.1 and newer | 775+ | `jdk25` |
 | 1.20.5 – 1.21.x | 766–774 | `jdk21` |
-| 1.17 – 1.20.4 | 764–765, 755–756, 757–763 | `jdk17` |
+| 1.17 – 1.20.4 | 755–765 | `jdk17` |
 | 1.16.5 and older | 754 and below | `jdk8` |
 
 Command (example: 1.20.6, protocol 766, Java 21) — run on **this computer**
@@ -123,7 +128,9 @@ uv run python tools/extract_profile.py 1.20.6 --protocol 766 --source md \
 ## Recipe 3 — Live-test one version (the real proof)
 
 On **this computer** (pause the model and close heavy apps first; or on a
-second machine if you have one — same commands). You need a Java binary
+second machine if you have one — same commands). Build the debug binary the
+runner launches by default first: `cargo build` (it uses
+`target/debug/frontdoor`; `--bin` overrides). You need a Java binary
 of the era from the table above: check `java -version`, or unpack a
 portable Temurin JDK zip into `~/dev/mc-matrix/jdks/jdk21/` (the layout
 `tools/setup_matrix_jdks.sh` and `matrix_batch.py` expect; no admin
@@ -181,7 +188,7 @@ Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` / `CRAFTY_BOT_PASS` in the outpu
    matching `TESTED` row (`TESTED (fake client)` for matrix runs,
    `TESTED (bot player, real Crafty)` for the bot sweep). Never write TESTED from memory — only from
    PASS output you actually saw.
-2. In `docs/MILESTONES.md` (M8 section): add it to the passed list.
+2. In `docs/MILESTONES.md` (M8 section): record it in the M8 evidence text.
 3. In `profiles.json`: if the row says `"auto_generated": true`, set it to
    `false` only after the live pass (use `tools/merge_profiles.py
    --candidates <candidate-file> --verified <protocol>` — `--candidates`
@@ -245,9 +252,9 @@ Never change these flags without jar/minecraft-data evidence + a live test.
 - Do not commit downloaded jars, logs, tokens, or `target/` build output.
 - Do not claim Bedrock support beyond the verified table: RakNet-era is
   TESTED (fake + library client), NetherNet-era is PARTIAL (status/signaling
-  proven; a full WebRTC session needs a real signed-in client) — see
-  ARCHITECTURE.md Bedrock section. Java rows without a live PASS are
-  candidates, not support.
+  proven and a real signed-in client join VERIFIED 2026-12-21; the automated
+  fake-client session is still gated) — see ARCHITECTURE.md Bedrock section.
+  Java rows without a live PASS are candidates, not support.
 
 ## Where the deep answers live
 

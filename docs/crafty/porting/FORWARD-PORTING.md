@@ -9,17 +9,18 @@ matrix: [../BRANCH-STRATEGY.md](../BRANCH-STRATEGY.md). Repair manual for the
 current base: [../../INSTALL.md](../../INSTALL.md) §14.
 
 Upstream is `https://gitlab.com/crafty-controller/crafty-4` (GPL-3.0).
-All numbers below were measured on 2026-12-21 against the upstream clone
-`~/dev/crafty-fp` (75 v4 tags, HEAD `v4.11.2`) unless a source is cited.
+All numbers below were measured on 2026-12-21 against upstream (the clone
+`~/dev/crafty-fp`, 75 v4 tags, HEAD `v4.11.2`, or GitLab's API/raw files)
+unless a source is cited.
 
 ## 1. How much effort a release costs
 
 | Release kind | Example | What actually changed in our integration files | Effort |
 |---|---|---|---|
-| **Patch release** (same minor) | v4.11.1 → v4.11.2 | 2 of 10: `base_api_handler.py` +85/−11 (orjson→stdlib `json` + JSON parse hardening), `base_handler.py` +4. Templates and `api_handlers.py` **untouched**. Patch applied+verified; boot smoke PASSED. | **~1–2 h** (apply + smoke + gate/docs bump). Up to a day if the base-handler change breaks a contract the handler uses. |
-| **Upcoming `dev` (4.11.3)** | v4.11.2 → `origin/dev` | **None** of the 10 integration files changed (`git diff v4.11.2..origin/dev --stat -- <files>` empty; `origin/dev` was at `f04d3ac7`, "Prepare 4.11.3 release base"). | Near zero until dev moves further. |
-| **Minor release** | v4.10.8 → v4.11.0 | 6 of 10: `base_api_handler.py` +90, `base_handler.py` +46, `api_handlers.py` +44, `servers_controller.py` +15/−?, `management_controller.py` +18, `credits.html` +5. This is where `load_and_validate` appeared (4.11 probe). | **~0.5–2 days**: diff review, maybe anchor/shim work, boot smoke, then INSTALL §14.6 live checklist. |
-| **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | `server_config.html` 210 lines rewritten (Family B→A redesign), `api_handlers.py` 27, `servers_controller.py` 27, `credits.html` 18, `management_controller.py` 6. | **~2–5 days**: re-derive anchors and snippet selection, full live checklist. |
+| **Patch release** (same minor) | v4.11.1 → v4.11.2 | 2 of 10: `base_api_handler.py` +76/−9 (orjson→stdlib `json` + JSON parse hardening), `base_handler.py` +2/−2. Templates and `api_handlers.py` **untouched**. Patch applied+verified; boot smoke PASSED. | **~1–2 h** (apply + smoke + gate/docs bump). Up to a day if the base-handler change breaks a contract the handler uses. |
+| **Upcoming `dev` (4.11.3)** | v4.11.2 → `origin/dev` | **None** of the 10 integration files changed (`git diff v4.11.2..origin/dev --stat -- <files>` empty; `origin/dev` was at `f04d3ac7`, a merge commit reporting `version.json` 4.11.3). | Near zero until dev moves further. |
+| **Minor release** | v4.10.8 → v4.11.0 | 6 of 10: `base_api_handler.py` +90/−0, `base_handler.py` +39/−7, `api_handlers.py` +42/−2, `servers_controller.py` +9/−6, `management_controller.py` +18/−0, `credits.html` +4/−1. This is where `load_and_validate` appeared (4.11 probe). | **~0.5–2 days**: diff review, maybe anchor/shim work, boot smoke, then INSTALL §14.6 live checklist. |
+| **Major / architecture-family boundary** | v4.9.0 → v4.10.0 | `server_config.html` +100/−110 (210 changed lines; Family B→A redesign), `api_handlers.py` +24/−3, `servers_controller.py` +27/−0, `credits.html` +9/−9, `management_controller.py` +4/−2. | **~2–5 days**: re-derive anchors and snippet selection, full live checklist. |
 | **Crafty 5.x / framework break** | Unknown | Unknown — no evidence exists yet. | **Unbounded**, treat as unsupported until a dedicated port (see §4). |
 
 Why patch releases are cheap: the patch's surface is four files, and the
@@ -33,9 +34,9 @@ monthly is enough. Future cadence is **Unknown**.
 
 ## 2. Forward-port workflow (exact commands)
 
-Run on the test machine (POSIX shell). Do **not** run docker or cargo builds on
-a small dev box while the model is loaded; see `AGENTS.md` "Hardware
-assumption".
+Run in a POSIX shell (Linux, macOS, WSL or Git Bash). Do **not** run docker
+or cargo builds on a small dev box while the model is loaded; see `AGENTS.md`
+"Hardware assumption".
 
 ### 2.1 Detect the new release
 
@@ -106,7 +107,7 @@ re-run on a fresh tree.
 ### 2.5 Boot smoke
 
 Same procedure as the v4.11.2 smoke (no committed script; PASS recorded
-2026-12-21 in `CONTINUE.md` and `docs/DECISIONS.md`). Build and run:
+2026-12-21 in `docs/DECISIONS.md` D-002). Build and run:
 
 ```bash
 docker build -t crafty-frontdoor:"$TAG"-patched /tmp/crafty-port
@@ -132,28 +133,41 @@ the 403 `ACCESS_DENIED` is the expected unauthenticated answer.)
 
 ### 2.6 Widen the version gate
 
-Only after apply+verify (and ideally the boot smoke) pass:
+The gate trusts `trusted_versions` in `crafty-patch/version-manifest.json`
+(currently `["4.11.1", "4.11.2"]`; the manifest is the source of truth) and
+falls back to `SUPPORTED_VERSIONS` in `crafty-patch/reapply.py` (currently
+`((4, 11, 1), (4, 11, 2))`, L303) when the manifest is absent. Only after
+apply+verify (and ideally the boot smoke) pass, add the new version to both,
+e.g. for a future verified 4.12.0:
 
 ```python
 # crafty-patch/reapply.py
-SUPPORTED_VERSIONS = ((4, 11, 1), (4, 11, 2), (4, 11, 3))   # add the new tuple
+SUPPORTED_VERSIONS = ((4, 11, 1), (4, 11, 2), (4, 12, 0))
+```
+
+```json
+// crafty-patch/version-manifest.json
+"trusted_versions": ["4.11.1", "4.11.2", "4.12.0"]
 ```
 
 The gate exists to refuse silently patching an unread tree; never add a version
 you have not at least apply+verified, and never edit the target's
-`version.json`.
+`version.json`. `dev` 4.11.3 applies but is deliberately not a supported
+baseline (DECISIONS D-002).
 
 ### 2.7 Update the docs pin/status
 
 | File | What to update |
 |---|---|
-| `crafty-patch/reapply.py` | `SUPPORTED_VERSIONS` (§2.6) |
+| `crafty-patch/version-manifest.json` | `pinned_baseline`, `trusted_versions`, the family `max`, and its `verification` note (§2.6) |
+| `crafty-patch/reapply.py` | `SUPPORTED_VERSIONS` fallback (§2.6) |
 | `crafty-patch/README.md` | "Trial patch against Crafty Controller …" pin and the gate sentence |
-| `docs/INSTALL.md` | §14.2 "pinned 4.11.1" command comment; §14.3 anchor-map header ("current, Crafty 4.11.1 pristine") if anchors changed |
-| `docs/crafty/BRANCH-STRATEGY.md` | `main` row (Crafty versions, base commit) and Family A band |
+| `docs/INSTALL.md` | §14.2 command comment and §14.3 anchor-map header (both name the pinned Crafty version); anchor map if anchors changed |
+| `docs/crafty/BRANCH-STRATEGY.md` | `main` row (Crafty versions, reference tag) and the Family A range |
+| `docs/crafty/releases/RELEASE-INVENTORY.md` | regenerate with `releases/gen_release_inventory.py` when a new tag exists |
 | `docs/DECISIONS.md` | dated status update (policy: `main` tracks the latest release) |
-| `docs/CONTINUATION.md` | resume point / milestone entry |
-| `crafty-patch/BACKPORT.md` | only if porting a non-baseline tag (band row + honest limits) |
+| `docs/CONTINUATION.md` / `CONTINUE.md` | resume point / handoff entry |
+| `crafty-patch/BACKPORT.md` | only if porting a non-baseline tag (band row + honest limits; branch-only file) |
 | [templates/PORT-RECORD.md](templates/PORT-RECORD.md) | fill all seven sections for this tag |
 
 ### 2.8 Run the project tests
@@ -172,8 +186,9 @@ version. Apply+verify only proves anchors, probe symbols and syntax.
 
 ### 2.9 Record, commit, clean up
 
-Fill the port record, update `BACKPORT.md` if applicable, commit the docs and
-`reapply.py` change on the port branch, push, then:
+Fill the port record, update `BACKPORT.md` if applicable, commit the docs,
+`reapply.py` and `version-manifest.json` changes on the port branch, push,
+then:
 
 ```bash
 git -C "$CRAFTY_CLONE" worktree remove /tmp/crafty-port
@@ -186,23 +201,23 @@ Counts = how many of the **74 consecutive-tag intervals** between the 75 v4 tags
 (`git tag -l 'v4.*' | sort -V`, v4.0.0-alpha → v4.11.2) changed the file, i.e.
 "releases where this file moved". They are indicators, not per-release odds: a
 hotfix tag can make one interval small, and some intervals jump several
-versions. Recent-era column = v4.10.0..v4.11.2 (10 intervals).
+versions. Recent-era column = v4.10.0..v4.11.2 (11 intervals).
 
 | Integration point | Upstream file | Changed v4.0→v4.11 | In 4.10→4.11 era | Failure symptom | Fix path |
 |---|---|---|---|---|---|
-| Switch HTML anchor | `app/frontend/templates/panel/server_config.html` | 20/74 | 1/10 (v4.11.0→v4.11.1, ping-mode selector) | `FAIL: server_config switch html: anchor matched 0 times` | [PATCH-CONFLICTS §2](PATCH-CONFLICTS.md#2-switch-anchor-mismatch): `LEGACY_SWITCH_ANCHOR` + `switch_html_for()` |
-| Save hook anchor | same | 20/74 | 1/10 | `FAIL: server_config save hook: anchor matched 0 times` | [§3](PATCH-CONFLICTS.md#3-save-hook-anchor-mismatch) / [§8](PATCH-CONFLICTS.md#8-classic-post-form): `LEGACY_SAVE_HOOK` |
-| `script.js` include + id key | same | 20/74 | 1/10 | switch stuck on "Loading…", or include anchor fail | [§5](PATCH-CONFLICTS.md#5-script-include-id-key): `script_include_for()` (`server_uuid` fallback) |
-| Credits card | `app/frontend/templates/panel/credits.html` | 8/74 | 1/10 | `WARN: credits anchor matched n times … skipping` | [§9](PATCH-CONFLICTS.md#9-credits-anchor): cosmetic, warn+skip is fine |
-| Route tuples | `app/classes/web/routes/api/api_handlers.py` | 15/74 | 3/10 | `FAIL: api_handlers routes: logs route line not found` | [§4](PATCH-CONFLICTS.md#4-logs-route-line-not-found): pattern fallback, `script.js` tuple first |
-| Import anchor | same | 15/74 | 3/10 | `FAIL: api_handlers import` | update `STDIN_IMPORT_ANCHOR` to the new import line |
-| JSON body parse / base API | `app/classes/web/base_api_handler.py` | 8/74 | **5/10** | `FAIL: symbol probe: 'def load_and_validate' not found` | [§6](PATCH-CONFLICTS.md#6-missing-load_and_validate): `_fd_parse_body` shim (era-conditional call) |
-| Auth / base handler | `app/classes/web/base_handler.py` | 16/74 | 3/10 | probe fail on `authenticate_user`-family symbols; login breaks | update probe + handler; if the contract changed, stop and record |
-| Server permissions API | `app/classes/controllers/server_perms_controller.py` | 5/74 | 0/10 | `FAIL: symbol probe: neither mask-based nor list-based …` | [§7](PATCH-CONFLICTS.md#7-missing-permission-mask-helpers): era-conditional auth shim |
-| Permission enum | `app/classes/models/server_permissions.py` | 9/74 | 2/10 | probe fail on `CONFIG`/`EnumPermissionsServer` | find the new enum location, update probe + import |
-| Roles controller | `app/classes/controllers/roles_controller.py` | 8/74 | 1/10 | probe fail on role methods | update probe/import; auto-enroll path is the risk |
-| Servers controller | `app/classes/controllers/servers_controller.py` | 30/74 | 3/10 | probe fail on server methods | update probe; handler uses few methods |
-| Management controller | `app/classes/controllers/management_controller.py` | 14/74 | 1/10 | probe fail on management methods | update probe |
+| Switch HTML anchor | `app/frontend/templates/panel/server_config.html` | 20/74 | 1/11 (v4.11.0→v4.11.1, ping-mode selector) | `FAIL: server_config switch html: anchor matched 0 times` | [PATCH-CONFLICTS §2](PATCH-CONFLICTS.md#2-switch-anchor-mismatch): `LEGACY_SWITCH_ANCHOR` + `switch_html_for()` |
+| Save hook anchor | same | 20/74 | 1/11 | `FAIL: server_config save hook: anchor matched 0 times` | [§3](PATCH-CONFLICTS.md#3-save-hook-anchor-mismatch) / [§8](PATCH-CONFLICTS.md#8-classic-post-form): `LEGACY_SAVE_HOOK` |
+| `script.js` include + id key | same | 20/74 | 1/11 | switch stuck on "Loading…", or include anchor fail | [§5](PATCH-CONFLICTS.md#5-script-include-id-key): `script_include_for()` (`server_uuid` fallback) |
+| Credits card | `app/frontend/templates/panel/credits.html` | 8/74 | 1/11 | `WARN: credits anchor matched n times … skipping` | [§9](PATCH-CONFLICTS.md#9-credits-anchor): cosmetic, warn+skip is fine |
+| Route tuples | `app/classes/web/routes/api/api_handlers.py` | 15/74 | 3/11 | `FAIL: api_handlers routes: logs route line not found` | [§4](PATCH-CONFLICTS.md#4-logs-route-line-not-found): pattern fallback, `script.js` tuple first |
+| Import anchor | same | 15/74 | 3/11 | `FAIL: api_handlers import` | update `STDIN_IMPORT_ANCHOR` to the new import line |
+| JSON body parse / base API | `app/classes/web/base_api_handler.py` | 8/74 | **5/11** | `FAIL: symbol probe: 'def load_and_validate' not found` | [§6](PATCH-CONFLICTS.md#6-missing-load_and_validate): `_fd_parse_body` shim (era-conditional call) |
+| Auth / base handler | `app/classes/web/base_handler.py` | 16/74 | 3/11 | probe fail on `authenticate_user`-family symbols; login breaks | update probe + handler; if the contract changed, stop and record |
+| Server permissions API | `app/classes/controllers/server_perms_controller.py` | 5/74 | 0/11 | `FAIL: symbol probe: neither mask-based nor list-based …` | [§7](PATCH-CONFLICTS.md#7-missing-permission-mask-helpers): era-conditional auth shim |
+| Permission enum | `app/classes/models/server_permissions.py` | 9/74 | 2/11 | probe fail on `CONFIG`/`EnumPermissionsServer` | find the new enum location, update probe + import |
+| Roles controller | `app/classes/controllers/roles_controller.py` | 8/74 | 1/11 | probe fail on role methods | update probe/import; auto-enroll path is the risk |
+| Servers controller | `app/classes/controllers/servers_controller.py` | 30/74 | 3/11 | probe fail on server methods | update probe; handler uses few methods |
+| Management controller | `app/classes/controllers/management_controller.py` | 14/74 | 1/11 | probe fail on management methods | update probe |
 | New handler file | `…/servers/server/front_door.py` | n/a — our file | n/a | none | extracted from the `.patch`; cannot conflict |
 
 What this says: the handler's *backend* coupling (`base_api_handler.py`) is the
@@ -247,7 +262,7 @@ git -C ~/dev/crafty-fp diff v4.11.1..v4.11.2 --stat
     app/classes/web/base_api_handler.py | 85 +++++++++++++++++++++++----
     app/classes/web/base_handler.py     |  4 +-
 git -C ~/dev/crafty-fp diff v4.11.2..origin/dev --stat -- <10 integration files>
-  → empty (origin/dev f04d3ac7, "Prepare 4.11.3 release base")
+  → empty (origin/dev f04d3ac7, version.json 4.11.3)
 git show v4.11.1:app/classes/web/base_api_handler.py | grep -c orjson   → 3
 git show v4.11.2:app/classes/web/base_api_handler.py | grep -c orjson   → 0
 git show <tag>:app/classes/web/base_api_handler.py | grep -c 'def load_and_validate'
@@ -259,4 +274,5 @@ per-file changed-interval counts: see §3 (script loops consecutive tags,
 Boot smoke on v4.11.2 (2026-12-21): image built, container healthy,
 `/api/v2/crafty/check/` → `{"status":"ok"}`, unauthenticated front-door route
 → 403 `ACCESS_DENIED`, no errors in the log. Patch applies+verifies on v4.11.2
-and `dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`, `docs/BRANCH-STRATEGY.md`.
+and `dev`. Sources: `CONTINUE.md`, `docs/DECISIONS.md`,
+`docs/crafty/BRANCH-STRATEGY.md`.

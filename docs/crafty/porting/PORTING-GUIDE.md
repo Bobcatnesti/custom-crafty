@@ -1,9 +1,10 @@
 # Porting the Front Door Crafty patch to another Crafty 4.x
 
-Audience: a developer moving `crafty-patch/` to a Crafty 4.x tag that is not
-the pinned baseline. The completed sweep's evidence lives in
-[`crafty-patch/BACKPORT.md`](../../../crafty-patch/BACKPORT.md); observed
-architecture families are in [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md);
+Audience: a developer moving `crafty-patch/` to a Crafty 4.x tag outside the
+trusted set (4.11.1/4.11.2; pinned baseline 4.11.2). The completed sweep's evidence lives in
+`crafty-patch/BACKPORT.md` (branch-only, on the compatibility branches);
+observed architecture families are in
+[`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md);
 the repair manual for the current base is [`../../INSTALL.md`](../../INSTALL.md) §14.
 
 Use this guide for the procedure, [PORTING-CHECKLIST.md](PORTING-CHECKLIST.md)
@@ -50,9 +51,10 @@ version of `reapply.py` carries the era adaptations):
 python3 crafty-patch/reapply.py /tmp/crafty-port --allow-untested
 ```
 
-- `--allow-untested` is required when `app/config/version.json` is not
-  4.11.1/4.11.2; the version gate refuses otherwise. A missing or unparseable
-  `version.json` warns and proceeds (fixtures only).
+- `--allow-untested` is required when `app/config/version.json` is not in
+  the trusted set (`crafty-patch/version-manifest.json`: 4.11.1/4.11.2); the
+  version gate refuses otherwise. A missing or unparseable `version.json`
+  warns and proceeds (fixtures only).
 - Add `--force-anchors` to exercise the fallback even when `git apply` is
   clean.
 - `--patch <file>` if you regenerated the `.patch`.
@@ -120,11 +122,15 @@ encoded in `reapply.py` (or the regenerated `.patch`) so it is reproducible.
 
 ## 6. Re-verify
 
-On a fresh pristine worktree:
+On two fresh pristine worktrees of the same tag (recreate them if §1's tree
+was already patched):
 
 ```bash
-python3 crafty-patch/reapply.py /tmp/crafty-port --allow-untested --force-anchors
-diff -ru /tmp/crafty-port-repaired /tmp/crafty-port    # must be byte-identical (INSTALL §14.4 step 6)
+git -C <crafty-clone> worktree add /tmp/crafty-port '<tag>'
+git -C <crafty-clone> worktree add /tmp/crafty-port-anchors '<tag>'
+python3 crafty-patch/reapply.py /tmp/crafty-port --allow-untested
+python3 crafty-patch/reapply.py /tmp/crafty-port-anchors --allow-untested --force-anchors
+diff -ru /tmp/crafty-port /tmp/crafty-port-anchors   # must print nothing (INSTALL §14.4 step 6)
 python3 -m py_compile /tmp/crafty-port/app/classes/web/routes/api/servers/server/front_door.py
 python3 -m py_compile /tmp/crafty-port/app/classes/web/routes/api/api_handlers.py
 ```
@@ -144,8 +150,9 @@ template keys of an old era at runtime (see BACKPORT.md "honest limits").
 - Evidence levels, weakest to strongest: applied+verified (rc=0) → boot smoke
   → INSTALL §14.6 live pass. Never write TESTED without a live PASS in
   terminal output (AGENTS.md hard rule 2).
-- Update the matrix in [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) if the
-  branch status or verified range changed.
+- Update the matrix in [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) and
+  `crafty-patch/version-manifest.json` if the branch status or verified range
+  changed; regenerate `../releases/RELEASE-INVENTORY.md` if a new tag exists.
 
 ## 8. Keep the `.patch` maintainable
 

@@ -5,16 +5,19 @@ Last updated: 2026-12-21
 Complete inventory of every Crafty `v4.*` git tag in the upstream clone
 used for compatibility work: release date, commit, the
 `app/config/version.json` contents, the architectural family assigned by
-[`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md), and the known
-integration status recorded in `crafty-patch/BACKPORT.md` (which lives on
-the `backport/crafty-older-4x` branch, not on `main`).
+[`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) (and
+`crafty-patch/version-manifest.json`), and the known integration status
+recorded in `crafty-patch/BACKPORT.md` (a branch-only file: present on the
+compatibility branches and `docs/crafty-kb`, not on `main`).
 
 Source: `~/dev/crafty-fp` on the Wyse (`ssh wyse-muse`), clone checked out at
-`master` = `v4.11.2` (`a2005c3e`). Generated 2026-12-21 from actual git data
-with [`gen_release_inventory.py`](gen_release_inventory.py) - nothing here is
-typed by hand.
+`master` = `v4.11.2` (`a2005c3e`). The tag rows were generated 2026-12-21 from
+actual git data with [`gen_release_inventory.py`](gen_release_inventory.py);
+the prose sections are maintained by hand.
 
-**Counts:** 75 v4 tags total = 52 stable + 23 prerelease.
+**Counts:** 75 v4 tags total = 52 stable + 23 prerelease. The 74-tag sweep
+covered every tag through v4.11.1 (all but v4.11.2); v4.11.2 was verified
+afterwards, so all 75 tags now have an evidence row.
 
 ## How rows are classified
 
@@ -36,10 +39,11 @@ typed by hand.
 - **Integration status** is the BACKPORT.md claim for that tag: the 74-tag sweep
   (v4.0.0-alpha ... v4.11.1, 2026-12-16) passed apply+verify on every tag except
   the four alphas (70/74), and v4.11.2 was re-verified after the 2026-12-21
-  merge (git apply, rc=0). Boot smokes were run only on v4.10.8 and
-  v4.0.0-beta. Apply+verify covers anchors, probe symbols and Python syntax;
-  it is **not** a per-version runtime test (see BACKPORT.md's honest limits).
-  Tags newer than the evidence above are marked `Not yet tested`.
+  merge (git apply, rc=0). Boot smokes were run on v4.10.8, v4.11.2, v4.9.0,
+  v4.3.2 and v4.0.0-beta. Apply+verify covers anchors, probe symbols and
+  Python syntax; it is **not** a per-version runtime test (see BACKPORT.md's
+  honest limits). If a newer tag appears, the generator marks it
+  `Not yet tested`.
 
 ## Family summary
 
@@ -51,6 +55,11 @@ typed by hand.
 | D | 4.0.0-beta - 4.0.22 | 25 | 25 |
 | Unsupported | 4.0.0 alphas | 4 | 0 |
 | **Total** | | **75** | **71** |
+
+`crafty-patch/version-manifest.json` records `tags_tested` from the 74-tag
+sweep (A 11, B 23, C 11, D 25 = 70). Family A shows 12 here because v4.11.2
+was verified after the sweep; the total adds it (71 apply+verify PASS, 4
+unsupported).
 
 ## Stable releases
 

@@ -1,23 +1,24 @@
 # Backport probe — Front Door patch on older Crafty 4.x (branch only)
 
-Branch: `backport/crafty-older-4x` (based on `main` @ `064d6db`).
-**Nothing here is on `main`.** The `main` patch remains pinned to Crafty
-v4.11.1. This branch carries the experimental adaptations below.
+Branch: `compat/crafty-4.10-4.11` (compatibility branch, synced from `main`).
+**Nothing here is on `main`.** The `main` patch targets the 4.11.x baseline
+(**4.11.2** since 2026-12-21; 4.11.1 remains trusted). This branch carries the experimental adaptations below.
 
-Upstream check (2026-12-16, GitLab releases API): the latest Crafty
-release is still **v4.11.1** (`c5c08eff`, 2026-11-18) — no forward port
-is needed right now.
+Upstream check (2026-12-21, GitLab releases API): the latest Crafty release
+is **v4.11.2** (`a2005c3e`, 2026-12-16) and the patch applies+verifies on it —
+no forward port is pending.
 
-## Method (all 74 v4 tags)
+## Method (74-tag sweep + v4.11.2 re-verification)
 
 For every `v4.*` tag in the Crafty repo (74 tags, v4.0.0-alpha through
-v4.11.1): pristine detached worktree at the tag → run this branch's
+v4.11.1; v4.11.2 was released afterwards and re-verified separately): pristine detached worktree at the tag → run this branch's
 `reapply.py <tree> --allow-untested` → record exit code and mode
 (`git apply` fast path vs anchor fallback) → remove worktree. Success
 means: symbol probe passed, all anchors resolved, patch applied, and
 post-apply verification passed (markers, route order, Python syntax).
 Boot smokes (docker build + container start + front-door route probe)
-were additionally run for **v4.10.8** and **v4.0.0-beta**.
+were additionally run for **v4.11.2**, **v4.10.8**, **v4.9.0**, **v4.3.2**
+and **v4.0.0-beta**.
 
 ## Result: 70 of 74 versions pass
 
@@ -67,7 +68,7 @@ Reapply-side (anchors/probe/snippet selection):
 Probe changes: `load_and_validate` and the three mask helpers are no
 longer unconditional requirements; `symbol_probe()` instead requires
 one complete era path (mask-based ≥4.4 **or** list-based ≤4.3) and a
-template id key (either spelling). On v4.11.1 the strict path is still
+template id key (either spelling). On the trusted 4.11.1/4.11.2 trees the strict path is still
 fully enforced.
 
 ## Runtime evidence and honest limits
@@ -79,31 +80,50 @@ fully enforced.
   responding, front-door route → 403 `ACCESS_DENIED`. (The
   `/api/v2/crafty/check/` endpoint itself doesn't exist in that era —
   expected, not a patch failure.)
-- **Not verified per old version:** full enroll/login flow. Apply+
-  verify proofs cover anchors, probe symbols, and Python syntax;
+- **Live INSTALL §14.6 evidence (2026-12-21):** family A on v4.11.2 passed flip-on -> auto-enroll -> flip-off/disable, properties restored byte-identical, audit entries both ways.
+- **Not verified per old version:** full enroll/login flow for every tag.
+  Apply+verify proofs cover anchors, probe symbols, and Python syntax;
   runtime auth tuple shapes and server-entry `type` keys are
-  era-dependent (handler fails closed). **Before production use on
-  <4.11.1, run the INSTALL §14.6 live checklist (flip/enroll/disable)
-  on that exact version.**
+  era-dependent (handler fails closed). **Before production use on a tag
+  without a live pass, run the INSTALL §14.6 live checklist
+  (flip/enroll/disable) on that exact version.**
 
 ## Update 2026-12-21
 
-`main` was merged into this branch (commit `b75d220`), bringing all shared
-Rust fixes (audit fixes, Bedrock 26.71 capability tolerance, coupled
-shutdown) and the v4.11.2 version-gate support. Re-verified after the merge:
-v4.11.2 applies via `git apply` (rc=0) and v4.9.0 via anchor mode (rc=0),
-both "applied + verified OK". `src/` on this branch is identical to `main`.
+Shared Rust fixes (audit fixes, Bedrock 26.71 capability tolerance,
+coupled shutdown) and the v4.11.2 version-gate support are in this branch.
+Later the same day, `main`'s documentation refresh was synced in: shared
+Markdown matches `main` (73-test suite, 4.11.2 baseline, current branch
+names), while this file and the patch README's backport section stay
+branch-specific. Re-verified: v4.11.2 applies via `git apply` (rc=0) and
+v4.9.0 via anchor mode (rc=0), both "applied + verified OK". `src/` is
+identical to `main` (verified by `git diff main -- src/`).
+
+## Family A verification (2026-12-21)
+
+Family A = Crafty **4.10.0–4.11.2**. Apply+verify passes on all 11 swept tags
+(v4.10.0–v4.11.1) via the `git apply` fast path; **v4.11.2** (released
+2026-12-16) was re-verified afterwards the same way (rc=0, markers, route
+order, Python syntax). Boot smokes: **v4.11.2** (container healthy,
+`/api/v2/crafty/check/` OK, unauthenticated front-door route → 403
+`ACCESS_DENIED`, clean container log) and **v4.10.8**. Live INSTALL §14.6
+PASS on v4.11.2: flip on → HTTP 200 `enabled:true` → auto-enroll → flip off
+→ `enabled:false`, listener stopped, properties restored byte-identical,
+audit entries both ways.
+
+Apply+verify is not a runtime test; per-feature evidence levels are in
+[docs/crafty/compatibility/FEATURE-PARITY.md](../docs/crafty/compatibility/FEATURE-PARITY.md).
 
 ## Usage (this branch)
 
 ```bash
-git checkout backport/crafty-older-4x
+git checkout compat/crafty-4.10-4.11
 git -C <crafty-checkout-at-target-tag> checkout <tag>
 python3 crafty-patch/reapply.py <crafty-checkout> --allow-untested
 ```
 
-`--allow-untested` remains mandatory for non-4.11.1 trees (version
-gate refuses by default). Merging any of this back to `main` is a
+`--allow-untested` remains mandatory for trees outside the trusted
+4.11.1/4.11.2 set (the version gate refuses by default). Merging any of this back to `main` is a
 separate decision — the shims are backward-compatible by construction
 (each activates only when the modern API is absent), but the probe
 relaxations should be reviewed in that context.

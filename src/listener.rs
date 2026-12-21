@@ -298,7 +298,9 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     // Read Login Start (raw kept for relay paths).
-    let ls_pkt = read_pkt_timeout(&mut stream, 512, 10).await?;
+    // 32 KiB: real 1.19/1.19.2 clients send an RSA signature block
+    // (~600 B+) in Login Start; 512 B rejected them (2026-12-21 audit).
+    let ls_pkt = read_pkt_timeout(&mut stream, 32768, 10).await?;
     let hello_id = client_profile.as_ref().map_or(0, |p| p.login_hello);
     if ls_pkt.id != hello_id {
         return Ok(());

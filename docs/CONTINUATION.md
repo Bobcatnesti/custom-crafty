@@ -488,6 +488,33 @@ its design floor, do NOT shrink further); code-vs-wiki 0 Critical/High.
   the BDS `server-port` the journal writes (they are one port for BDS
   UDP game + TCP signaling).
 
+## 2026-12-21 audit verification round (subagent reports reconciled)
+
+Independent Verification Auditor re-ran the baseline (72/72, clippy `-D
+warnings` clean) and adjudicated the three wave-1 reports. Fixes applied
+after its verdict:
+
+- **Login Start cap 512 → 32 KiB** (`listener.rs`): real 1.19/1.19.2
+  clients send an RSA signature block (~600 B); the handshake read was
+  already 1024 B.
+- **Dead Bedrock worker noticed** (`supervisor.rs prune_finished`): a
+  finished `udp_task` now prunes the runtime, logs its result and records
+  `start_error` instead of silently reporting `listening:true`.
+- **Server-list ping bounded** (`backend.rs`): `crafty_running_quick()`
+  (2 s timeout, fail open) so a hung Crafty cannot stall a ping for 30 s.
+- **Sleeping status drops `players.sample`** (`status.rs`) when forcing
+  online 0 (running-empty servers omit it; avoids leaking names).
+- **Pong MOTD truncated on a UTF-8 char boundary** (`bedrock.rs`).
+- **`reapply.py`**: credits card no longer gates the idempotent fast path
+  or post-apply verification (cosmetic policy made consistent); docstring
+  notes missing/unparseable version.json warns+proceeds (fixtures).
+- Verified-correct refutations kept out of the code: `server-port`
+  65535 is legal; the foreign-squatter negative-cache idea would weaken
+  the D-025 refusal; legacy-registry hardcodes need a migration, not
+  removal.
+
+`cargo test` 72/72 + clippy clean after the changes (Wyse, 2026-12-21).
+
 ## Key commands
 - Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
   (Windows laptop has no cargo by default — rustup user-local per guide.)

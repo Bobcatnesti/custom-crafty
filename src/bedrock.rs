@@ -77,9 +77,14 @@ pub fn build_unconnected_pong(timestamp: i64, server_guid: u64, motd: &str) -> V
     out.extend_from_slice(&timestamp.to_be_bytes());
     out.extend_from_slice(&server_guid.to_be_bytes());
     out.extend_from_slice(&RAKNET_MAGIC);
-    let len = u16::try_from(motd.len()).unwrap_or(u16::MAX);
-    out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(&motd.as_bytes()[..motd.len().min(len as usize)]);
+    // Truncate on a UTF-8 char boundary: a mid-char cut would emit an
+    // invalid MOTD to the client (2026-12-21 audit H-2).
+    let mut end = motd.len().min(u16::MAX as usize);
+    while !motd.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.extend_from_slice(&(end as u16).to_be_bytes());
+    out.extend_from_slice(&motd.as_bytes()[..end]);
     out
 }
 

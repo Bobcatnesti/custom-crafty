@@ -25,7 +25,8 @@ Usage:
 
 Safety gates (2026-12-16 audit hardening): refuses trees whose
 app/config/version.json is not a supported Crafty (4.11.1 / 4.11.2) unless
---allow-untested; refuses a .patch touching anything but the expected
+--allow-untested (a missing/unparseable version.json warns and proceeds —
+fixtures only); refuses a .patch touching anything but the expected
 4 files (regenerate only from a CLEAN clone — see docs/INSTALL.md
 section 14.4); probes for the Crafty symbols the handler couples to
 before writing; anchor mode validates everything in memory first and
@@ -363,9 +364,8 @@ def already_patched(root):
     if t is None or not all(s in t for s in (
             "front-door/script.js", "__fdSave", 'id="front-door-control"')):
         return False
-    t = text_of(CREDITS_FILE)
-    if t is None or MARKERS[CREDITS_FILE] not in t:
-        return False
+    # credits.html is cosmetic (warn+skip policy), so it must NOT gate the
+    # idempotent fast path; verify() checks it separately when present.
     return True
 
 
@@ -500,6 +500,10 @@ def verify(root):
         else:
             good = text is not None and marker in text
         if not good:
+            if rel == CREDITS_FILE:
+                print("WARN: credits card marker missing; cosmetic, not required",
+                      flush=True)
+                continue
             fail(f"marker missing after apply in {rel}: {marker!r}")
             ok = False
     for rel in (FRONT_DOOR_FILE, API_HANDLER_FILE):

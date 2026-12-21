@@ -477,6 +477,19 @@ impl BackendHandle {
         )
     }
 
+    /// `crafty_running()` bounded to 2s, failing open (None) on timeout:
+    /// a hung Crafty must not stall a server-list ping for its 30s
+    /// request timeout (2026-12-21 audit H-4).
+    async fn crafty_running_quick(&self) -> Option<bool> {
+        match tokio::time::timeout(Duration::from_secs(2), self.crafty_running()).await {
+            Ok(v) => v,
+            Err(_) => {
+                tracing::debug!(backend = %self.cfg.id, "Crafty status check timed out; failing open");
+                None
+            }
+        }
+    }
+
     /// Protocol number to claim in our status-probe handshake: the
     /// backend's known protocol, else -1 (the wiki Server List Ping
     /// convention for "ping to learn the version"; strict/modded
@@ -867,7 +880,7 @@ impl BackendHandle {
             }
         };
         if let Some(raw) = cached_raw {
-            if self.crafty_running().await != Some(false) {
+            if self.crafty_running_quick().await != Some(false) {
                 return (raw, true);
             }
             tracing::debug!(
@@ -878,7 +891,7 @@ impl BackendHandle {
         if let Some(info) = self.probe_once().await {
             // Foreign squatter answered while Crafty says stopped:
             // never serve its status as ours (audit M2).
-            if self.crafty_running().await != Some(false) {
+            if self.crafty_running_quick().await != Some(false) {
                 return (info.raw, true);
             }
         }

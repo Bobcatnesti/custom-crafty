@@ -1,0 +1,13 @@
+target/
+dist/
+.git/
+.github/
+docs/
+references/
+tests/
+tools/
+crafty-patch/
+frontdoor-state.json
+*-last-seen.json
+*.log
+*.tar.gz

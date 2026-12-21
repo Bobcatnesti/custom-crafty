@@ -94,6 +94,53 @@ shutdown) and the v4.11.2 version-gate support. Re-verified after the merge:
 v4.11.2 applies via `git apply` (rc=0) and v4.9.0 via anchor mode (rc=0),
 both "applied + verified OK". `src/` on this branch is identical to `main`.
 
+## Family D verification (2026-12-21)
+
+Family D = Crafty **4.0.x**. Branch `compat/family-d-4.0` (based on
+`backport/crafty-older-4x` @ `3bd5f2c`). Method: for each tag, a pristine
+detached worktree from the upstream clone on the Wyse, then
+`python3 crafty-patch/reapply.py <tree> --allow-untested --patch crafty-patch/front_door_config_switch.patch`
+(rc + mode recorded, worktree removed afterwards). The four v4.0.0 alphas
+(`v4.0.0-alpha.2`, `v4.0.0-alpha-3.5`, `v4.0.0-alpha-3-hotfix.1`,
+`v4.0.0-alpha-3-hotfix.2`) are excluded: pre-release architecture without
+`BaseApiHandler`.
+
+**Result: 25/25 PASS, 0 FAIL** (all in anchor + legacy switch/save-hook mode):
+
+| Tag | rc | Mode |
+|---|---|---|
+| v4.0.0-beta | 0 | anchor+legacy |
+| v4.0.0-beta-hotfix.1 | 0 | anchor+legacy |
+| v4.0.2 | 0 | anchor+legacy |
+| v4.0.2-beta-hotfix.1 | 0 | anchor+legacy |
+| v4.0.3-beta | 0 | anchor+legacy |
+| v4.0.4-beta | 0 | anchor+legacy |
+| v4.0.4-beta-hotfix2 | 0 | anchor+legacy |
+| v4.0.4-hotfix | 0 | anchor+legacy |
+| v4.0.5-beta | 0 | anchor+legacy |
+| v4.0.6-beta | 0 | anchor+legacy |
+| v4.0.7-beta | 0 | anchor+legacy |
+| v4.0.8-beta | 0 | anchor+legacy |
+| v4.0.9-beta | 0 | anchor+legacy |
+| v4.0.10-beta | 0 | anchor+legacy |
+| v4.0.11-beta | 0 | anchor+legacy |
+| v4.0.12-beta | 0 | anchor+legacy |
+| v4.0.13-beta | 0 | anchor+legacy |
+| v4.0.14-beta | 0 | anchor+legacy |
+| v4.0.15-beta | 0 | anchor+legacy |
+| v4.0.16 | 0 | anchor+legacy |
+| v4.0.18 | 0 | anchor+legacy |
+| v4.0.19 | 0 | anchor+legacy |
+| v4.0.20 | 0 | anchor+legacy |
+| v4.0.21 | 0 | anchor+legacy |
+| v4.0.22 | 0 | anchor+legacy |
+
+Every run ended with `Front Door patch applied + verified OK` (symbol probe,
+all anchors resolved, markers/route order verified, Python syntax checked).
+This is apply+verify evidence only, not a runtime test: the boot-smoke
+evidence above covers v4.0.0-beta, and the INSTALL §14.6 live checklist is
+still required before production use on any specific version.
+
 ## Usage (this branch)
 
 ```bash

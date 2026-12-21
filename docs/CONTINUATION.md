@@ -626,8 +626,44 @@ regression found during this test was fixed (commit `801fef6`).
 - Bedrock slice-1 live test: `/tmp/bds-crafty-test.py` on Wyse (temp script;
   recreate from repo history/docs if gone — flow documented in ENVIRONMENT.md)
 - Bedrock WebRTC: `python3 tests/e2e_bedrock_webrtc.py` (needs aiortc + `/tmp/bds-server.json`)
-- Docs link check (2026-12-21, every Markdown file in the repo): 8 relative
-  links remain unresolved, all under `docs/crafty/*` pointing at
+- Docs link check (2026-12-21, every Markdown file in the repo): after the
+  documentation refresh below, **0 relative links are unresolved** on every
+  branch. The former 8 links under `docs/crafty/*` pointed at
   `crafty-patch/BACKPORT.md`, which exists only on the compatibility
-  branches; every other relative link resolves. No checker is committed in
-  this repo.
+  branches; they are now plain-text branch pointers. No checker is
+  committed in this repo.
+
+## 2026-12-21 Repository-wide documentation refresh + small-model simulation
+
+- **Scope:** every tracked Markdown file (35 on `main`: AGENTS, CONTINUE,
+  README, crafty-patch README, references, and 31 under `docs/`). No
+  PDF/TeX/MDX technical papers exist; the architecture, API, research and
+  compatibility documents are this project's technical papers and were
+  included. Markdown dependents were fixed too:
+  `crafty-patch/version-manifest.json` (family A note: template exposes
+  `server_type`) and `docs/crafty/releases/gen_release_inventory.py`
+  (retired branch name).
+- **Result:** 35/35 updated and verified; 4 logical commits on
+  `docs/complete-documentation-refresh`, fast-forwarded to `main`
+  (no history rewrite). Every relative link resolves (script check).
+  Headline facts reconciled: 73-test suite (static attribute count matches
+  the recorded 73/73 run), Crafty baseline 4.11.2 (4.11.1 trusted),
+  51 protocol rows / 0 `auto_generated`, 590-line patch, 26 decisions.
+- **Branch propagation (docs-only commits, implementation untouched):**
+  `compat/crafty-4.x` 652700a, `compat/crafty-4.4-4.9` 4cdf1c7,
+  `compat/crafty-4.1-4.3` 154ce97, `compat/crafty-4.0` 77dafe7,
+  `compat/crafty-4.10-4.11` a749576, `docs/crafty-kb` bdd8294. Each kept its
+  own `crafty-patch/BACKPORT.md`; `src/` verified identical to `main`.
+- **Small-model simulation (persona, not a measured model run):** a
+  literal 4B-class reader walked the version-bump, forward-port and
+  protocol-row recipes. Found traps: copied example tags, a hardcoded old
+  base tag, undefined porting branch, `/tmp`+`python3` assumptions on
+  Windows, "update the pin" without current-vs-history guidance, and
+  `git push` with no branch. Fixed in `docs/SMALL-MODEL-GUIDE.md`
+  (literal-reader rules, Recipe 6 version bump, exact port check, exact
+  Recipe 4/5 targets) and `docs/crafty/porting/FORWARD-PORTING.md`
+  (`TAG`/`BASE_TAG`, branch creation, POSIX/Windows note, push target).
+  Re-run: each scenario now completes or stops safely.
+- **Blocker:** `cargo test` cannot run in the Windows workspace (no MSVC
+  `link.exe`); no run was claimed. Everything else verified from source,
+  git and the local wiki archive.

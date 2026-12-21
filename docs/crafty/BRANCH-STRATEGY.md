@@ -20,7 +20,6 @@ practical.
 | `compat/crafty-4.4-4.9` | 4.4.0 - 4.9.x | B | v4.9.0 | Verification branch |
 | `compat/crafty-4.1-4.3` | 4.1.x - 4.3.x | C | v4.3.2 | Verification branch |
 | `compat/crafty-4.0` | 4.0.0-beta - 4.0.22 | D | v4.0.22 | Verification branch |
-| `docs/crafty-kb` | (documentation) | - | - | Porting knowledge base |
 
 Branch tips move, so this table records ranges and purpose rather than tip
 SHAs; use `git log -1 <branch>` for the current tip.
@@ -69,9 +68,10 @@ A/B/C; every other tag is apply+verify only (see BACKPORT.md).
 ## Naming scheme
 
 `compat/crafty-<range>` for compatibility branches (`4.x` = umbrella over all
-supported versions, otherwise an inclusive range like `4.4-4.9`), and
-`docs/crafty-kb` for the consolidated porting knowledge base. Family letters
-A–D stay in the documentation, not in branch names.
+supported versions, otherwise an inclusive range like `4.4-4.9`). Family
+letters A-D stay in the documentation, not in branch names. The former
+`docs/crafty-kb` documentation branch was retired on 2026-12-21: its
+knowledge base is consolidated into `main` under `docs/crafty/`.
 
 Create a new branch only when a porting task actually needs one; the umbrella
 already verifies all families today.

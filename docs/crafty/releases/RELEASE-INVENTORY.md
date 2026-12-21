@@ -8,7 +8,7 @@ used for compatibility work: release date, commit, the
 [`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) (and
 `crafty-patch/version-manifest.json`), and the known integration status
 recorded in `crafty-patch/BACKPORT.md` (a branch-only file: present on the
-compatibility branches and `docs/crafty-kb`, not on `main`).
+compatibility branches, not on `main`).
 
 Source: `~/dev/crafty-fp` on the Wyse (`ssh wyse-muse`), clone checked out at
 `master` = `v4.11.2` (`a2005c3e`). The tag rows were generated 2026-12-21 from

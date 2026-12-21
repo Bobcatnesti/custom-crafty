@@ -298,8 +298,49 @@ def patch_files_ok(patch_path):
 
 
 # Crafty versions this patch is verified against (apply + verify; v4.11.2
-# also boot-smoked). 4.11.1 is the pinned development baseline.
+# also boot-smoked). Used when version-manifest.json is absent; the
+# manifest (same directory) is the machine-readable source of truth.
 SUPPORTED_VERSIONS = ((4, 11, 1), (4, 11, 2))
+
+MANIFEST_PATH = HERE / "version-manifest.json"
+
+
+def load_manifest():
+    """Load version-manifest.json (None when absent/invalid)."""
+    try:
+        return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _ver_tuple(s):
+    nums = []
+    for part in s.split("-")[0].split(".")[:3]:
+        nums.append(int(part) if part.isdigit() else 0)
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
+
+
+def family_for(version_str, manifest):
+    """Compatibility family for a Crafty version string, from the manifest."""
+    if not manifest:
+        return None
+    for u in manifest.get("unsupported", []):
+        if u.get("match") and u["match"] in version_str:
+            return {"id": "unsupported", "name": "unsupported",
+                    "verification": u.get("reason", "")}
+    ver = _ver_tuple(version_str)
+    for fam in manifest.get("families", []):
+        if _ver_tuple(fam["min"]) <= ver <= _ver_tuple(fam["max"]):
+            return fam
+    return None
+
+
+def trusted_versions(manifest):
+    if manifest and manifest.get("trusted_versions"):
+        return tuple(_ver_tuple(v) for v in manifest["trusted_versions"])
+    return SUPPORTED_VERSIONS
 
 
 def version_gate(root, allow_untested):
@@ -314,13 +355,21 @@ def version_gate(root, allow_untested):
         print(f"WARN: cannot parse {vp} ({e}); skipping version gate", flush=True)
         return True
     ver = (data.get("major"), data.get("minor"), data.get("sub"))
-    if ver in SUPPORTED_VERSIONS:
+    manifest = load_manifest()
+    meta = str(data.get("meta") or "")
+    version_str = ".".join(str(x) for x in ver) + (f"-{meta}" if meta else "")
+    fam = family_for(version_str, manifest)
+    if fam:
+        print(f"Crafty {ver} -> family {fam['id']} ({fam.get('name', '')}): "
+              f"{fam.get('verification', 'no recorded verification')}", flush=True)
+    supported = trusted_versions(manifest)
+    if ver in supported:
         return True
     if allow_untested:
-        print(f"WARN: Crafty version {ver} != supported {SUPPORTED_VERSIONS}; "
+        print(f"WARN: Crafty version {ver} is not in the trusted set {supported}; "
               "--allow-untested given, proceeding", flush=True)
         return True
-    fail(f"Crafty version {ver} != supported {SUPPORTED_VERSIONS}; refusing to patch an "
+    fail(f"Crafty version {ver} is not in the trusted set {supported}; refusing to patch an "
          "untested tree. If you are porting deliberately, re-run with "
          "--allow-untested and follow docs/INSTALL.md section 14.")
     return False
@@ -519,13 +568,26 @@ def verify(root):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("crafty_root")
+    ap.add_argument("crafty_root", nargs="?")
+    ap.add_argument("--check", action="store_true",
+                    help="validate only: run every gate and report what would "
+                         "happen; writes nothing")
+    ap.add_argument("--report", action="store_true",
+                    help="print version-manifest.json (supported Crafty "
+                         "families + verification) and exit")
     ap.add_argument("--force-anchors", action="store_true")
     ap.add_argument("--patch", default=str(HERE / "front_door_config_switch.patch"))
     ap.add_argument("--allow-untested", action="store_true",
                     help="patch a Crafty tree whose version.json is not the "
                          "supported (4.11.1/4.11.2) — deliberate-port override")
     args = ap.parse_args()
+    if args.report:
+        m = load_manifest()
+        print(json.dumps(m, indent=2) if m else
+              f"no {MANIFEST_PATH.name} beside this script")
+        return 0
+    if not args.crafty_root:
+        ap.error("crafty_root is required (unless --report)")
     root = Path(args.crafty_root).resolve()
     patch_path = Path(args.patch)
     if not root.is_dir():
@@ -546,6 +608,10 @@ def main():
     if not symbol_probe(root):
         print("FAILED: symbol probe (see above); no files were written")
         return 1
+    if args.check:
+        print("CHECK OK: every gate passed; the patch would apply. "
+              "Nothing was written (--check).")
+        return 0
     applied = False
     if not args.force_anchors:
         try:

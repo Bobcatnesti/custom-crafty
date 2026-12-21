@@ -27,7 +27,7 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
   upstream `dev` (4.11.3). v4.11.2 image boot smoke was running at handoff time.
 
 ## Remaining (optional / non-blocking)
-1. v4.11.2 boot smoke result (container start + front-door route) and a doc note.
+1. ~~v4.11.2 boot smoke~~ **PASS 2026-12-21**: patched v4.11.2 image built, container healthy, `/api/v2/crafty/check/` → `{"status":"ok"}`, unauthenticated front-door route → 403 `ACCESS_DENIED` (handler loaded, auth path executed), no errors in the container log.
 2. ~~Independent verification audit~~ **DONE 2026-12-21**: verified fixes applied
    and pushed (`fe38a93`) — Login Start cap, dead Bedrock worker detection,
    bounded Crafty check, players.sample, UTF-8 pong, reapply credits policy;

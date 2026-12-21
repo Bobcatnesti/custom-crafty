@@ -56,9 +56,11 @@ pub const RAKNET_PROTOCOL_VERSION: u8 = 11;
 const MIN_MTU: usize = 576;
 const MAX_MTU: usize = 1400;
 
-/// Reliability classes (3-bit field). Index presence per class:
-/// reliable index {2,3,4,6,7}; sequenced index {1,4,7};
-/// ordering index + channel {3,7}; channel byte only {1,4}.
+/// Reliability classes (3-bit field). Index presence per class,
+/// capture-verified against BDS 1.21.44.01 (2026-12-21 probes; exact
+/// pong-echo lengths): reliable index {2,3,4,7}; sequenced index {1,4};
+/// ordering index {1,3,4}; channel {1,3,4,7}. Header lengths: 0->0,
+/// 1->7, 2->3, 3->7, 4->10, 5->0, 6->0, 7->4 bytes.
 #[allow(dead_code)]
 pub mod reliability {
     pub const UNRELIABLE: u8 = 0;
@@ -71,15 +73,20 @@ pub mod reliability {
     pub const BOTH_RELIABLE_ORDERED: u8 = 7;
 
     pub fn has_reliable_index(r: u8) -> bool {
-        matches!(r, RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | RELIABLE_WITH_ACK | BOTH_RELIABLE_ORDERED)
+        // Capture (BDS 1.21.44.01): 2,3,4 and 7 carry a reliable index;
+        // 6 carries none (it behaves like 5 on the wire).
+        matches!(r, RELIABLE | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
     }
     pub fn has_sequenced_index(r: u8) -> bool {
-        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
+        // Capture: class 1 also carries a sequenced index.
+        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_SEQUENCED)
     }
     pub fn has_ordering_index(r: u8) -> bool {
-        matches!(r, RELIABLE_ORDERED | BOTH_RELIABLE_ORDERED)
+        // Capture: class 1 carries ordering+channel too (7-byte header).
+        matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED)
     }
     pub fn has_channel(r: u8) -> bool {
+        // Capture: class 7's 4th byte behaves like a 5-bit channel.
         matches!(r, UNRELIABLE_SEQUENCED | RELIABLE_ORDERED | RELIABLE_SEQUENCED | BOTH_RELIABLE_ORDERED)
     }
     pub fn is_reliable(r: u8) -> bool {

@@ -94,6 +94,39 @@ shutdown) and the v4.11.2 version-gate support. Re-verified after the merge:
 v4.11.2 applies via `git apply` (rc=0) and v4.9.0 via anchor mode (rc=0),
 both "applied + verified OK". `src/` on this branch is identical to `main`.
 
+## Family C verification (2026-12-21)
+
+Branch `compat/family-c-4.1-4.3` (based on `backport/crafty-older-4x`).
+Scope: every Crafty tag in the Family C band (4.1–4.3). Method: one
+pristine detached worktree per tag from the upstream clone → run this
+branch's `reapply.py <tree> --allow-untested --patch
+crafty-patch/front_door_config_switch.patch` → record exit code and mode
+→ remove the worktree.
+
+| Tag | rc | Mode | Result |
+|---|---|---|---|
+| v4.1.0 | 0 | anchor | applied + verified OK |
+| v4.1.1 | 0 | anchor | applied + verified OK |
+| v4.1.2 | 0 | anchor | applied + verified OK |
+| v4.1.3 | 0 | anchor | applied + verified OK |
+| v4.2.0 | 0 | anchor | applied + verified OK |
+| v4.2.1 | 0 | anchor | applied + verified OK |
+| v4.2.2 | 0 | anchor | applied + verified OK |
+| v4.2.3 | 0 | anchor | applied + verified OK |
+| v4.3.0 | 0 | anchor | applied + verified OK |
+| v4.3.1 | 0 | anchor | applied + verified OK |
+| v4.3.2 | 0 | anchor | applied + verified OK |
+
+**11/11 PASS, 0 FAIL.** All tags took the anchor fallback (expected: the
+shipped patch is pinned to v4.11.x); each log shows
+`inserted legacy switch html (<=4.9 anchor)` and
+`inserted routes before logs tuple`, followed by
+`Front Door patch applied + verified OK` (probe passed, all anchors
+resolved, markers + route order + Python syntax verified). The
+`--allow-untested` version WARN is the expected gate, not a failure.
+Apply+verify proofs only: no boot smoke or enroll/login flow was run on
+these tags (see the honest limits above).
+
 ## Usage (this branch)
 
 ```bash

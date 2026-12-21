@@ -36,13 +36,21 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
   [docs/crafty/compatibility/FEATURE-PARITY.md](docs/crafty/compatibility/FEATURE-PARITY.md).
 
 ## Remaining (non-blocking)
-1. M9 load testing.
-2. M10 packaging/release (no downloadable binary or Docker image yet).
-3. Bedrock: NewIncomingConnection (NIC) tails remain UNVERIFIED (BDS never emits
-   a NIC); the fake-client NetherNet session is gated at BDS's `37` response.
-4. Online-mode (Mojang) Java live test needs a real account; 778 online takeover
-   is unsupported by design.
-5. Optional: Crafty 5.x port when it exists.
+1. **M9 load testing** (the open part of M9; the optimization pass and static/
+   dynamic audits are done): drive concurrent players/backends on a dev host
+   and record connection limits, memory and idle-timer behaviour. No load
+   harness exists yet.
+2. **M10 packaging/release** (last milestone): downloadable binary/Docker
+   image, final audits and rollback drills.
+3. **Bedrock NIC tail fields** UNVERIFIED: BDS never emits a
+   NewIncomingConnection packet, so its timestamp/GUID tails were never
+   byte-compared; sizes match and interop passes. Needs a capture.
+4. **Fake-client NetherNet session** gated: BDS answers every unauthenticated
+   SDP offer with `200` + body `37` (identity/service-registration gate).
+   Real signed-in clients work (verified 2026-12-21); no automated PASS token.
+5. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is
+   not available, so `hasJoined` is unit-tested only. 778 online takeover is
+   unsupported by design.
 
 ## Tests performed
 - Rust: 73 unit tests in the suite; latest recorded `cargo test` run 73/73 plus

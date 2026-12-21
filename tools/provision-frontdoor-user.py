@@ -208,10 +208,17 @@ def main():
         print("CHECK OK")
         return 0
     if key is None:
-        s, r = call("PATCH", f"/api/v2/users/{fd_uid}/key/", {
+        body = {
             "name": args.key_name, "server_permissions_mask": "10000000",
             "crafty_permissions_mask": "000", "full_access": False,
-        }, token=admin)
+        }
+        s, r = call("PATCH", f"/api/v2/users/{fd_uid}/key/", body, token=admin)
+        if s == 400:
+            # Older Crafty (<=4.3) key schema has `superuser`, not `full_access`.
+            body.pop("full_access", None)
+            body["superuser"] = False
+            s, r = call("PATCH", f"/api/v2/users/{fd_uid}/key/", body, token=admin)
+            print("create key retried with superuser (older Crafty schema):", s)
         print("create key:", s, (r.get("data") or {}).get("id"))
         if s != 200:
             print("key creation failed:", r, file=sys.stderr)

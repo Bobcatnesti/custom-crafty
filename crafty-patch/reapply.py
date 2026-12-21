@@ -24,7 +24,7 @@ Usage:
                      [--allow-untested]
 
 Safety gates (2026-12-16 audit hardening): refuses trees whose
-app/config/version.json is not the pinned Crafty (4, 11, 1) unless
+app/config/version.json is not a supported Crafty (4.11.1 / 4.11.2) unless
 --allow-untested; refuses a .patch touching anything but the expected
 4 files (regenerate only from a CLEAN clone — see docs/INSTALL.md
 section 14.4); probes for the Crafty symbols the handler couples to
@@ -296,6 +296,11 @@ def patch_files_ok(patch_path):
     return True
 
 
+# Crafty versions this patch is verified against (apply + verify; v4.11.2
+# also boot-smoked). 4.11.1 is the pinned development baseline.
+SUPPORTED_VERSIONS = ((4, 11, 1), (4, 11, 2))
+
+
 def version_gate(root, allow_untested):
     vp = root / "app/config/version.json"
     if not vp.is_file():
@@ -308,13 +313,13 @@ def version_gate(root, allow_untested):
         print(f"WARN: cannot parse {vp} ({e}); skipping version gate", flush=True)
         return True
     ver = (data.get("major"), data.get("minor"), data.get("sub"))
-    if ver == (4, 11, 1):
+    if ver in SUPPORTED_VERSIONS:
         return True
     if allow_untested:
-        print(f"WARN: Crafty version {ver} != pinned (4, 11, 1); "
+        print(f"WARN: Crafty version {ver} != supported {SUPPORTED_VERSIONS}; "
               "--allow-untested given, proceeding", flush=True)
         return True
-    fail(f"Crafty version {ver} != pinned (4, 11, 1); refusing to patch an "
+    fail(f"Crafty version {ver} != supported {SUPPORTED_VERSIONS}; refusing to patch an "
          "untested tree. If you are porting deliberately, re-run with "
          "--allow-untested and follow docs/INSTALL.md section 14.")
     return False
@@ -515,7 +520,7 @@ def main():
     ap.add_argument("--patch", default=str(HERE / "front_door_config_switch.patch"))
     ap.add_argument("--allow-untested", action="store_true",
                     help="patch a Crafty tree whose version.json is not the "
-                         "pinned (4, 11, 1) — deliberate-port override")
+                         "supported (4.11.1/4.11.2) — deliberate-port override")
     args = ap.parse_args()
     root = Path(args.crafty_root).resolve()
     patch_path = Path(args.patch)

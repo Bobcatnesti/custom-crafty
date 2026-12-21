@@ -61,8 +61,9 @@ Install/deploy instructions: `docs/INSTALL.md` (§3 patch-first flow).
 - Patch is GPL-3.0 (modifies Crafty); Rust service is MIT (D-014).
 
 ## Git
-- `main` = `cc1ad44` → this commit (CONTINUE.md), pushed to origin.
+- `main` = latest commit on origin (CONTINUE.md + forward-port gate for v4.11.2).
 - `backport/crafty-older-4x` = `32d4e73`, pushed.
+- Branch strategy + compatibility matrix: [docs/crafty/BRANCH-STRATEGY.md](docs/crafty/BRANCH-STRATEGY.md).
 - Remote: https://github.com/Bobcatnesti/custom-crafty
 
 ## Recommended next actions

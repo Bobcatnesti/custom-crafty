@@ -325,6 +325,13 @@ pub struct EncryptedWriter<W> {
     cipher: AesCfb8,
     pending: Vec<u8>,
     offset: usize,
+    /// Length of the plaintext buffer that created `pending`. `poll_write`
+    /// asserts the next call passes exactly the unconsumed remainder
+    /// (`pending_src_len - offset`) while a write is pending, so a
+    /// different buffer can never be silently discarded
+    /// (2026-12-21 audit H-1). Only `write_all` is used today, for
+    /// which this invariant always holds.
+    pending_src_len: usize,
 }
 
 impl<W> EncryptedWriter<W> {
@@ -334,6 +341,7 @@ impl<W> EncryptedWriter<W> {
             cipher: AesCfb8::new(secret),
             pending: Vec::new(),
             offset: 0,
+            pending_src_len: 0,
         }
     }
 
@@ -382,6 +390,13 @@ where
             me.cipher.encrypt_bytes(&mut encrypted);
             me.pending = encrypted;
             me.offset = 0;
+            me.pending_src_len = data.len();
+        } else {
+            debug_assert_eq!(
+                data.len(),
+                me.pending_src_len - me.offset,
+                "EncryptedWriter poll_write: a different buffer arrived while a write is pending"
+            );
         }
         // Bytes of THIS call's `data` consumed so far (pending may span calls
         // when write_all re-invokes us with the unconsumed remainder).

@@ -95,6 +95,13 @@ config dir + server UUID). The Rust side allocates ports from its `[enroll]` bas
 port into `server.properties`. Requires the role to exist (provisioner, once per instance)
 and `[enroll] enabled = true` on the Rust side.
 
+## Backport probe (branch only)
+
+Branch `backport/crafty-older-4x` carries experimental adaptations
+(handler shims + era anchors) that extend this patch to older Crafty
+4.x releases. Results for all 74 v4 tags, method, and limits:
+[BACKPORT.md](BACKPORT.md). Nothing backported is on `main`.
+
 ## License
 
 This patch modifies GPL-3.0 Crafty code, so the patch — and any Crafty build containing it —

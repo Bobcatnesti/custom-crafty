@@ -35,7 +35,7 @@ new file mode 100644
 index 0000000..bf5101b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,579 @@
 +import json
 +import logging
 +import os
@@ -72,6 +72,34 @@ index 0000000..bf5101b
 +    "required": ["enabled", "auto_shutdown", "idle_timeout_secs"],
 +    "additionalProperties": False,
 +}
++
++
++def _fd_parse_body(handler):
++    # Backport shim: Crafty <4.11 has no BaseApiHandler.load_and_validate.
++    # Mirror its contract: parse JSON, validate against FRONT_DOOR_SCHEMA,
++    # on failure send the same 400s and return None ("response sent").
++    body = handler.request.body or b""
++    if len(body) > 65536:
++        handler.finish_json(413, {"status": "error", "error": "PAYLOAD_TOO_LARGE"})
++        return None
++    try:
++        data = json.loads(body)
++    except Exception as e:  # JSONDecodeError, UnicodeDecodeError, RecursionError, ...
++        handler.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": str(e)})
++        return None
++    ok = (
++        isinstance(data, dict)
++        and set(data) == {"enabled", "auto_shutdown", "idle_timeout_secs"}
++        and isinstance(data["enabled"], bool)
++        and isinstance(data["auto_shutdown"], bool)
++        and isinstance(data["idle_timeout_secs"], int)
++        and not isinstance(data["idle_timeout_secs"], bool)
++        and 0 <= data["idle_timeout_secs"] <= 86400
++    )
++    if not ok:
++        handler.finish_json(400, {"status": "error", "error": "INVALID_JSON_SCHEMA", "error_data": "body does not match FRONT_DOOR_SCHEMA"})
++        return None
++    return data
 +
 +
 +def _read_file_stripped(path):
@@ -188,13 +216,26 @@ index 0000000..bf5101b
 +            return True
 +        role = RolesController.get_role_with_servers(role_id) or {}
 +        servers.append({"server_id": str(server_id), "permissions": "10000000"})
-+        RolesController.update_role(
-+            role_id,
-+            None,
-+            servers,
-+            role.get("manager"),
-+            role.get("mfa_required", False),
-+        )
++        try:
++            import inspect
++            params = inspect.signature(RolesController.update_role).parameters
++        except (TypeError, ValueError):
++            params = {}
++        if "mfa_required" in params:
++            RolesController.update_role(
++                role_id,
++                None,
++                servers,
++                role.get("manager"),
++                role.get("mfa_required", False),
++            )
++        else:
++            # Backport shim (Crafty <4.11): update_role(role_id, role_data,
++            # permissions_mask) applies ONE mask to EVERY server of the
++            # role, so calling it would reset other grants. Grant only this
++            # server's row, exactly as update_role does for a new server.
++            from app.classes.models.server_permissions import PermissionsServers
++            PermissionsServers.get_or_create(role_id, server_id, "10000000")
 +        return True
 +    except Exception as e:
 +        logger.warning("Front Door role grant failed for %s: %s", server_id, e)
@@ -264,13 +305,26 @@ index 0000000..bf5101b
 +            self.finish_json(400, {"status": "error", "error": "FRONTDOOR_UNSUPPORTED_TYPE",
 +                                   "error_data": "Front Door is only supported for Minecraft Java and Bedrock servers"})
 +            return None
-+        mask = self.controller.server_perms.get_lowest_api_perm_mask(
-+            self.controller.server_perms.get_user_permissions_mask(
++        perms = self.controller.server_perms
++        if hasattr(perms, "get_lowest_api_perm_mask"):
++            mask = perms.get_lowest_api_perm_mask(
++                perms.get_user_permissions_mask(auth_data[4]["user_id"], server_id),
++                auth_data[5],
++            )
++            allowed = EnumPermissionsServer.CONFIG in perms.get_permissions(mask)
++        elif len(auth_data) > 3 and auth_data[3]:
++            # Backport shim (<=4.3): superusers bypass per-server perms in
++            # that era (4.0.0-beta otherwise 403s even Crafty's admin).
++            allowed = True
++        else:
++            # Backport shim (<=4.3): list-based perms, mirroring that
++            # era's own CONFIG-gated handlers (e.g. webhooks/index.py).
++            # That era's auth tuple has no API-key mask (5-tuple), so
++            # there is nothing to intersect (2026-12-21 security audit M2).
++            allowed = EnumPermissionsServer.CONFIG in perms.get_user_id_permissions_list(
 +                auth_data[4]["user_id"], server_id
-+            ),
-+            auth_data[5],
-+        )
-+        if EnumPermissionsServer.CONFIG not in self.controller.server_perms.get_permissions(mask):
++            )
++        if not allowed:
 +            self.finish_json(403, {"status": "error", "error": "NOT_AUTHORIZED",
 +                                   "error_data": "Insufficient permissions"})
 +            return None
@@ -315,7 +369,7 @@ index 0000000..bf5101b
 +        auth_data = self._authorize(server_id)
 +        if auth_data is None:
 +            return
-+        data = self.load_and_validate(FRONT_DOOR_SCHEMA)
++        data = self.load_and_validate(FRONT_DOOR_SCHEMA) if hasattr(self, "load_and_validate") else _fd_parse_body(self)
 +        if data is None:
 +            return
 +        user_id = auth_data[4]["user_id"]

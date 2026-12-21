@@ -35,7 +35,7 @@ new file mode 100644
 index 0000000..bf5101b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,575 @@
+@@ -0,0 +1,579 @@
 +import json
 +import logging
 +import os
@@ -312,6 +312,10 @@ index 0000000..bf5101b
 +                auth_data[5],
 +            )
 +            allowed = EnumPermissionsServer.CONFIG in perms.get_permissions(mask)
++        elif len(auth_data) > 3 and auth_data[3]:
++            # Backport shim (<=4.3): superusers bypass per-server perms in
++            # that era (4.0.0-beta otherwise 403s even Crafty's admin).
++            allowed = True
 +        else:
 +            # Backport shim (<=4.3): list-based perms, mirroring that
 +            # era's own CONFIG-gated handlers (e.g. webhooks/index.py).

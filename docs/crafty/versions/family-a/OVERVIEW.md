@@ -47,6 +47,6 @@ The current Crafty layout:
   `enabled:false` → backend disabled, listener stopped, properties restored
   byte-identical → audit entries both ways (full detail in
   [`../../compatibility/FEATURE-PARITY.md`](../../compatibility/FEATURE-PARITY.md)).
-- **Not verified:** runtime behavior on the other 11 A tags (only v4.11.2 has
-  a live pass); auth-tuple shapes and the `server_id.type` runtime key on
-  4.10. Apply+verify only proves anchors, probe symbols and Python syntax.
+- **Not verified:** runtime behavior on the other 11 A tags (only v4.11.2 has a
+  live pass); auth-tuple shapes and the `server_id.type` runtime key on 4.10.
+  Apply+verify only proves anchors, probe symbols and Python syntax.

@@ -652,8 +652,10 @@ regression found during this test was fixed (commit `801fef6`).
 - **Branch propagation (docs-only commits, implementation untouched):**
   `compat/crafty-4.x` 652700a, `compat/crafty-4.4-4.9` 4cdf1c7,
   `compat/crafty-4.1-4.3` 154ce97, `compat/crafty-4.0` 77dafe7,
-  `compat/crafty-4.10-4.11` a749576, `docs/crafty-kb` bdd8294. Each kept its
-  own `crafty-patch/BACKPORT.md`; `src/` verified identical to `main`.
+  `compat/crafty-4.10-4.11` a749576. (`docs/crafty-kb` was synced
+  (`bdd8294`) and then retired: its knowledge base is consolidated on
+  `main`.) Each kept its own `crafty-patch/BACKPORT.md`; `src/` verified
+  identical to `main`.
 - **Small-model simulation (persona, not a measured model run):** a
   literal 4B-class reader walked the version-bump, forward-port and
   protocol-row recipes. Found traps: copied example tags, a hardcoded old

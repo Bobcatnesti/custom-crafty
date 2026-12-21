@@ -466,7 +466,15 @@ pub async fn spawn_udp_relay(
 ) -> std::io::Result<std::net::SocketAddr> {
     // Bind in the same address family we advertise, so an IPv6 public bind
     // never advertises an IPv6 relay address backed by an IPv4 socket
-    // (2026-12-21 audit F6).
+    // (2026-12-21 audit F6). Mapped IPv4-in-IPv6 addresses are normalized
+    // to plain IPv4 first.
+    let bind_ip = match bind_ip {
+        std::net::IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(std::net::IpAddr::V4)
+            .unwrap_or(std::net::IpAddr::V6(v6)),
+        other => other,
+    };
     let sock = std::sync::Arc::new(UdpSocket::bind(std::net::SocketAddr::new(bind_ip, 0)).await?);
     let local = sock.local_addr()?;
     let s = sock.clone();
@@ -620,10 +628,17 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                 backend.commit_bedrock_discovery(st);
             }
             // Forward the SDP offer to the backend signaling endpoint.
-            let relay_ip = stream
-                .local_addr()
-                .map(|a| a.ip().to_string())
-                .unwrap_or_else(|_| "127.0.0.1".to_string());
+            // Normalize IPv4-mapped IPv6 (::ffff:a.b.c.d, what a dual-stack
+            // listener reports for IPv4 clients) back to IPv4: the SDP
+            // candidate/c= fields are IPv4 and the relay must bind IPv4.
+            let relay_ip = match stream.local_addr().map(|a| a.ip()) {
+                Ok(std::net::IpAddr::V6(v6)) => v6
+                    .to_ipv4_mapped()
+                    .map(|v4| v4.to_string())
+                    .unwrap_or_else(|| v6.to_string()),
+                Ok(ip) => ip.to_string(),
+                Err(_) => "127.0.0.1".to_string(),
+            };
             let mut req = format!(
                 "POST {p} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 backend.cfg.effective_local_udp_port(),

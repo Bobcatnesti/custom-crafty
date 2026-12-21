@@ -67,7 +67,13 @@ symbols the handler couples to (base-handler methods, the
 `CONFIG`/`EnumPermissionsServer`, and the two template data keys; a
 missing probe file warns and skips that file's probe) before writing. The credits card is
 cosmetic — a missing credits anchor warns and skips instead of failing.
-Use `--force-anchors` to exercise the fallback.
+Use `--force-anchors` to exercise the fallback. `--check` runs every gate
+(version/family, patch-file guard, idempotency, symbol probe) and reports
+what would happen without writing anything; `--report` prints
+`version-manifest.json`, the machine-readable list of supported Crafty
+families (A 4.10–4.11.x git-apply, B 4.4–4.9, C 4.1–4.3, D 4.0.x; alphas
+unsupported) with their recorded verification level. The version gate
+still trusts only the pinned 4.11.x set without `--allow-untested`.
 
 **Regenerating the `.patch`:** only ever from a **clean clone of the old
 base** — never from your working dev clone, whose local modifications

@@ -71,6 +71,8 @@ def run_phase(name: str, binary: Path, cfg: Path, port: int, logdir: Path) -> di
 def read_state(state_file: Path) -> list:
     data = json.loads(state_file.read_text(encoding="utf-8"))
     backends = data.get("backends")
+    if isinstance(backends, dict):  # persisted registry keys entries by id
+        backends = list(backends.values())
     if not isinstance(backends, list) or not backends:
         raise RuntimeError(f"state file has no backends: {data}")
     return backends

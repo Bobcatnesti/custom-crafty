@@ -103,7 +103,7 @@ local JDK folder works, e.g. a Temurin zip unpacked under `~/dev/mc-matrix/jdks/
 
 ```
 cd <repo-folder>
-python3 tools/extract_profile.py 1.20.6 --protocol 766 --source md \
+uv run python tools/extract_profile.py 1.20.6 --protocol 766 --source md \
   --workdir ~/dev/mc-matrix/md-1.20.6 --append-to profiles.json
 ```
 
@@ -131,7 +131,7 @@ rights needed; delete the folder to uninstall). Example (1.20.6 / 766 /
 Java 21), from the repo folder — adjust the `--java` path to yours:
 
 ```
-python3 tools/matrix_run.py --version 1.20.6 --protocol 766 \
+uv run python tools/matrix_run.py --version 1.20.6 --protocol 766 \
   --java ~/dev/mc-matrix/jdks/jdk21/bin/java
 ```
 
@@ -158,14 +158,14 @@ Test many versions at once (still one server at a time; the next jar
 downloads while the current test runs):
 
 ```
-python3 tools/matrix_batch.py --protocols 498,393,340
+uv run python tools/matrix_batch.py --protocols 498,393,340
 ```
 
 Real-Crafty bot sweep (the current standard; needs an isolated Crafty like
 the Wyse one plus pre-cached jars — details in `docs/UPDATING.md` §5.3):
 
 ```
-python3 tools/crafty_bot_run.py --version 1.20.6 --protocol 766
+uv run python tools/crafty_bot_run.py --version 1.20.6 --protocol 766
 ```
 
 Prints `CRAFTY_BOT_PASS`; each server is stopped and **kept for reuse**

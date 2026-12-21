@@ -136,6 +136,11 @@ follow them too.
 - After editing a document, read it back to verify the change is actually present and correct.
 
 ## The two everyday tasks
+- **Python tooling: prefer `uv`** (user direction 2026-12-21). Run scripts as
+  `uv run python <script>` and install with `uv pip install …` on both
+  computers (the Wyse's uv is in `~/.local/bin`, so add that to PATH; uv is
+  also installed on the Windows laptop). Fall back to plain `python3` only
+  when uv is unavailable.
 - **Run unit tests:** on this computer, `cargo test` +
   `cargo clippy --all-targets` (install rustup first if `cargo` is missing;
   exact commands in the guide). Live tests: sequenced on this computer,

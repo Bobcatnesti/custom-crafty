@@ -15,8 +15,9 @@ Procedure and rationale: [PORTING-GUIDE.md](PORTING-GUIDE.md). Known failures:
       (`git -C <crafty-clone> worktree add /tmp/crafty-port '<tag>'`).
 - [ ] Own branch/worktree for the change; nothing written on `main` or another
       agent's branch.
-- [ ] Family guess recorded (A/B/C/D from the branch matrix) — a guess only,
-      the apply result decides.
+- [ ] Family guess recorded (A/B/C/D from the branch matrix and
+      `crafty-patch/version-manifest.json` ranges) — a guess only, the apply
+      result decides.
 
 ## Apply
 
@@ -61,6 +62,9 @@ Crafty session credentials. Source: [`../../INSTALL.md`](../../INSTALL.md) §14.
       anchor), notes, honest limits.
 - [ ] [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md) matrix updated if the
       branch status or verified range changed.
+- [ ] `crafty-patch/version-manifest.json` updated if the trusted range
+      changed; [`../releases/RELEASE-INVENTORY.md`](../releases/RELEASE-INVENTORY.md)
+      regenerated if a new tag exists.
 - [ ] Evidence level stated explicitly: applied+verified / boot smoke /
       live §14.6 pass. No TESTED claim without a live PASS.
 - [ ] Worktree removed, branch pushed (`git push -u origin <branch>`).

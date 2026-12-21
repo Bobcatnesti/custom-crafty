@@ -1,7 +1,9 @@
 # Crafty patch — Front Door switch (Config page)
 
-Trial patch against **Crafty Controller 4.11.1** (`c5c08eff…`), tested only on the isolated
-development instance. It adds:
+Trial patch against **Crafty Controller 4.11.x** (baseline **4.11.2**, the current
+upstream release; **4.11.1 remains trusted**), developed and browser-verified on the isolated
+development instance. It applies+verifies on every tag of family A (4.10.0–4.11.2) and was
+boot-smoked on v4.11.2. It adds:
 
 - a **Front Door** switch on each Minecraft Java/Bedrock server's **Config** page
   (`panel/server_config.html`, inside the form above the Save buttons with no `name` attribute —
@@ -34,7 +36,7 @@ persisted `app/config` volume, so they survive container recreates. State truth 
 Rust service. See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) ("Crafty UI integration")
 and decisions D-009/D-016/D-017 in [docs/DECISIONS.md](../docs/DECISIONS.md).
 
-Apply: in a Crafty 4.11.1 checkout, `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`,
+Apply: in a Crafty 4.11.x checkout (baseline 4.11.2), `git -C <crafty-clone> apply <abs-path-to-this-repo>/crafty-patch/front_door_config_switch.patch`,
 rebuild/redeploy Crafty (template/handler changes need a Crafty restart; there is no autoreload).
 Scope note: Minecraft Java and Bedrock only — this project does not touch other game types.
 
@@ -57,7 +59,7 @@ snippet is guarded by its own marker). The script is
 idempotent (already-patched trees are left untouched after full
 verification) and verifies markers + Python syntax afterwards.
 Safety gates (2026-12-16 audit hardening): refuses trees whose
-`app/config/version.json` is not a supported Crafty (4.11.1 or 4.11.2;
+`app/config/version.json` is not in the trusted set (4.11.1 or 4.11.2;
 both apply+verify, 4.11.2 boot-smoked) unless `--allow-untested`
 (a missing/unparseable `version.json` warns and proceeds — fixtures
 only, see INSTALL §14.2); refuses a `.patch`
@@ -73,7 +75,16 @@ what would happen without writing anything; `--report` prints
 `version-manifest.json`, the machine-readable list of supported Crafty
 families (A 4.10–4.11.x git-apply, B 4.4–4.9, C 4.1–4.3, D 4.0.x; alphas
 unsupported) with their recorded verification level. The version gate
-still trusts only the pinned 4.11.x set without `--allow-untested`.
+still trusts only 4.11.1/4.11.2 without `--allow-untested`.
+
+## Backport probe (branch only)
+
+This branch carries the experimental adaptations (handler shims + era anchors)
+that extend this patch to older Crafty 4.x releases. Method, the 74-tag sweep
+results, family ranges, adaptations and honest limits:
+[BACKPORT.md](BACKPORT.md). Nothing backported is on `main`. Shared
+documentation: [`docs/crafty/`](../docs/crafty/INDEX.md); branch matrix:
+[`docs/crafty/BRANCH-STRATEGY.md`](../docs/crafty/BRANCH-STRATEGY.md).
 
 **Regenerating the `.patch`:** only ever from a **clean clone of the old
 base** — never from your working dev clone, whose local modifications
@@ -94,13 +105,6 @@ config dir + server UUID). The Rust side allocates ports from its `[enroll]` bas
 (public disjoint from the bind/local Docker-publish range) and journals the allocated bind
 port into `server.properties`. Requires the role to exist (provisioner, once per instance)
 and `[enroll] enabled = true` on the Rust side.
-
-## Backport probe (branch only)
-
-Branch `backport/crafty-older-4x` carries experimental adaptations
-(handler shims + era anchors) that extend this patch to older Crafty
-4.x releases. Results for all 74 v4 tags, method, and limits:
-[BACKPORT.md](BACKPORT.md). Nothing backported is on `main`.
 
 ## License
 

@@ -21,14 +21,18 @@ Verified via ZIM header parse + Kiwix catalog entry (`wiki.py meta --verify`, 20
 - Format: ZIM major 6 / minor 3 (magic `5a494d04`); entries 219,848; clusters 2,417; mime list at offset 80; main page entry 219,844
 - Example article revision seen during setup: "Java Edition protocol" page `oldid=3785068` (per-article; canonical URL <https://minecraft.wiki/w/Java_Edition_protocol>)
 
+Re-verified 2026-12-21: `wiki.py meta --verify` re-hashed the whole archive (SHA-256 above
+matches), the ZIM internal MD5 checksum verified OK, and the catalog identity above was
+re-read from the archive; `wiki.py selftest` printed `SELFTEST PASS`.
+
 ## Reader
 - **Kiwix tools 3.8.1** (official Windows x86_64 build), `kiwix-tools_win-x86_64-3.8.1.zip`
   - MD5 (official `.md5` file): `95f953f726aac8f320c7038f85785df9` — **matched** downloaded file
   - Download: <https://download.kiwix.org/release/kiwix-tools/kiwix-tools_win-x86_64-3.8.1.zip>
   - Bundles: kiwix-tools 3.8.1, libkiwix 14.1.1, libzim 9.4.0, libxapian 1.4.23, libzstd 1.5.5, liblzma 5.2.11
   - Installed user-locally (extracted, no installer/admin) under `references/minecraft-wiki/tools/extracted/` (gitignored)
-- Wrapper: [scripts/wiki.py](scripts/wiki.py) (Python stdlib only; Python 3.12.5 on this machine)
+- Wrapper: [scripts/wiki.py](scripts/wiki.py) (Python stdlib only; Python 3.12.5 on this machine — any Python 3 works)
 
 ## Usage notes
 - The wiki is a **research reference, not protocol proof** (verification hierarchy): protocol facts must be cross-checked against the target version's jar `version.json`/data reports, PrismarineJS `minecraft-data` secondarily, and real client/server tests. Never copy packet IDs across versions unverified.
-- Re-verify identity after any archive replacement: `python references/minecraft-wiki/scripts/wiki.py meta --verify` (recomputes SHA-256 only when size/mtime changed; see README caching).
+- Re-verify identity after any archive replacement: `python references/minecraft-wiki/scripts/wiki.py meta --verify` (`--verify` always re-hashes the whole file and re-checks the internal checksum; other commands re-verify automatically only when size/mtime changed — see README caching).

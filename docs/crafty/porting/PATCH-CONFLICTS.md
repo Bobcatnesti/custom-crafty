@@ -5,9 +5,9 @@ Each entry quotes the message the code emits, then the fix actually used in
 this project. Error text comes from the format strings in
 `crafty-patch/reapply.py`; `<...>` marks the dynamic parts. `BACKPORT.md`
 records outcomes, not raw console logs, so there are no saved transcripts for
-every message. Sources: [`crafty-patch/BACKPORT.md`](../../../crafty-patch/BACKPORT.md),
-[`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md), [`../../INSTALL.md`](../../INSTALL.md) §14,
-[`PORTING-GUIDE.md`](PORTING-GUIDE.md).
+every message. Sources: `crafty-patch/BACKPORT.md` (branch-only, on the
+compatibility branches), [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md),
+[`../../INSTALL.md`](../../INSTALL.md) §14, [`PORTING-GUIDE.md`](PORTING-GUIDE.md).
 
 | Symptom | Entry |
 |---|---|
@@ -37,11 +37,12 @@ FAILED with <n> error(s) — anchor mode writes nothing on failure, but a failed
 ## 1. Version gate refusal
 
 ```text
-FAIL: Crafty version (<major>, <minor>, <sub>) != supported ((4, 11, 1), (4, 11, 2)); refusing to patch an untested tree. If you are porting deliberately, re-run with --allow-untested and follow docs/INSTALL.md section 14.
+FAIL: Crafty version (<major>, <minor>, <sub>) is not in the trusted set ((4, 11, 1), (4, 11, 2)); refusing to patch an untested tree. If you are porting deliberately, re-run with --allow-untested and follow docs/INSTALL.md section 14.
 FAILED: version gate (see above)
 ```
 
-Cause: `app/config/version.json` is not 4.11.1/4.11.2 (the versions this patch
+Cause: `app/config/version.json` is not in the trusted set
+(`crafty-patch/version-manifest.json`: 4.11.1/4.11.2, the versions this patch
 is apply+verify tested against; 4.11.2 is also boot-smoked).
 
 Fix used: re-run with `--allow-untested` after reading the porting docs
@@ -83,8 +84,9 @@ Fix used (BACKPORT.md adaptation 6): when
 `LEGACY_FORM_ANCHOR = '<form class="forms-sample" method="post"'` matches once,
 insert `LEGACY_SAVE_HOOK` before the end of the `js` block. It intercepts
 `#config_form` submit, awaits `__fdSave()`, then submits natively
-(`form.submit()` does not re-fire the listener). The classic form has no `id`,
-so the hook selects `document.getElementById("config_form") ||
+(`form.submit()` does not re-fire the listener). Before v4.0.4-beta the classic
+form has no `id`, so the hook selects
+`document.getElementById("config_form") ||
 document.querySelector("form.forms-sample")` (BACKPORT.md family D).
 
 ## 4. Logs route line not found
@@ -178,7 +180,8 @@ The list path mirrors that era's own CONFIG-gated handlers (e.g. webhooks);
 
 Combination of [3](#3-save-hook-anchor-mismatch) plus:
 
-- the form has no `id` → selector falls back to `form.forms-sample`;
+- before v4.0.4-beta the form has no `id` → selector falls back to
+  `form.forms-sample`;
 - ≤4.0.3-beta templates have no type key → the switch is ungated (the handler
   still rejects non-Minecraft types).
 

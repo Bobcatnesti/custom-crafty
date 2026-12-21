@@ -298,6 +298,12 @@ in-container path, which Front Door on the host cannot see.) Same-host
 installs may use env vars `FRONTDOOR_ADMIN_URL` / `FRONTDOOR_ADMIN_TOKEN` /
 `FRONTDOOR_SERVER_DIR_PREFIX` instead.
 
+⚠ **Token-file permissions:** the handler refuses to use
+`frontdoor-admin-token.txt` if it is group/world-accessible
+(`chmod 600` it). Some Crafty versions create the file `660` inside the
+config volume on container start, which surfaces as a 503
+`FRONTDOOR_UNAVAILABLE` on flip with no request reaching Front Door.
+
 ## 6. `frontdoor.toml` reference
 
 Minimal **same-host** example (Docker-shape differences flagged inline).

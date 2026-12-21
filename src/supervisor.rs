@@ -640,8 +640,8 @@ impl Supervisor {
         self.prune_finished().await;
         // Save-before-commit: build the prospective registry, persist it,
         // and only then swap it in. A failed save leaves memory unchanged.
-        let (id, settings_changed, was_listening) = {
-            let mut inner = self.lock_inner();
+        let (id, settings_changed, was_listening, reg_clone) = {
+            let inner = self.lock_inner();
             let id = resolve(&inner, key)
                 .ok_or_else(|| AdminError::NotFound(format!("unknown backend {key:?}")))?;
             let (old_auto, old_idle) = {
@@ -657,12 +657,16 @@ impl Supervisor {
                 entry.idle_timeout_secs = new_idle;
                 entry.enabled = enabled;
             }
-            save_registry(&reg_clone, &self.state_path)?;
             let changed = new_auto != old_auto || new_idle != old_idle;
             let was_listening = inner.runtimes.contains_key(&id);
-            inner.registry = reg_clone;
-            (id, changed, was_listening)
+            (id, changed, was_listening, reg_clone)
         };
+        // Save OUTSIDE the std mutex (2026-12-21 audit M5: fsync while
+        // holding it stalls a Tokio worker and every queued admin call).
+        // Writers are serialized by `mutation`, so save-then-commit keeps
+        // the save-before-commit guarantee.
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         if enabled {
             // Live auto/idle changes only take effect on a fresh handle:
             // restart this backend's listener so it picks up the new values.
@@ -722,8 +726,8 @@ impl Supervisor {
         enabled: bool,
     ) -> AdminResult<BackendStatus> {
         validate_backend(&cfg).map_err(|e| AdminError::Invalid(format!("{e:#}")))?;
-        {
-            let mut inner = self.lock_inner();
+        let reg_clone = {
+            let inner = self.lock_inner();
             for e in inner.registry.backends.values() {
                 if e.id == cfg.id {
                     return Err(AdminError::Conflict(format!(
@@ -815,9 +819,12 @@ impl Supervisor {
             };
             let mut reg_clone = inner.registry.clone();
             reg_clone.backends.insert(cfg.id.clone(), entry);
-            save_registry(&reg_clone, &self.state_path)?;
-            inner.registry = reg_clone;
-        }
+            reg_clone
+        };
+        // Save outside the std mutex (audit M5; writers serialized by
+        // `mutation`, so save-then-commit stays safe).
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         if enabled {
             if let Err(e) = self.set_enabled_inner(&cfg.id, true, None, None).await {
                 // Atomic register semantics: a failed enable removes the
@@ -1057,13 +1064,16 @@ impl Supervisor {
         // removed for good, so a physically deleted server dir must not
         // wedge unregister forever (the real-test cleanup defect).
         self.stop_runtime(&id, true, true).await?;
-        {
-            let mut inner = self.lock_inner();
+        let reg_clone = {
+            let inner = self.lock_inner();
             let mut reg_clone = inner.registry.clone();
             reg_clone.backends.remove(&id);
-            save_registry(&reg_clone, &self.state_path)?;
-            inner.registry = reg_clone;
-        }
+            reg_clone
+        };
+        // Save outside the std mutex (audit M5; writers serialized by
+        // `mutation`, so save-then-commit stays safe).
+        save_registry(&reg_clone, &self.state_path)?;
+        self.lock_inner().registry = reg_clone;
         tracing::info!(backend = %id, "backend unregistered");
         status_before.listening = false;
         status_before.enabled = false;

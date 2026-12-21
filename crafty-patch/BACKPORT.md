@@ -94,6 +94,34 @@ shutdown) and the v4.11.2 version-gate support. Re-verified after the merge:
 v4.11.2 applies via `git apply` (rc=0) and v4.9.0 via anchor mode (rc=0),
 both "applied + verified OK". `src/` on this branch is identical to `main`.
 
+## Family B verification (2026-12-21)
+
+Exhaustive re-check of Family B (Crafty 4.4.x–4.9.x, 23 tags) on branch
+`compat/family-b-4.4-4.9` (based on `backport/crafty-older-4x`). Method:
+per tag, a pristine detached worktree from the upstream clone, then
+
+```bash
+python3 crafty-patch/reapply.py <tag-tree> --allow-untested \
+    --patch crafty-patch/front_door_config_switch.patch
+```
+
+recording exit code and mode (`git apply` fast path vs anchor fallback),
+then removing the worktree.
+
+| Tag | rc | Mode | Result |
+|---|---|---|---|
+| v4.4.0 – v4.4.11 (12 tags) | 0 | anchors | applied + verified OK |
+| v4.5.0 – v4.5.5 (6 tags) | 0 | anchors | applied + verified OK |
+| v4.6.1, v4.6.2 | 0 | anchors | applied + verified OK |
+| v4.7.0 | 0 | anchors | applied + verified OK |
+| v4.8.0 | 0 | anchors | applied + verified OK |
+| v4.9.0 | 0 | anchors | applied + verified OK |
+
+**Summary: 23/23 PASS, 0 FAIL** (all via anchor mode + legacy switch
+snippet; no tag failed). As above, this is apply+verify evidence only —
+it does not replace the INSTALL §14.6 live checklist on an exact
+version before production use.
+
 ## Usage (this branch)
 
 ```bash

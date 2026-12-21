@@ -9,12 +9,15 @@ server-list pings with the backend's own last-known status at 0 players
 
 ## Read this first, in this order
 0. `docs/CONTINUATION.md` — current resume point: what's done, what's
-   in flight, exact next steps. Read this first after any context loss.
+   in flight, exact next steps (the shorter handoff is `CONTINUE.md`).
+   Read this first after any context loss.
 1. This file (whole thing — it is short on purpose).
 2. `docs/SMALL-MODEL-GUIDE.md` — recipes with exact commands. Read only the
    recipe for your current task.
 3. `docs/ARCHITECTURE.md` — what is verified. Trust its compatibility table.
 4. `docs/DECISIONS.md` — why things are the way they are (D-001…D-026).
+5. `docs/crafty/INDEX.md` — only when the task touches the Crafty patch or
+   version compatibility: branch matrix, families A–D, per-family mappings.
 
 ## Hardware assumption
 The maintainer may be a **small local model (~4B) on a computer with a
@@ -25,6 +28,10 @@ is optional; treat it as one example, not a requirement.)
 - Unit tests (`cargo test`) are light pure-logic tests: run them **on this
   computer**. Missing Rust? Install it user-local with rustup (no admin
   rights needed; exact steps in the guide). Docker is **not** needed.
+  Windows note: rustup's default MSVC toolchain needs the Visual Studio C++
+  build tools (the `link.exe` linker); without them the build stops at link
+  time. Ask the human to install that workload, or run the suite on a Linux
+  host (the supported deploy target) — never report a run that did not happen.
 - Live Minecraft tests also work on this one computer if **sequenced**:
   pause/stop the model, close heavy apps, run ONE test server at a time
   (test heap is 512M–1G), then restart the model. GPU VRAM (model) and
@@ -52,12 +59,12 @@ is optional; treat it as one example, not a requirement.)
 - `tools/matrix_run.py` — live-tests ONE version end-to-end (stub Crafty + real jar). Deletes its own test server afterwards.
 - `tools/matrix_batch.py` — runs many versions sequentially; prefetches next jar during current test.
 - `tools/crafty_bot_run.py` — bot-player sweep through REAL Crafty (stop-and-reuse worlds; `--parallel` RAM-gated slots). `tests/e2e_bot_client.py` is the in-world bot.
-- `tools/gen_bot_profiles.py`, `tools/merge_profiles.py` — bot-profile generation + candidate merge/flip. `tools/provision-frontdoor-user.py` — scoped Crafty identity provisioner. `tools/setup_matrix_jdks.sh` — portable JDK fetcher.
-- `tests/e2e_fake_client.py` — fake Minecraft client used by live tests (reads profiles.json).
-- `tests/e2e_version_cycle.py` — live cycle against real Crafty (26.x servers).
-- `crafty-patch/` — GPL Crafty patch (Front Door switch + credits card) + `reapply.py` (gated re-apply script). See its README before touching.
+- `tools/gen_bot_profiles.py`, `tools/merge_profiles.py` — bot-profile generation + candidate merge/flip (`tools/bot_profiles.json` is the generated table the in-world bot reads). `tools/provision-frontdoor-user.py` — scoped Crafty identity provisioner. `tools/setup_matrix_jdks.sh` — portable JDK fetcher.
+- `tests/` — live harnesses and drills: `e2e_fake_client.py` (fake Java client, reads profiles.json), `e2e_bot_client.py` (in-world bot), `e2e-run.sh` / `regressions.sh` (drivers), `e2e_version_cycle.py` (cycle against real Crafty), `e2e_admin_drill.py` / `e2e_second_backend_drill.py` / `e2e_decoy_guardrail.py` / `e2e_early_disconnect.py` (admin, multi-backend, wrong-server guardrail, idle-stop), `e2e_bedrock_{raknet,webrtc,login_bot}.py` (Bedrock tracks), `test_bot_chat_encode.py` (signed-chat encoder unit test).
+- `crafty-patch/` — GPL Crafty patch (Front Door switch + credits card), `reapply.py` (gated re-apply script), `version-manifest.json` (supported Crafty families A–D), `BACKPORT.md` on the compatibility branches. See its README before touching.
 - `examples/` — sample `frontdoor.toml` + systemd unit.
-- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, SMALL-MODEL-GUIDE (maintenance recipes), UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume point), PORTABLE-PROMPT (generic small-model pack), crafty/BRANCH-STRATEGY (Crafty compatibility branches + matrix).
+- `README.md` / `CONTINUE.md` — user-facing intro; short handoff (full resume log: `docs/CONTINUATION.md`).
+- `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) + INSTALL-SCREENSHOTS (visual companion), MILESTONES (status), DECISIONS, SMALL-MODEL-GUIDE (maintenance recipes), UPDATING (repair manual), ENVIRONMENT (machines/commands), WIKI-RESEARCH (protocol evidence), CRAFTY-API (Crafty API reference), CONTINUATION (resume log), PORTABLE-PROMPT (generic small-model pack), crafty/INDEX (compatibility docs entry), crafty/BRANCH-STRATEGY (branches + matrix), crafty/compatibility/FEATURE-PARITY (evidence levels), crafty/porting/ (forward-port knowledge base).
 
 ## Hard rules (never break these)
 1. **Never guess packet IDs.** IDs differ per version (Transfer is 11 in 766,
@@ -88,8 +95,8 @@ is optional; treat it as one example, not a requirement.)
      feature", "fix all the code"), **stop** and ask:
      "Crafty <new> is available (we target <current>). Should I
      forward-port it first? yes/no" — then wait for the answer; yes means
-     run the forward-port workflow (`docs/crafty/porting/FORWARD-PORTING.md`
-     on `docs/crafty-kb`) before the original task, no means continue.
+     run the forward-port workflow (`docs/crafty/porting/FORWARD-PORTING.md`)
+     before the original task, no means continue.
    - If the user's request **is** to update/forward-port to that version,
      just do it.
    If the check cannot be done (offline), say so explicitly and continue.
@@ -108,8 +115,8 @@ follow them too.
 - Read the relevant Markdown before touching related code: `docs/CONTINUATION.md`
   (resume point), then the docs that own the topic you are about to change
   (`ARCHITECTURE`, `DECISIONS`, `INSTALL`, `UPDATING`, `SMALL-MODEL-GUIDE`,
-  `crafty-patch/README.md`, `crafty-patch/BACKPORT.md`, …). Do not redo documented
-  research; build on it.
+  `crafty-patch/README.md`, `crafty-patch/BACKPORT.md` (on the compatibility
+  branches), …). Do not redo documented research; build on it.
 
 **Whenever code or data changes**
 - If code is **added**: document its purpose, location, dependencies, behavior and tests.
@@ -135,7 +142,7 @@ follow them too.
   current state.
 - After editing a document, read it back to verify the change is actually present and correct.
 
-## The two everyday tasks
+## The everyday tasks
 - **Python tooling: prefer `uv`** (user direction 2026-12-21). Run scripts as
   `uv run python <script>` and install with `uv pip install …` on both
   computers (the Wyse's uv is in `~/.local/bin`, so add that to PATH; uv is

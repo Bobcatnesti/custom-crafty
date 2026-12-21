@@ -38,16 +38,18 @@ enroll (§8), and verify a real first wake (§10).
 
 | Component | Requirement |
 |---|---|
-| Crafty Controller | **4.11.1** (commit `c5c08eff…`, image digest pinned in [DECISIONS.md](DECISIONS.md) D-002). The patch is verified live only on this version; §3's gates refuse other versions unless you deliberately override. Minecraft Java + Bedrock servers only. |
+| Crafty Controller | **4.11.2** (current upstream release, 2026-12-16; **4.11.1 remains trusted**). The patch applies+verifies on both, and every tag of family A (4.10.0–4.11.2) has apply+verify evidence ([crafty-patch/version-manifest.json](../crafty-patch/version-manifest.json)); §3's version gate trusts only 4.11.1/4.11.2 unless you deliberately override with `--allow-untested`. Version-pin history: [DECISIONS.md](DECISIONS.md) D-002. Minecraft Java + Bedrock servers only. |
 | Rust toolchain | Stable via rustup (user-local install is fine, no admin rights). The project sets `rust-version = "1.85"` in `Cargo.toml` — older toolchains fail with cryptic errors. Build machine only; the deploy host needs no Rust. |
 | Python 3 | For `tools/provision-frontdoor-user.py` and `crafty-patch/reapply.py` (both stdlib-only). |
 | git, curl, openssl | Clone/apply commands, API smoke tests, token generation. |
 | Docker + compose | Shape §2a only. |
-| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the pinned image ships JDK 8/11/17/21/25 (container image contents; the portable matrix JDKs in `tools/setup_matrix_jdks.sh` are 8/17/21/25) — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
+| Era JDKs | Docker shape: pick the era JDK per server in Crafty (`java_selection`); the Crafty image ships JDK 8/11/17/21/25 (container image contents; the portable matrix JDKs in `tools/setup_matrix_jdks.sh` are 8/17/21/25) — verify the era you run is offered (`java -version` in the container) instead of assuming. Same-host shape: install the era JDK yourself. |
 
 OS: **Linux x86_64 is the supported deploy target** (both shapes below are
-documented/tested there). The binary also builds for same-host dev use on
-Windows/macOS, but that path is untested in this repo — don't deploy it there.
+documented/tested there). The binary can also be built for same-host dev use
+on Windows/macOS (Windows needs the MSVC C++ build tools for its default
+rustup toolchain), but that path is untested in this repo — don't deploy it
+there.
 
 Front Door itself has **no runtime dependencies** beyond the single binary,
 its TOML config, the JSON state file, and `profiles.json`.
@@ -97,19 +99,20 @@ added lines (the switch JavaScript is served by the handler itself at
 [crafty-patch/README.md](../crafty-patch/README.md). Visual walkthrough of
 this whole section: [INSTALL-SCREENSHOTS.md](INSTALL-SCREENSHOTS.md) Step 0.
 
-**Step 1 — get a fresh Crafty 4.11.1 checkout.** Run these two commands
-one at a time. Keep this checkout: you build your patched image from it in
-step 3, and you need it again whenever Crafty is updated (§14).
+**Step 1 — get a fresh Crafty checkout at the baseline.** Run these two
+commands one at a time. Keep this checkout: you build your patched image
+from it in step 3, and you need it again whenever Crafty is updated (§14).
 
 ```bash
 git clone <crafty-repo> <crafty-clone>
-git -C <crafty-clone> checkout v4.11.1
+git -C <crafty-clone> checkout v4.11.2
 ```
 
-(Concrete verified example: `git clone
-https://gitlab.com/crafty-controller/crafty-4.git ~/dev/crafty-4-v4.11.1`,
-then `git -C ~/dev/crafty-4-v4.11.1 checkout v4.11.1` — the 2026-12-16
-from-scratch reinstall test followed exactly this.)
+(Concrete example: `git clone
+https://gitlab.com/crafty-controller/crafty-4.git ~/dev/crafty-4-v4.11.2`,
+then `git -C ~/dev/crafty-4-v4.11.2 checkout v4.11.2`. The 2026-12-16
+from-scratch reinstall test used the same commands with v4.11.1, which
+stays trusted — just substitute the tag and directory name.)
 
 **Step 2 — apply the patch. Use either way:**
 
@@ -124,7 +127,8 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout
 ```
 
 `reapply.py` gates (each refusal is loud and writes nothing): tree
-`app/config/version.json` must be the pinned **(4, 11, 1)** unless
+`app/config/version.json` must be in the trusted set **(4, 11, 1) or
+(4, 11, 2)** (baseline 4.11.2) unless
 `--allow-untested` (a missing/unparseable `version.json` warns and skips
 this gate — fixture trees only); the `.patch` must touch exactly the expected 4 files;
 the Crafty symbols the handler couples to must exist (probe); in anchor mode
@@ -135,7 +139,7 @@ card is cosmetic — a missing credits anchor warns and skips.
 the patch is baked into an image you own, so container recreates keep it.
 
 ```bash
-docker build -t crafty-frontdoor:4.11.1-patched <crafty-clone>
+docker build -t crafty-frontdoor:4.11.2-patched <crafty-clone>
 ```
 
 **Step 4 — deploy it with compose.** Create the data directories, write a
@@ -149,7 +153,7 @@ mkdir -p ./data/config ./data/servers ./data/logs ./data/backups ./data/import
 ```yaml
 services:
   crafty:
-    image: crafty-frontdoor:4.11.1-patched
+    image: crafty-frontdoor:4.11.2-patched
     container_name: crafty
     restart: "no"
     extra_hosts:
@@ -241,9 +245,11 @@ sudo cp profiles.json /opt/frontdoor/          # ship the repo's file; FD update
       — and that in-container copy must be readable by the in-container
       `crafty` user (`docker exec <your-container> id crafty` tells you who;
       a host-owned `0600` file it cannot read is the #1 "Unavailable" cause).
-- [ ] **Directories** above exist, owned by the user Front Door will run as
-      (it must write the state dir, update `profiles.json` for auto-created
-      rows, and write journal temp files inside each backend's `server_dir`).
+- [ ] **Directories** above exist and the service user can write what it must:
+      the state dir, `profiles.json` for auto-created rows, and journal temp
+      files inside each backend's `server_dir` (the layout above chowns
+      `/var/lib/frontdoor` and `/opt/frontdoor`; the token files are owned by
+      the service user, §above).
 - [ ] **A seed backend is kept forever.** Startup validation hard-requires
       ≥1 `[[backends]]` entry — even enroll-only installs bail with
       `at least one [[backends]] entry is required` without one. Hand-write
@@ -474,7 +480,7 @@ unregistered via API by design (startup would resurrect them).
 | Listener | Default | Notes |
 |---|---|---|
 | Player-facing TCP per backend | allocated from `public_port_base` (**25700**), except `crafty` mode with `public_bind` set (public = Crafty record port) | Must **never** collide with the Docker publish range (reference: `25600-25699`) — docker-proxy holds those host ports. Exception: a specific non-loopback `public_bind` IP may reuse a range number (D-022). |
-| Backend local TCP | `bind_port_base` (**25600**) in allocate mode | Loopback (same-host) or container-published (Docker) only. Never bind `0.0.0.0` publicly. |
+| Backend local TCP | `bind_port_base` (**25600**) in allocate+Docker mode (`loopback_bind=false`); allocate+loopback uses the Crafty record port as `bind_port_hint` | Loopback (same-host) or container-published (Docker) only. Never bind `0.0.0.0` publicly. |
 | Bedrock | manual — `public_udp_port` must be set per backend (auto-enroll leaves it `0` = disabled, §6) | UDP listener + same number (TCP signaling); publish both UDP+TCP in compose for container BDS. |
 | Admin API | off unless `[admin] bind` set (`26565` in examples) | Loopback or Docker gateway only. **Never** forward it at your router. |
 | Crafty API | your Crafty bind | **Never public.** Front Door reaches it over LAN/localhost with the scoped token. |
@@ -549,13 +555,15 @@ running (§13).
 - All **51 rows** in `profiles.json` (protocols 47–778) are live-verified
   end-to-end through real Crafty with the bot player (2026-12-15 sweep; see
   the table and per-era detail in [ARCHITECTURE.md](ARCHITECTURE.md) and the
-  record in [CONTINUATION.md](CONTINUATION.md)). Bedrock: RakNet-era tested;
-  NetherNet-era status/signaling tested, full sessions need a real signed-in
-  client (§16).
+  record in [CONTINUATION.md](CONTINUATION.md)). Bedrock: RakNet-era relay
+  TESTED; NetherNet-era status/signaling tested, and a real signed-in client
+  join was VERIFIED live 2026-12-21 (BDS 1.26.71.1) while the automated
+  fake-client session stays gated (§16).
 - Front Door learns a backend's protocol from its own status ping. A missing
   row is auto-created (`auto_generated: true`) — treat those as
-  **candidates**: correct them from the version's jar data report with
-  `tools/extract_profile.py`, live-test (tokens in
+  **candidates**: remove the candidate row, re-extract it from the version's
+  jar data report with `tools/extract_profile.py` (it refuses an existing
+  protocol; UPDATING §5.2), live-test (tokens in
   [SMALL-MODEL-GUIDE.md](SMALL-MODEL-GUIDE.md)), then the row is trustworthy.
 - **Never guess packet IDs.** IDs differ per version; sources in order: jar
   data report → minecraft-data → wiki (which documents only the newest
@@ -591,11 +599,11 @@ Work through this section in order; stop at the first step that succeeds.
 ### 14.2 Fast path: `reapply.py`
 
 ```bash
-python3 crafty-patch/reapply.py /path/to/crafty-checkout            # pinned 4.11.1
+python3 crafty-patch/reapply.py /path/to/crafty-checkout            # trusted 4.11.1 / 4.11.2
 python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # deliberate port to another 4.x
 ```
 
-- First tries `git apply` (clean on the pinned base and near versions).
+- First tries `git apply` (clean on the trusted bases and near versions).
 - Falls back to **anchor mode**: the new-file handler
   (`front_door.py`, update-proof) is extracted from the `.patch` itself;
   the small template/handler snippets (route tuples **script.js first**,
@@ -606,6 +614,9 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # de
   on re-run); each snippet is marker-guarded individually, so a half-patched
   tree heals on re-run. The credits anchor alone is non-fatal (warn + skip).
 - Idempotent: already-patched trees are fully verified, then left alone.
+- Dry run: `--check` runs every gate and reports what would happen without
+  writing anything; `--report` prints the supported-family manifest
+  (`version-manifest.json`). Flag details: [crafty-patch/README.md](../crafty-patch/README.md).
 - Gates before writing: version (above; missing/unparseable `version.json`
   warns + skips — fixtures only), patch touches exactly the expected
   4 files, and a probe for the Crafty symbols the handler couples to
@@ -616,7 +627,7 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout --allow-untested   # de
   generic order, and Python syntax (in-memory `compile()`, no `.pyc`)
   on both Python files afterwards.
 
-### 14.3 Anchor map (current, Crafty 4.11.1 pristine)
+### 14.3 Anchor map (current, Crafty 4.11.x pristine)
 
 | File | Insertion | Anchor (must match exactly once) |
 |---|---|---|
@@ -711,7 +722,9 @@ cargo clippy --all-targets   # unit suite (no server needed)
 Live verification uses the bot sweep (`tools/crafty_bot_run.py` — creates a
 real Crafty server per Minecraft version, drives a bot player through Front
 Door, asserts idle-stop; servers are **kept stopped for reuse**, `--purge`
-deletes). Recipes: [SMALL-MODEL-GUIDE.md](SMALL-MODEL-GUIDE.md).
+deletes). The stub-Crafty matrix needs no Crafty or Docker:
+`tools/matrix_run.py` tests one version, `tools/matrix_batch.py` many, both
+printing `MATRIX_PASS`. Recipes: [SMALL-MODEL-GUIDE.md](SMALL-MODEL-GUIDE.md).
 The one-server-at-a-time rule on small hosts is handled by the runner's
 heap-budget scheduler (`--parallel N`, UPDATING §5.3); never point it at a
 production Crafty.
@@ -727,13 +740,15 @@ production Crafty.
   takeover as unproven upstream-login behavior. (Protocol 778's new login
   packet forms additionally break the online-mode takeover; the fabricated
   offline path is unaffected — it is what the TESTED 778 sweep exercised.)
-- **NetherNet (26.50+) full sessions are PARTIAL:** status/signaling relay
-  is live and transparent, but a complete WebRTC session has never been
-  proven — BDS gates fake-client SDP offers with a `37` response pending
-  Mojang identity/service registration, and no real signed-in Bedrock client
-  has tested through Front Door yet. RakNet-era Bedrock is tested incl. live
-  login-packet dispatch through the proxy. Also: Bedrock auto-enroll needs
-  the manual UDP-field step (§6).
+- **NetherNet (26.50+) sessions are PARTIAL:** status/signaling relay is
+  live and transparent, and a **real signed-in Bedrock client joined through
+  Front Door on BDS 1.26.71.1 (2026-12-21)** — `Player Spawned` in the BDS
+  log, `bedrock SDP relay established relays=2` in Front Door's. The
+  automated fake-client session remains unproven: BDS answers every
+  fake-client SDP offer with `37` pending Mojang identity/service
+  registration. RakNet-era Bedrock is tested incl. live login-packet
+  dispatch through the proxy. Also: Bedrock auto-enroll needs the manual
+  UDP-field step (§6).
 - **Legacy 0xFE server-list ping** (pre-1.7 clients): not answered (below
   the supported floor of 1.8.9).
 - **IPv6 (all listeners):** implemented (bind accepts IPv4/IPv6, RakNet

@@ -21,7 +21,7 @@ import re
 import sys
 from collections import Counter
 
-# --- evidence recorded in crafty-patch/BACKPORT.md (branch backport/crafty-older-4x) ---
+# --- evidence recorded in crafty-patch/BACKPORT.md (branch compat/crafty-4.x) ---
 SWEEP_LAST = (4, 11, 1)          # 74-tag sweep, 2026-12-16: 70/74 pass, alphas unsupported
 RECHECKED = {"v4.11.2"}          # re-verified 2026-12-21 after merging main (git apply rc=0)
 BOOT_SMOKE = {"v4.10.8", "v4.0.0-beta"}
@@ -144,7 +144,7 @@ def main():
     L.append("`app/config/version.json` contents, the architectural family assigned by")
     L.append("[`docs/crafty/BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md), and the known")
     L.append("integration status recorded in `crafty-patch/BACKPORT.md` (which lives on")
-    L.append("the `backport/crafty-older-4x` branch, not on `main`).")
+    L.append("the compatibility branches, e.g. `compat/crafty-4.x`, not on `main`).")
     L.append("")
     L.append("Source: `~/dev/crafty-fp` on the Wyse (`ssh wyse-muse`), clone checked out at")
     L.append("`master` = `v4.11.2` (`a2005c3e`). Generated 2026-12-21 from actual git data")

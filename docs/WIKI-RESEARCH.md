@@ -1,10 +1,15 @@
-# Wiki Research Outline (validated 2026-12-13, cross-check updated 2026-12-14)
+# Wiki Research Outline (validated 2026-12-13, cross-check updated 2026-12-14, evidence notes 2026-12-21)
 
-Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot) via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py).
-Subagent-drafted, then spot-validated by the main agent by direct retrieval. **Research reference only** — the verification hierarchy still applies: target jar metadata/data reports → minecraft-data → real client/server tests, before any protocol fact is implemented as a claim.
+Source: offline Minecraft Wiki ZIM (Nov 2026 snapshot, updated 2026-11-19) via [references/minecraft-wiki/scripts/wiki.py](../references/minecraft-wiki/scripts/wiki.py) (archive identity/checksums: [references/minecraft-wiki/SOURCE.md](../references/minecraft-wiki/SOURCE.md)).
+Subagent-drafted, then spot-validated by the main agent by direct retrieval.
+
+**What this document does and does not prove:**
+- **Proves (as a research source):** what the wiki itself states for the one protocol version it documents (26.3 / 777) — login/encryption sequence, Configuration-state packet set and keep-alive bounds, Transfer semantics, `server.properties` keys/defaults, whitelist/offline-UUID behaviour, and Login Start formats by era.
+- **Does not prove:** packet IDs or layouts for any other protocol version (the Packets article documents 777 only); the runtime behaviour of a particular server jar; or that a derived `profiles.json` row is correct. Those require the verification hierarchy: target jar metadata/data reports → minecraft-data → real client/server tests, before any protocol fact is implemented as a claim.
+- **Snapshot limit:** the archive is a Nov 2026 snapshot (updated 2026-11-19); later releases (e.g. 26.4 / 778) are not documented as stable protocol in it, so post-snapshot protocol changes are not covered here.
 
 ## Framing fact
-The Packets article documents **only the current stable protocol, 26.3 / protocol 777**. It contains no per-version packet-ID history (no "Protocol History" article in this snapshot). Per-version IDs (e.g. our initial target **26.2 = protocol 776**) must be derived from that version's jar `version.json`/data reports and `minecraft-data`, cross-checked against the wiki's 26.3 layout — never copied across versions unverified.
+The Packets article documents **only the current stable protocol, 26.3 / protocol 777** (re-checked 2026-12-21 against the local ZIM: the article lead reads "current Java Edition protocol for 26.3, protocol 777", and its ID tables warn they are valid only for 777). It contains no per-version packet-ID history (no "Protocol History" article in this snapshot). Per-version IDs (e.g. our initial target **26.2 = protocol 776**) must be derived from that version's jar `version.json`/data reports and `minecraft-data`, cross-checked against the wiki's 26.3 layout — never copied across versions unverified.
 
 ## Login & encryption (R1 spike inputs)
 - Flow (FAQ `What's the normal login sequence for a client?`): Handshake (intent 2) → Login Start → Encryption Request (optional) → client auth → Encryption Response → enable encryption → Set Compression (optional) → Login Success → **Login Acknowledged switches to Configuration** → config packets → **Acknowledge Finish Configuration switches to Play**.
@@ -25,7 +30,7 @@ The Packets article documents **only the current stable protocol, 26.3 / protoco
 ## Status / Server List Ping
 Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string) → optional Ping Request 0x01 (Long) → Pong echoes + server closes. Quirks: invalid handshake protocol version may cause early close (probe with -1 convention); vanilla waits up to 30s for the Ping Request; favicon exactly 64×64 PNG, base64 `data:image/png;base64,` prefix, no newlines; malformed status JSON ⇒ client falls back to legacy ping. Use Packets `Status` table for IDs.
 
-## server.properties (validated against `Keys` + `Default content`)
+## server.properties (validated against `Keys` + `Default content`; defaults re-checked 2026-12-21 against the local ZIM)
 | Key | Default (26.3) | Notes |
 |---|---|---|
 | `online-mode` | true | Mojang verification for every connecting player; false = no verification |
@@ -47,6 +52,7 @@ Handshake intent 1 → Status Request 0x00 → Status Response 0x00 (JSON string
 - No 26.2/26.3 transfer-or-config protocol change documented (searched); only 26.x holding-relevant change found is the 26.3 `white-list` default flip. **(Later section below supersedes the first clause: the 777-vs-776 cross-check found Configuration Transfer moving 11→12.)**
 - "Development version" page says no packet changes vs 26.3 but its lead references an older snapshot than the data-values table lists (26.4) — re-check before ever targeting 26.4 snapshots.
 - Upcoming-only keys (`allowed-connection-ids`, `enable-legacy-status`, JE 26.4) must not be implemented as stable behavior.
+- The wiki's Bedrock RakNet tables are not authoritative for Minecraft's RakNet fork: 2026-12-21 crafted-frame probes contradicted the documented receipt mapping for reliability header classes 6/7 (D-026 records the wire-verified header lengths). Treat RakNet details as hypotheses until confirmed against BDS.
 
 ## 26.2 / protocol 776 — jar-derived IDs (derived/documented, 2026-12-13)
 Derived from the vanilla 26.2 server jar's **own data-generation report**
@@ -122,4 +128,10 @@ sending Name only crashed them on the missing presence byte. Front Door
 therefore parses all optional eras as Name-only (trailing bytes ignored,
 identity offline-derived) and fabricated logins send one 0x00 presence byte
 per optional field (`login_start_optional_fields` in profiles.json:
-759=1, 760=2, 761–763=1). Mandatory era (764+) verified live end-to-end.
+759=1, 760=2, 761–763=1), with `login_start_has_uuid=true` from 764 on.
+Mandatory era (764+) verified live end-to-end.
+
+## How this research was used (evidence trail)
+- Packet-ID cross-check for 777: exact match on the whole implemented subset (section above) — the only version the snapshot documents.
+- Wiki-vs-code audit (2026-12-16, local ZIM): 0 Critical/High findings; two Mediums were deferred pending wire captures (RakNet reliability framing, ConnectionRequestAccepted/NIC tails). The 2026-12-21 BDS socket capture corrected several wire details (D-026); NIC tails remain UNVERIFIED.
+- Never used as sole proof for a version row: per-version rows rest on jar data reports / minecraft-data provenance (`tools/bot_profiles.json`) plus live matrix/bot cycles.

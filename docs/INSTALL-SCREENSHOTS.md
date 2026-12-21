@@ -9,7 +9,8 @@ by cross-reference; this file does not repeat that guide's full text.
 
 > **Where the screenshots come from (read this before trusting them).**
 > Captured in **Microsoft Edge** against the project's **isolated development
-> Crafty 4.11.1** (not any production panel), reached through an SSH tunnel:
+> Crafty 4.11.1** (not any production panel; 4.11.1 was the baseline at
+> capture time and remains trusted), reached through an SSH tunnel:
 > `ssh -L 8444:192.168.1.244:8444 wyse-muse`, then `https://localhost:8444`
 > (the tunnel target is that host's LAN address because the dev container
 > binds `192.168.1.244:8444`, not loopback). Shots 02–05 are from the regular
@@ -28,11 +29,12 @@ by cross-reference; this file does not repeat that guide's full text.
 Full detail: [INSTALL.md](INSTALL.md) §3 (apply) and §14 (repair after a
 Crafty update); rationale in [`crafty-patch/README.md`](../crafty-patch/README.md).
 
-### 0.1 Get the pinned Crafty
+### 0.1 Get the baseline Crafty
 
-- Target: **Crafty Controller 4.11.1**, commit `c5c08eff…`
-  ([INSTALL.md](INSTALL.md) §1; the patch is tested only on this version).
-- Start from a **fresh clone/checkout of Crafty at 4.11.1** (or a fresh
+- Target: **Crafty Controller 4.11.2** (current upstream release; 4.11.1
+  remains trusted) ([INSTALL.md](INSTALL.md) §1; the version gate accepts
+  both).
+- Start from a **fresh clone/checkout of Crafty at the baseline** (or a fresh
   container built from patched source — there is no official patched
   image). Keep this checkout: you will rebuild/redeploy Crafty from it.
 
@@ -57,14 +59,15 @@ python3 crafty-patch/reapply.py /path/to/crafty-checkout
 - Add `--force-anchors` to exercise the anchor fallback directly:
   `python3 crafty-patch/reapply.py /path/to/crafty-checkout --force-anchors`
 - Note on versions: `reapply.py` has a **version gate** — it refuses a tree
-  whose `app/config/version.json` is not the pinned **(4, 11, 1)** unless
-  you pass `--allow-untested` (the deliberate-port override; then follow
+  whose `app/config/version.json` is not in the trusted set
+  **(4, 11, 1) or (4, 11, 2)** (baseline 4.11.2) unless you pass
+  `--allow-untested` (the deliberate-port override; then follow
   [INSTALL.md](INSTALL.md) §14). If `version.json` is missing or
   unparseable it warns and skips the gate. It also refuses a `.patch`
   touching anything but the expected 4 files, probes the Crafty symbols
   the handler couples to before writing, and in anchor mode validates
   everything in memory first (every anchor must match exactly once).
-  Treat any non-4.11.1 tree as untested until live-verified
+  Treat any tree outside the trusted set as untested until live-verified
   ([INSTALL.md](INSTALL.md) §14.6 checklist).
 
 ### 0.3 Rebuild/redeploy Crafty and restart it
@@ -73,19 +76,19 @@ Template/handler changes need a Crafty **restart** — there is no autoreload.
 
 Rebuild/redeploy Crafty from the patched source as you normally would.
 For a Docker dev/test container, copying the four patched files in and
-restarting is equivalent ([INSTALL.md](INSTALL.md) §3; use your own
-container name in place of `crafty`):
+restarting is equivalent ([INSTALL.md](INSTALL.md) §3; replace
+`<your-container>` with your container's name):
 
 ```bash
 docker cp <clone>/app/classes/web/routes/api/servers/server/front_door.py \
-  crafty:/crafty/app/classes/web/routes/api/servers/server/front_door.py
+  <your-container>:/crafty/app/classes/web/routes/api/servers/server/front_door.py
 docker cp <clone>/app/classes/web/routes/api/api_handlers.py \
-  crafty:/crafty/app/classes/web/routes/api/api_handlers.py
+  <your-container>:/crafty/app/classes/web/routes/api/api_handlers.py
 docker cp <clone>/app/frontend/templates/panel/server_config.html \
-  crafty:/crafty/app/frontend/templates/panel/server_config.html
+  <your-container>:/crafty/app/frontend/templates/panel/server_config.html
 docker cp <clone>/app/frontend/templates/panel/credits.html \
-  crafty:/crafty/app/frontend/templates/panel/credits.html
-docker restart crafty
+  <your-container>:/crafty/app/frontend/templates/panel/credits.html
+docker restart <your-container>
 ```
 
 Survival rule: patched files copied into a container **survive a restart
@@ -108,10 +111,11 @@ click the blue **Log In** button.
 ![Crafty login page with empty Username and Password fields and a blue Log In button](install-screenshots/01-crafty-login.jpg)
 
 **2 — Find your server on the Dashboard.** `/panel/dashboard` lists every
-server in the **All Servers** table (Server / Actions / CPU / Memory /
-Players / Status). Click a Minecraft Java or Bedrock server's name to open
-it — or use **Create New Server** (top right) if you are creating one.
-(The dev instance in this shot lists test servers; yours lists yours.)
+server in the **All Servers** table (Server / Actions / CPU Usage / Memory
+Usage / Server Dir Size / Players / Status). Click a Minecraft Java or
+Bedrock server's name to open it — or use **Create New Server** if you are
+creating one. (The dev instance in this shot lists test servers; yours
+lists yours.)
 
 ![Crafty Dashboard showing the All Servers table with server names, actions, usage and Offline/Online status](install-screenshots/02-dashboard-server-list.png)
 
@@ -205,7 +209,8 @@ Crafty's persisted config volume):
 Detail: [INSTALL.md](INSTALL.md) §6 (`frontdoor.toml` reference). Minimum:
 `[crafty]` base URL + `token_file`, `[admin]` bind for your shape (loopback
 `127.0.0.1:26565` same-host; the Docker **gateway** IP in the Docker shape —
-not loopback, §6), token file `0600`, and — required for the Config-page
+not loopback, §6), token file `0600`, at least one `[[backends]]` seed entry
+(startup refuses an empty list, §4), and — required for the Config-page
 switch to enroll servers — `[enroll] enabled = true` with
 `transfer_host` set to the host/IP players use. Run it:
 
@@ -225,11 +230,12 @@ Detail: [INSTALL.md](INSTALL.md) §8. In Crafty, open the server's
 3. Click the green **Save** button (not Delete Server!).
 
 First enable auto-enrolls the server: Front Door grants its automation
-role `COMMANDS` on that server, allocates (disjoint) public/backend ports,
-journals `server.properties`, and starts listening. Disabling the switch
-and saving reverts `server.properties` from the journal. *(Capture note:
-these screenshots are view-only, so the flip-and-Save moment itself was
-not performed or photographed — the steps above are the text procedure.)*
+role `COMMANDS` on that server, allocates public/backend ports (disjoint in
+allocate mode), journals `server.properties`, and starts listening.
+Disabling the switch and saving reverts `server.properties` from the
+journal. *(Capture note: these screenshots are view-only, so the
+flip-and-Save moment itself was not performed or photographed — the steps
+above are the text procedure.)*
 
 ## Step 5 — Ports, then verify in Minecraft
 

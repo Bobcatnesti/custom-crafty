@@ -1,5 +1,8 @@
 # Minecraft Front Door for Crafty Controller 4
 
+> Resuming work in this repository? Read [CONTINUE.md](CONTINUE.md) (short handoff)
+> and [docs/CONTINUATION.md](docs/CONTINUATION.md) (dated resume log) first.
+
 ## Start here — the projects this one builds on
 
 - **Base platform: [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4)** — <https://gitlab.com/crafty-controller/crafty-4>
@@ -71,16 +74,21 @@ flowchart LR
     TOK -.->|read by| FD2
 ```
 
-1. **Keep your Crafty install as-is** (the base platform — link at the top of this page).
-   The Front Door talks to it through its official v2 API; it never replaces Crafty.
+1. **Keep your Crafty install as the base platform** (link at the top of this page) —
+   you add a patch in step 2, but Front Door never replaces Crafty. It talks to
+   Crafty through its official v2 API.
 2. **Patch Crafty first** ([crafty-patch/](crafty-patch/) in this repo): in a fresh checkout of
-   the pinned Crafty 4.11.1, `git apply` the shipped 4-file patch (or run
-   `python3 crafty-patch/reapply.py <crafty-checkout>`), rebuild/redeploy Crafty with it, and
-   restart Crafty once. That adds the **Front Door switch on each Minecraft (Java/Bedrock)
-   server's Config page** — there is no plugin install button. The patch was verified live on an
-   isolated 4.11.1 instance (switch render/Save/Cancel/audit, handler proxy to the Rust admin
-   API); `reapply.py` carries a version gate + anchor fallback for future Crafty updates
-   (repair manual: [docs/INSTALL.md](docs/INSTALL.md) §14).
+   the pinned Crafty 4.11.x baseline (**4.11.2**; 4.11.1 remains trusted), `git apply` the
+   shipped 4-file patch (or run `python3 crafty-patch/reapply.py <crafty-checkout>`),
+   rebuild/redeploy Crafty with it, and restart Crafty once. That adds the **Front Door switch
+   on each Minecraft (Java/Bedrock) server's Config page** — there is no plugin install button.
+   The switch was verified live on an isolated 4.11.1 instance (render/Save/Cancel/audit,
+   handler proxy to the Rust admin API) and passed the full flip-on → auto-enroll → flip-off →
+   properties-restore checklist on 4.11.2 (2026-12-21, family A). `reapply.py` carries a version
+   gate driven by `crafty-patch/version-manifest.json` (families A–D, Crafty
+   4.0.0-beta–4.11.2; the 4.0.0 alphas are unsupported) plus anchor fallback for future
+   Crafty updates (repair manual:
+   [docs/INSTALL.md](docs/INSTALL.md) §14).
 3. **Build and place the Front Door binary next to Crafty** — same host or same LAN. There is no
    downloadable binary or Docker image yet (packaging is M10), so build from source on a Linux
    machine with a Rust toolchain: `cargo build --release` produces `target/release/frontdoor`;
@@ -96,9 +104,11 @@ flowchart LR
    that user with `full_access: false`. (Why not just use your admin account? A scoped key on a
    superuser silently sees *zero* servers — verified live; see [docs/CRAFTY-API.md](docs/CRAFTY-API.md).)
    Or let the included provisioner do all of it idempotently:
-   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --token-out <token-file>`
-   (on Linux/Wyse use `python3`, in the Windows workspace `python`; add `--insecure` only for the
-   self-signed dev cert; `--check` verifies role coverage, user/key existence and scoped-key shape).
+   `python3 tools/provision-frontdoor-user.py --base-url <crafty-url> --admin-creds-file <creds.json> --server-id <uuid> --key-name frontdoor --token-out <token-file>`
+   (prefer `uv run python …` where uv is installed, per [AGENTS.md](AGENTS.md); on Linux/Wyse
+   plain `python3` works, in the Windows workspace `python`; add `--insecure` only for the
+   self-signed dev cert; `--check` re-verifies role coverage, user/key existence and scoped-key
+   shape afterwards).
 5. **Enable each backend.** Keep at least one `[[backends]]` seed entry in the TOML (startup
    requires it — see [docs/INSTALL.md](docs/INSTALL.md) §4). With `[enroll] enabled = true`,
    flipping the Config-page switch **and clicking Save** auto-enrolls the server: it grants the
@@ -119,24 +129,33 @@ So the honest one-liner: **patch Crafty + create the scoped key + build Front Do
 switch (and Save) per server** — after that first setup it runs automatically (wake on join,
 sleep when idle), with no per-player or per-join manual steps.
 
-> Status today: all steps above are proven live on an isolated Crafty 4.11.1, including the
-> Config-page switch end-to-end (render/Save/Cancel/audit, auto-enroll, port-conflict alert)
-> and a bot-player sweep of all 51 Java protocols through real Crafty. Until a release is
-> published, clone this repo and build from source (Rust toolchain on Linux) — see
+> Status today: the steps above are proven live on isolated Crafty instances (4.11.1 during
+> development; the Config-page switch's full flip cycle also on 4.11.2, 2026-12-21), including
+> the switch end-to-end (render/Save/Cancel/audit, auto-enroll, port-conflict alert) and a
+> bot-player sweep of all 51 Java protocols through real Crafty. Until a release is published,
+> clone this repo and build from source (Rust toolchain on Linux) — see
 > [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
 
 ## Status
 
-Implementation is complete through the 2026-12-16 audit and install-guide milestone (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door (status/hold/transfer/
-relay, admission, dynamic admin API, journaled properties, Crafty Config-page switch with
-auto-enroll) passes **73 unit tests** with clippy clean, and is live-verified against real
-isolated Crafty 4.11.1 — **all 51 Java protocol rows (47–778) bot-verified end-to-end through
-real Crafty**, Bedrock RakNet-era tested (handshake/NetworkSettings relay), NetherNet-era
-status/signaling tested with full sessions pending a real signed-in client, online-mode Mojang
-login unit-tested only (no real account available — the main Java path known to be unverified live; see INSTALL.md §16 for the full list). The
-environment is fully verified: real isolated Crafty 4.11.1, real Minecraft servers per era, and
-the full Minecraft Wiki available offline for protocol research — see the milestone plan and
-compatibility notes in the docs below. Nothing here is deployed to production.
+Implementation is complete through the 2026-12-21 audit round and the Crafty-compatibility
+documentation set (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door
+(status/hold/transfer/relay, admission, dynamic admin API, journaled properties, Crafty
+Config-page switch with auto-enroll) passes **73 unit tests** with clippy clean, and is
+live-verified against real isolated Crafty (4.11.1 during development; `main` now tracks
+4.11.2) — **all 51 Java protocol rows (47–778) bot-verified end-to-end through real Crafty**,
+Bedrock RakNet-era relay tested (BDS 1.21.44.01), and a real signed-in Bedrock client joined
+through the NetherNet-era path on BDS 1.26.71.1 (2026-12-21; the fake-client session remains
+gated at BDS's `37` response, so that table row stays PARTIAL), online-mode Mojang Java login
+unit-tested only (no real account available — the main Java path known to be unverified live;
+see INSTALL.md §16 for the full list). Crafty patch compatibility is documented across the
+supported Crafty 4.x range (4.0.0-beta–4.11.2; families A–D) in
+[docs/crafty/INDEX.md](docs/crafty/INDEX.md), with per-family
+evidence levels in
+[compatibility/FEATURE-PARITY.md](docs/crafty/compatibility/FEATURE-PARITY.md). The environment
+is verified: real isolated Crafty, real Minecraft servers per era, and the full Minecraft Wiki
+available offline for protocol research — see the milestone plan and compatibility notes in
+the docs below. Nothing here is deployed to production.
 
 Dig deeper:
 
@@ -150,9 +169,11 @@ Dig deeper:
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — dev environment, versions, restart commands
 - [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) — step-by-step maintenance recipes for small/local models (4B / 6 GB VRAM) and new humans; start with [AGENTS.md](AGENTS.md)
 - [docs/PORTABLE-PROMPT.md](docs/PORTABLE-PROMPT.md) — the same small-model prompt pack as an infrastructure-neutral template for any project
-- [docs/CONTINUATION.md](docs/CONTINUATION.md) — current resume point: done vs remaining work, live-state facts, audit sequence (read first after any break)
+- [CONTINUE.md](CONTINUE.md) — short project handoff: status, completed work, remaining items, exact commands, git state
+- [docs/CONTINUATION.md](docs/CONTINUATION.md) — dated resume log: current resume point, done vs remaining work, live-state facts, audit sequence (read first after any break)
+- [docs/crafty/INDEX.md](docs/crafty/INDEX.md) — Crafty compatibility docs entry: branch matrix, families A–D, per-family source mappings, feature parity, porting knowledge base
 - [docs/UPDATING.md](docs/UPDATING.md) — for future agents: what to do when Crafty/Minecraft updates break this
-- [crafty-patch/](crafty-patch/) — trial Crafty patch adding the Front Door switch to the server Config page
+- [crafty-patch/](crafty-patch/) — Crafty patch adding the Front Door switch to the server Config page (plus `version-manifest.json`; `BACKPORT.md` lives on the compatibility branches)
 - [references/minecraft-wiki/](references/minecraft-wiki/) — how the offline Minecraft Wiki archive is searched/retrieved
 
 ## License

@@ -14,14 +14,19 @@ practical.
 
 | Branch | Crafty versions | Architecture family | Base commit | Status |
 |---|---|---|---|---|
-| `main` | **4.11.2 (latest upstream release)**; 4.11.1 dev baseline | Current (git-apply clean) | `fad5fa5` | Active — latest development line |
-| `backport/crafty-older-4x` | 70 of 74 v4 tags: v4.0.0-beta … v4.11.1 | All legacy families (anchor mode + shims) | `064d6db` (main ancestor) | Active experimental umbrella |
+| `main` | **4.11.2 (latest upstream release)**; 4.11.1 dev baseline | Current (git-apply clean) | `f7a7eca` | Active — latest development line |
+| `compat/crafty-4.x` | All supported v4 tags: v4.0.0-beta … v4.11.2 | All families (anchor mode + shims) | `407f565` | Active umbrella |
+| `compat/crafty-4.10-4.11` | 4.10.0 – 4.11.2 | A | `3444d53` | Verification branch |
+| `compat/crafty-4.4-4.9` | 4.4.0 – 4.9.0 | B | `c01017e` | Verification branch |
+| `compat/crafty-4.1-4.3` | 4.1.0 – 4.3.2 | C | `68579cd` | Verification branch |
+| `compat/crafty-4.0` | 4.0.0-beta – 4.0.22 | D | `ac76fd9` | Verification branch |
+| `docs/crafty-kb` | (documentation) | — | `7681670` | Porting knowledge base |
 
-`backport/crafty-older-4x` was pushed 2026-12-16 (`32d4e73`, updated 2026-12-21
-to `3bd5f2c` after merging `main`). Its evidence table lives in
-`crafty-patch/BACKPORT.md` **on that branch**: 70/74 tags
-apply+verify; the four v4.0.0 alphas lack `BaseApiHandler` and are unsupported.
-Boot smokes passed on v4.10.8 and v4.0.0-beta.
+Evidence lives in `crafty-patch/BACKPORT.md` **on the compat branches**:
+apply+verify on every non-alpha tag (the four v4.0.0 alphas lack
+`BaseApiHandler` and are unsupported), plus boot smokes on v4.10.8,
+v4.11.2, v4.9.0, v4.3.2 and v4.0.0-beta. Renamed 2026-12-21 from
+`backport/crafty-older-4x` and `compat/family-*` to the range scheme.
 
 ## Observed architectural families (from the 74-tag sweep)
 
@@ -48,15 +53,14 @@ tests beyond the two boot smokes are still pending (see BACKPORT.md).
 - Shared fixes go to `main` first, then are adapted to compatibility branches.
 - Never force-push or rewrite `main`; never delete a branch without checking it.
 
-## Suggested next branches (not yet created)
+## Naming scheme
 
-```
-compat/crafty-4.11   # Family A: 4.10.0–4.11.2, from main
-compat/family-legacy-a  # Family B: 4.4–4.9, from backport branch
-compat/family-legacy-b  # Families C/D: 4.0–4.3, from backport branch
-```
+`compat/crafty-<range>` for compatibility branches (`4.x` = umbrella over all
+supported versions, otherwise an inclusive range like `4.4-4.9`), and
+`docs/crafty-kb` for the consolidated porting knowledge base. Family letters
+A–D stay in the documentation, not in branch names.
 
-Create them only when a porting task actually needs one; the backport umbrella
+Create a new branch only when a porting task actually needs one; the umbrella
 already verifies all families today.
 
 ## Synchronizing a fix across branches

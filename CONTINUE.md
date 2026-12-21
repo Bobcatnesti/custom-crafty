@@ -76,8 +76,9 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 - `main` @ `3ed5172` (2026-12-21) tracks Crafty v4.11.2 + the latest Front Door work.
 - Compatibility branches (renamed 2026-12-21 from `backport/crafty-older-4x` and
   `compat/family-*`): `compat/crafty-4.x` (umbrella), `compat/crafty-4.10-4.11`,
-  `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`, `compat/crafty-4.0`;
-  documentation KB: `docs/crafty-kb`.
+  `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`, `compat/crafty-4.0`.
+  The `docs/crafty-kb` documentation branch was retired on 2026-12-21
+  (knowledge base consolidated into `main`).
 - Branch strategy + compatibility matrix:
   [docs/crafty/BRANCH-STRATEGY.md](docs/crafty/BRANCH-STRATEGY.md).
 - Remote: https://github.com/Bobcatnesti/custom-crafty
@@ -100,9 +101,10 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 - Branch propagation DONE (docs-only commits, implementation untouched):
   `compat/crafty-4.x` 652700a, `compat/crafty-4.4-4.9` 4cdf1c7,
   `compat/crafty-4.1-4.3` 154ce97, `compat/crafty-4.0` 77dafe7,
-  `compat/crafty-4.10-4.11` a749576, `docs/crafty-kb` bdd8294. Each branch
-  kept its own `crafty-patch/BACKPORT.md` evidence; `src/` is identical to
-  `main` on every branch.
+  `compat/crafty-4.10-4.11` a749576. (`docs/crafty-kb` was synced too
+  (`bdd8294`) and then retired: its knowledge base is consolidated on
+  `main`.) Each branch kept its own `crafty-patch/BACKPORT.md` evidence;
+  `src/` is identical to `main` on every branch.
 - Small-model simulation (persona, not a measured model run): a literal
   4B-class reader walked the version-bump, forward-port and protocol-row
   recipes. The traps it hit (copied example tags, hardcoded old base tag,

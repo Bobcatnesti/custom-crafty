@@ -5,8 +5,7 @@ Families and reference tags: A = 4.10.0–4.11.2 (`v4.11.2`), B = 4.4.0–4.9.x
 4.0.0 alphas unsupported). Architecture:
 [`../BRANCH-STRATEGY.md`](../BRANCH-STRATEGY.md).
 Per-family detail: [`../versions/`](../versions/). Evidence source:
-`crafty-patch/BACKPORT.md` (branch-only file, present on `docs/crafty-kb` and
-the compatibility branches; not on `main`).
+`crafty-patch/BACKPORT.md` (branch-only file, present on the compatibility branches; not on `main`).
 
 **Status** is about code-path compatibility, **evidence** is what was actually
 proven:

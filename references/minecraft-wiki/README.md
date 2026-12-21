@@ -4,10 +4,10 @@ On-demand search/retrieval over the local ZIM archive. **Never load the whole ar
 
 ## Environment decision
 - **Primary: Windows workspace** (archive lives here; Kiwix tools run locally, nothing copied).
-- **Wyse: not copied** — a 2.39 GiB transfer is unnecessary while Windows tooling works instantly. If Wyse-side reading is ever needed: `sudo apt-get install -y kiwix-tools` (candidate 3.7.0-1.1build2) or `zim-tools` (3.5.0) / `python3-libzim` (3.6.0) — all verified available in Ubuntu 26.04 repos; then copy the archive or read it from a share. That install needs the user's interactive sudo and has **not** been done.
+- **Wyse: not copied** — a 2.39 GB (2.23 GiB) transfer is unnecessary while Windows tooling works instantly. If Wyse-side reading is ever needed: `sudo apt-get install -y kiwix-tools` (candidate 3.7.0-1.1build2) or `zim-tools` (3.5.0) / `python3-libzim` (3.6.0) — all verified available in Ubuntu 26.04 repos; then copy the archive or read it from a share. That install needs the user's interactive sudo and has **not** been done.
 
 ## Commands (run from workspace root)
-All go through [scripts/wiki.py](scripts/wiki.py) (auto-detects the archive; set `MCWIKI_ZIM` to override):
+All go through [scripts/wiki.py](scripts/wiki.py) (auto-detects the archive; set `MCWIKI_ZIM` to override). The script is stdlib-only, so plain `python` works; `uv run python` is equivalent when uv is installed:
 
 ```powershell
 python references\minecraft-wiki\scripts\wiki.py meta --verify

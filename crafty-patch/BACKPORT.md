@@ -140,3 +140,11 @@ gate refuses by default). Merging any of this back to `main` is a
 separate decision — the shims are backward-compatible by construction
 (each activates only when the modern API is absent), but the probe
 relaxations should be reviewed in that context.
+
+## Family C boot smoke (2026-12-21)
+
+v4.3.2: patched image built, container up and answering HTTP. The 4.3-era
+app has no `/api/v2/crafty/check/` endpoint (`API_HANDLER_NOT_FOUND`), so
+liveness was confirmed via the front-door route: unauthenticated request
+-> 403 `ACCESS_DENIED` (handler loaded, auth path executed), no errors in
+the container log.

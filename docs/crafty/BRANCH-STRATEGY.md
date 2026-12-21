@@ -14,7 +14,7 @@ practical.
 
 | Branch | Crafty versions | Architecture family | Base commit | Status |
 |---|---|---|---|---|
-| `main` | 4.11.1 (pin) + 4.11.2 verified | Current (git-apply clean) | `9ce4efc` | Active — latest development line |
+| `main` | **4.11.2 (latest upstream release)**; 4.11.1 dev baseline | Current (git-apply clean) | `fad5fa5` | Active — latest development line |
 | `backport/crafty-older-4x` | 70 of 74 v4 tags: v4.0.0-beta … v4.11.1 | All legacy families (anchor mode + shims) | `064d6db` (main ancestor) | Active experimental umbrella |
 
 `backport/crafty-older-4x` was pushed 2026-12-16 (`32d4e73`). Its evidence table
@@ -37,7 +37,10 @@ tests beyond the two boot smokes are still pending (see BACKPORT.md).
 
 ## Rules
 
-- `main` always holds the latest verified implementation and shared tooling.
+- `main` always tracks the **latest Crafty release** (today v4.11.2) plus the
+  latest Front Door implementation and shared tooling: when upstream releases a
+  new version, forward-port onto `main` first, then adapt older compatibility
+  branches. Never let an older compatibility branch make `main` outdated.
 - Do not create a branch per patch release; group by family (`compat/crafty-<x>`).
 - Record the exact upstream tag + commit SHA a branch targets.
 - Each agent gets its own branch or worktree and owns a defined file list.

@@ -19,6 +19,7 @@ Format: ID, date, problem, options, selected option, reason, tradeoffs, revisit 
 - **Selected:** Upstream **v4.11.1** (release 2026-11-18, commit `c5c08effa959d570075f951a364216ebd658ca22`), image `registry.gitlab.com/crafty-controller/crafty-4:4.11.1@sha256:e40accbeeb3e66dea0842c0673484e459eccf021825fb33ad1cd0ef6111ce365` (tags carry no `v` prefix; `:v4.11.1` does not exist — verified against the GitLab registry API).
 - **Reason:** Latest stable release at setup time; pinned by tag **and** digest; source cloned at the same tag (`~/dev/crafty-4-v4.11.1` on the Wyse) for API/source verification and later UI patch development.
 - **Revisit if:** a security fix (4.11.1 already contains CVE-2026-112367/114465/126603/126600/126602 fixes) or a breaking change forces an upgrade — then re-run the full API verification suite.
+- **Status update 2026-12-21:** upstream **v4.11.2** was released 2026-12-16 (`a2005c3e`). Policy: `main` always tracks the latest Crafty release. The patch applies+verifies cleanly on v4.11.2 (and on `dev`, 4.11.3), and `reapply.py` accepts both 4.11.1 and 4.11.2; the v4.11.2 image boot smoke is recorded in CONTINUE.md when complete. Deployment instances may stay on 4.11.1 until their own validation.
 
 ## D-003 — Transfer target loops back through the Front Door
 - **Date:** 2026-12-13 (user-approved)

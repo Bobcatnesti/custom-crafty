@@ -50,9 +50,10 @@ flowchart TD
 
 **No — and it's important to understand why before you install anything.** The Front Door is
 **not** a Crafty plugin you drop into Crafty (Crafty has no plugin system for this), and there is
-**no downloadable release yet** — the Rust core service, the dynamic admin API, and the
-Crafty-handler proxy wiring (M7, implemented 2026-12-13) are implemented and tested; packaging a
-downloadable release (M10) is still to come. Until then you build from source (step 3) and connect
+**no published release yet** — the Rust core service, the dynamic admin API, and the
+Crafty-handler proxy wiring (M7, implemented 2026-12-13) are implemented and tested; M10 now
+provides a `Dockerfile` and `packaging/release.sh`, but nothing is published yet. Until then you
+build from source (step 3) and connect
 the pieces below — **starting with patching Crafty (step 2)**, or the switch will never appear.
 Full walkthrough: [docs/INSTALL.md](docs/INSTALL.md) (patch-first), with screenshots in
 [docs/INSTALL-SCREENSHOTS.md](docs/INSTALL-SCREENSHOTS.md).
@@ -90,8 +91,9 @@ flowchart LR
    Crafty updates (repair manual:
    [docs/INSTALL.md](docs/INSTALL.md) §14).
 3. **Build and place the Front Door binary next to Crafty** — same host or same LAN. There is no
-   downloadable binary or Docker image yet (packaging is M10), so build from source on a Linux
-   machine with a Rust toolchain: `cargo build --release` produces `target/release/frontdoor`;
+   published binary or container image yet (build them with `Dockerfile` or
+   `packaging/release.sh`), so build from source on a Linux machine with a Rust toolchain:
+   `cargo build --release` produces `target/release/frontdoor`;
    run it with `--config <path-to-frontdoor.toml>` (see `examples/frontdoor.toml`). Give it: Crafty base
    URL (localhost/LAN only — the Crafty API must **not** be exposed to the public internet for
    this), the key from a protected `0600` file, one port mapping per backend
@@ -138,10 +140,12 @@ sleep when idle), with no per-player or per-join manual steps.
 
 ## Status
 
-Implementation is complete through the 2026-12-21 audit round and the Crafty-compatibility
-documentation set (remaining items: M9 load testing and M10 packaging/release): the Rust Front Door
+Implementation is complete through the 2026-12-21 audit round, the Crafty-compatibility
+documentation set and M9/M10 (load test, packaging, rollback drill; the GitHub release workflow
+awaits a token with `workflow` scope): the Rust Front Door
 (status/hold/transfer/relay, admission, dynamic admin API, journaled properties, Crafty
-Config-page switch with auto-enroll) passes **73 unit tests** with clippy clean, and is
+Config-page switch with auto-enroll) passes **73 unit tests** with clippy clean, a mock-only
+status load sweep passed at 256 concurrency (0 errors, p99 88 ms, 11 MB RSS), and is
 live-verified against real isolated Crafty (4.11.1 during development; `main` now tracks
 4.11.2) — **all 51 Java protocol rows (47–778) bot-verified end-to-end through real Crafty**,
 Bedrock RakNet-era relay tested (BDS 1.21.44.01), and a real signed-in Bedrock client joined

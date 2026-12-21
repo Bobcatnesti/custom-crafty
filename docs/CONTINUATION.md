@@ -669,3 +669,37 @@ regression found during this test was fixed (commit `801fef6`).
 - **Blocker:** `cargo test` cannot run in the Windows workspace (no MSVC
   `link.exe`); no run was claimed. Everything else verified from source,
   git and the local wiki archive.
+
+## 2026-12-21 M9 load test + M10 packaging, audits and rollback drill
+
+- **Real suite on the Wyse** (`ssh wyse-muse`, fresh clone of `main`): `cargo test`
+  **73 passed**, `cargo clippy --all-targets` clean, and after the formatting
+  commit `cargo fmt --check` clean. First actual run recorded in this log since
+  the Windows workspace cannot link (no MSVC `link.exe`).
+- **M9 load test** (`tools/load_test.py`, mock-only status sweep per D-006,
+  release binary, acceptance: 0 errors, p99 < 500 ms, RSS < 256 MB, fd bounded
+  and returned, no ERROR log): 8 backends/64 concurrency/1,600 requests ->
+  `LOAD_PASS` (2,844 req/s, p99 42.9 ms, RSS peak 9.7 MB, fd 67 -> 17);
+  16/128/6,400 -> `LOAD_PASS` (2,791 req/s, p99 89.7 ms, RSS 11.4 MB,
+  fd 128 -> 25); 16/256/6,400 -> `LOAD_PASS` (2,663 req/s, p99 88.2 ms,
+  RSS 11.1 MB, fd 124 -> 25). Throughput is client-bound (single Python
+  client), a floor not a ceiling. Scope limit: status path only; relay/hold
+  under real players is not load-tested.
+- **M10 packaging:** root `Dockerfile` (multi-stage, non-root uid 10001) and
+  `packaging/release.sh` (tarball + `SHA256SUMS` + `BUILD-INFO.txt`). Built on
+  the Wyse: `frontdoor-v0.1.0-x86_64.tar.gz` (SHA-256 `83f7da6d…`) and image
+  `frontdoor:0.1.0`. Container smoke: service listening, status ping
+  `26.2 / protocol 776`, players `0/20`, no log errors (`CONTAINER_SMOKE_PASS`).
+- **M10 audits:** `cargo fmt --check` was failing on 12 files -> formatted
+  (345 insertions / 179 deletions, no behavior change) and the suite re-ran
+  73/73 + clippy clean. `cargo audit` is not installed, so advisories were not
+  re-scanned.
+- **M10 rollback drill:** `packaging/rollback_drill.py` with the current binary
+  and a real older build (`fe38a93`, built in a worktree): new -> old -> new on
+  one state directory, `ROLLBACK_DRILL_PASS`, 1 backend preserved, every phase
+  served status and logged no ERROR.
+- **GitHub Actions:** `.github/workflows/release.yml` was written (test,
+  tarball, image, tag release) but the push was rejected: the OAuth token lacks
+  the `workflow` scope. The file is parked outside the repo until
+  `gh auth refresh -h github.com -s workflow` is run. Everything above was
+  executed on the Wyse instead.

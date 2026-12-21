@@ -432,13 +432,18 @@ pub fn rewrite_answer_sdp(
         }
         if let Some(rest) = line.strip_prefix("c=") {
             let mut f: Vec<&str> = rest.split_whitespace().collect();
-            if f.len() >= 3 && f[0] == "IN" && f[1] == "IP4" {
-                f[2] = relay_ip;
-                out_lines.push(format!("c={}", f.join(" ")));
-                continue;
-            }
-            if f.len() >= 2 && f[1] == "IP6" {
-                continue;
+            // Only touch c= when at least one candidate got a relay:
+            // otherwise it would point at an address with nothing
+            // listening (2026-12-21 audit F5).
+            if !mapping.is_empty() {
+                if f.len() >= 3 && f[0] == "IN" && f[1] == "IP4" {
+                    f[2] = relay_ip;
+                    out_lines.push(format!("c={}", f.join(" ")));
+                    continue;
+                }
+                if f.len() >= 2 && f[1] == "IP6" {
+                    continue;
+                }
             }
             out_lines.push(line.to_string());
             continue;
@@ -457,8 +462,12 @@ pub async fn spawn_udp_relay(
     backend_addr: std::net::SocketAddr,
     guard: Option<crate::backend::ActiveGuard>,
     idle: Duration,
+    bind_ip: std::net::IpAddr,
 ) -> std::io::Result<std::net::SocketAddr> {
-    let sock = std::sync::Arc::new(UdpSocket::bind("0.0.0.0:0").await?);
+    // Bind in the same address family we advertise, so an IPv6 public bind
+    // never advertises an IPv6 relay address backed by an IPv4 socket
+    // (2026-12-21 audit F6).
+    let sock = std::sync::Arc::new(UdpSocket::bind(std::net::SocketAddr::new(bind_ip, 0)).await?);
     let local = sock.local_addr()?;
     let s = sock.clone();
     tokio::spawn(async move {
@@ -645,7 +654,10 @@ async fn handle_nethernet_http(mut stream: TcpStream, backend: Arc<BackendHandle
                 } else {
                     None
                 };
-                match spawn_udp_relay(cand, guard, Duration::from_secs(300)).await {
+                let bind_ip: std::net::IpAddr = relay_ip
+                    .parse()
+                    .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+                match spawn_udp_relay(cand, guard, Duration::from_secs(300), bind_ip).await {
                     Ok(relay_addr) => mapping.push((cand, relay_addr.port())),
                     Err(e) => {
                         tracing::warn!(backend = %backend.cfg.id, error = %e, candidate = %cand, "bedrock relay bind failed")
@@ -792,6 +804,11 @@ pub async fn run_bedrock_udp(
                         continue;
                     }
                 };
+                // RakNet MTUs are <=1400; anything larger is junk that
+                // would only fill the session inbox (2026-12-21 audit F2).
+                if n > 1500 {
+                    continue;
+                }
                 let data = &buf[..n];
                 match data.first() {
                     Some(&ID_UNCONNECTED_PING) | Some(&ID_UNCONNECTED_PING_ACCEPT_ONLY) => {
@@ -904,7 +921,11 @@ pub async fn run_bedrock_udp(
                                     // session already exists; do not respawn.
                                     continue;
                                 }
-                                let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1024);
+                                // 256 slots (was 1024): with the <=1500 B
+                                // datagram cap below this bounds queued
+                                // memory per session to ~384 KiB
+                                // (2026-12-21 audit F2).
+                                let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
                                 sessions.insert(src, tx);
                                 let backend_addr = std::net::SocketAddr::from((
                                     std::net::Ipv4Addr::LOCALHOST,
@@ -1094,7 +1115,12 @@ mod tests {
         // Fake backend endpoint: records + replies.
         let backend_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let backend_addr = backend_sock.local_addr().unwrap();
-        let relay_addr = spawn_udp_relay(backend_addr, None, Duration::from_secs(5))
+        let relay_addr = spawn_udp_relay(
+            backend_addr,
+            None,
+            Duration::from_secs(5),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+        )
             .await
             .unwrap();
         let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();

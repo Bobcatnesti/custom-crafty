@@ -35,7 +35,7 @@ new file mode 100644
 index 0000000..bf5101b
 --- /dev/null
 +++ b/app/classes/web/routes/api/servers/server/front_door.py
-@@ -0,0 +1,506 @@
+@@ -0,0 +1,516 @@
 +import json
 +import logging
 +import os
@@ -293,6 +293,16 @@ index 0000000..bf5101b
 +        }})
 +
 +    def post(self, server_id: str):
++        # CSRF defense-in-depth: Crafty's API routes inherit a global
++        # check_xsrf_cookie no-op, so verify the caller's origin and
++        # require JSON here (browsers always send Origin on POST).
++        origin = self.request.headers.get("Origin")
++        host = self.request.headers.get("Host", "")
++        if origin and host and origin.split("://")[-1] != host:
++            return self.finish_json(403, {"status": "error", "error": "BAD_ORIGIN",
++                                          "error_data": "cross-origin request refused"})
++        if "application/json" not in (self.request.headers.get("Content-Type") or ""):
++            return self.finish_json(415, {"status": "error", "error": "UNSUPPORTED_MEDIA_TYPE"})
 +        auth_data = self._authorize(server_id)
 +        if auth_data is None:
 +            return

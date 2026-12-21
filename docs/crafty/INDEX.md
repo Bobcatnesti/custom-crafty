@@ -1,8 +1,8 @@
 # Crafty compatibility documentation index
 
-Entry point for the Crafty-side documentation (the knowledge base developed
-on `docs/crafty-kb`). Start with the branch matrix, then the family you are
-working on.
+Entry point for the Crafty-side documentation (the knowledge base formerly
+developed on `docs/crafty-kb`, now consolidated here on `main`). Start with
+the branch matrix, then the family you are working on.
 
 ## Strategy and evidence
 
@@ -12,8 +12,7 @@ working on.
   machine-readable source of truth: pinned baseline, trusted versions,
   family ranges and per-family verification notes.
 - `crafty-patch/BACKPORT.md` — 74-tag sweep evidence, adaptations, honest
-  limits. Branch-only: present on `docs/crafty-kb` and the compatibility
-  branches (not on `main`).
+  limits. Branch-only: present on the compatibility branches (not on `main`).
 - [`crafty-patch/README.md`](../../crafty-patch/README.md) — what the patch
   does, deployment notes, re-applying after an update.
 

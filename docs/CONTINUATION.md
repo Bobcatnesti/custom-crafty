@@ -1,11 +1,27 @@
-# CONTINUATION — resume point (read this first after any compaction)
+# CONTINUATION — resume log (read this first after any compaction)
 
-Last updated: 2026-12-16 (51/51 bot sweep, full audit cycle, and INSTALL
-guide complete; 2026-12-16 wiki/triple-check hardening fixes applied —
-see git log. Next: M10 packaging/release; Crafty backport optional.
-Dated entries below are a chronological log — later entries supersede
-earlier "in flight/uncommitted" notes in the same file.)
-If this file and the chat disagree, this file +
+Last updated: 2026-12-21.
+
+**Resume point (current):**
+- Rust suite: **73 unit tests**; latest recorded run 73/73 +
+  `cargo clippy --all-targets` clean (2026-12-21). It cannot run on a Windows
+  box without the MSVC linker (`link.exe`).
+- Java: all **51** release-protocol rows in `profiles.json` bot-verified
+  through real Crafty (`CRAFTY_BOT_PASS`); 21/21 representative matrix cycles.
+- Bedrock: RakNet-era relay TESTED (BDS 1.21.44.01); a real signed-in
+  NetherNet-era client joined on 2026-12-21 (BDS 1.26.71.1); the fake-client
+  session is still gated at BDS's `37` response, so that table row is PARTIAL.
+- Crafty: `main` tracks **v4.11.2** (latest upstream release; 4.11.1 also
+  trusted). Families A–D are indexed in
+  [crafty/INDEX.md](crafty/INDEX.md) with the branch matrix in
+  [crafty/BRANCH-STRATEGY.md](crafty/BRANCH-STRATEGY.md).
+- Remaining: M9 load testing, M10 packaging/release, Bedrock NIC tails
+  (UNVERIFIED), online-mode live login (needs a real account), optional
+  Crafty 5.x port. Short handoff: [CONTINUE.md](../CONTINUE.md).
+
+Dated entries below are a chronological log: later entries supersede earlier
+"in flight/uncommitted" notes, and test counts inside a dated entry are as of
+that entry. If this file and the chat disagree, this file +
 `docs/ARCHITECTURE.md` compatibility table win.
 
 ## Objective (unchanged)
@@ -13,7 +29,7 @@ Finish Front Door: shared Rust/Tokio process fronting many Minecraft
 servers in Crafty — sleeping status, wake-on-join via real Crafty, hold +
 Transfer, idle auto-shutdown, Config-page switch/auto-enroll. Java first
 (26.2→26.4 up, then 26.1→1.8 down), then Bedrock. Always use **real Crafty**
-as the manager (user directive) — host/stub runs only where CraftyInfo
+as the manager (user directive) — host/stub runs only where Crafty itself
 physically cannot (historical: pre-bot-sweep, before per-server JDK
 selection in Crafty was used; the bot sweep now runs all eras through
 real Crafty via `java_selection`).
@@ -26,7 +42,7 @@ real Crafty via `java_selection`).
 - Dynamic profiles (D-020): external `profiles.json`, protocol discovered
   by status ping, missing rows auto-created+persisted (`auto_generated`).
 - Backend-faithful sleeping status: last-known backend JSON verbatim
-  (MOTD/favicon/version/cap), only `online` forced true 0 (plus config
+  (MOTD/favicon/version/cap), only `players.online` forced to 0 (plus config
   `motd` override / filled `players.max` when absent). No Front Door
   pitch text anywhere.
 - `public_bind` (D-022): bind listeners to one specific IP so public port
@@ -48,7 +64,7 @@ real Crafty via `java_selection`).
   at bottom of `/panel/credits`) deployed in isolated instance + repo patch
   regenerated. Credits verified in Edge.
 
-## Bedrock state as of 2026-12-14 (historical snapshot — current Bedrock status is in ARCHITECTURE.md, Bedrock track)
+## Bedrock state as of 2026-12-14 (HISTORICAL SNAPSHOT — current Bedrock status is in ARCHITECTURE.md, Bedrock track)
 Slice 1 DONE + live-verified (commit `514e2bf`): dual transport status/
 wake/discovery — RakNet UDP pong (≤26.59) + NetherNet HTTP `GET /v1/join`
 (26.50+), auto-detected per backend (HTTP probe first, UDP fallback).
@@ -57,7 +73,10 @@ rewrite to per-session UDP relays (`spawn_udp_relay`, DTLS/identity
 end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 59–60 unit tests pass, clippy clean.
 
-## Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`) — 2026-12-14 snapshot, superseded by the 2026-12-16 reinstall below (IDs/ports are the pre-reinstall fixture; verify before use)
+## Live test fixture (isolated Crafty on Wyse, `ssh wyse-muse`) — HISTORICAL 2026-12-14 snapshot
+
+> Superseded by the 2026-12-16 from-scratch reinstall entry below. The IDs/ports here are the
+> pre-reinstall fixture; verify before use.
 - `BDS-Minimal` Crafty server id `787ec382-61c0-43e1-bdd5-14df752d7441`
   (recreated 2026-12-14; old `a16a5e9b…` deleted), BDS 1.26.66.1
   (protocol 2225), dir
@@ -92,7 +111,10 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   `python3 -m pip uninstall --user aiortc` (+deps) or delete
   `~/.local/lib/python3.14/site-packages/{aiortc*,aioice*,av*,pylibsrtp*}`.
 
-## Bedrock gotchas (all learned live — do not rediscover)
+## Bedrock gotchas (learned live on BDS 1.21.44 / 1.26.66, 2026-12-14/15 — do not rediscover)
+
+> Version-scoped notes: the BDS versions are named where known. Current Bedrock behavior and
+> status live in ARCHITECTURE.md (Bedrock track).
 - BDS 1.26.66 binds **TCP signaling only** (no UDP game socket): RakNet
   deprecated in 26.60 (wiki). UDP ping to it will always time out — use
   HTTP `GET /v1/join`. `server-portv6=0` is fine (binds `[::]` dual-stack).
@@ -155,9 +177,12 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   Range-resume for BDS zips; verify Content-Length (1.21.44.01 =
   57,830,534 bytes).
 
-## Remaining plan (in order, acceptance criteria)
+## Remaining plan as of 2026-12-14/15 (HISTORICAL)
 
-> Historical log (2026-12-14/15): items 1, 3, 4, 5 and 6 are resolved in later dated entries and the 2026-12-16 round below; item 2 remains blocked, item 7 is optional.
+> Historical log: items 1, 3, 4, 5 and 6 were resolved in later dated entries and the
+> 2026-12-16 round below; item 2 remains gated (fake-client Bedrock); item 7 is partly done
+> (Crafty compatibility branches) and partly open (M9/M10). The current resume point is at the
+> top of this file.
 1. **SDP diagnosis — DONE 2026-12-14:** BDS itself returns `200` +
    body `37` (ESessionError numeric) to *any* non-empty POST
    /v1/join/{nid} from an unauthenticated fake client — valid/garbage/
@@ -175,7 +200,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    table row PARTIAL with this evidence; do not claim session proof
    from mocks.
 3. **Wrong-server guardrail — DONE + live-verified 2026-12-14
-   (uncommitted):** `BackendHandle::crafty_running()` (5s cache,
+   (uncommitted at the time; later committed as D-025):**
+   `BackendHandle::crafty_running()` (5s cache,
    fail-open on unknown/stub) + `port_conflict_msg()`. Wired into: Java
    already-running relay refuse, pre-Transfer re-check, `run_wake`
    ready gating with 30s grace then PORT_IN_USE fail, Bedrock GET
@@ -184,7 +210,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    Live proof: `tests/e2e_decoy_guardrail.py` → `DECOY_GUARDRAIL_PASS`
    (fake squatter answered probes only; player got PORT_IN_USE
    disconnect; 0 relayed bytes; GC1 stopped in Crafty throughout).
-   Docs: D-025 to write at commit time. NOTE: full-suite
+   Docs: D-025 to write at commit time (now documented in
+   `docs/DECISIONS.md`). NOTE: full-suite
    `auto_register_allocates...` unit test flaked once under parallel
    load (passes standalone) — pre-existing `free_port()` bind race,
    harden during audit if it recurs.
@@ -208,7 +235,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    `04 ffffffff 0000` (=0.0.0.0:0 inverted);
    post-Reply2 the client sends a reliable **ConnectionRequest
    (0x09)** `[09][guid][time][00]` then NIC (0x13) reliable-ordered;
-   datagram byte0 = 0x84 in the lib (ours 0x80 TBD);
+   datagram byte0 = 0x84 in the lib (ours 0x80 at that point; later aligned to 0x84);
    ACK format confirmed `[C0][count u16 BE][01|00 records u24LE]`.
    Fixture: `BDS-Old-RakNet` `b843dc26-8007-407e-a285-a41be0c2fad2`
    in isolated Crafty, BDS 1.21.44.01 protocol **748**, properties
@@ -224,7 +251,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    (166 B); NIC = 164 B with 20 internal slots; data datagram byte
    0x84. FD builders/parsers aligned; 69 unit tests pass. Remaining
    check: lib client → FD connect-only (validates FD-as-server
-   Reply2/Accepted against known-good client).
+   Reply2/Accepted against known-good client) — completed in the final
+   audit sequence below (`LIBCLIENT_FD_PASS`, throwaway harness).
 5. **Cleanup — DONE 2026-12-14:** stale `real-test` Front Door entry
    removed (admin unregister fails with 500 when the server dir is
    missing — journal restore cannot run; removed via state-file edit +
@@ -242,7 +270,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    timeouts, split/ordering caps, unacked cap, chunked-overflow guard,
    probe identity gating, ready-streak, SDP grace window — the last
    from a slice-1 false-refusal on Crafty status lag seen live).
-6. **Bot-player sweep — IN FLIGHT 2026-12-15 (checkpoint before compaction):**
+6. **Bot-player sweep (checkpoint written 2026-12-15; completion is recorded later in this same item):**
    Full in-world bot (`tests/e2e_bot_client.py` + `tools/bot_profiles.json`
    from `tools/gen_bot_profiles.py`; `tools/crafty_bot_run.py` = per-version
    Crafty create/import → java_selection patch → provision → FD+bot →
@@ -277,8 +305,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    `crafty-patch/reapply.py` anchor+git reapply verified byte-identical
    & idempotent. Unregister missing-dir tolerance fixed
    (`restore_allowing_missing`, strict elsewhere) + regression test.
-   **Audit sequence IN FLIGHT 2026-12-15 (pre-reboot checkpoint —
-   resume here):** Static subagent DONE (no criticals; 3 High/3 Med/
+   **Audit sequence checkpoint 2026-12-15 (pre-reboot; completed
+   later in this item):** Static subagent DONE (no criticals; 3 High/3 Med/
    ~16 Low — full report in chat history; fixes applied locally for
    H1 stale-Ready-wake, H2 demux inline probes, H3 split/ordering byte
    caps, M1 signaling deadline, M2 discovery commit gating, M3 fresh-
@@ -355,7 +383,7 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
    M10 packaging/release. The patch repair/port guide (step 6 above) is
    the required future-port insurance; backport itself is discretionary.
 
-## Final audit sequence (mandatory before final commit/push)
+## Final audit sequence (process rule for any release/final commit)
 1. **Dynamic search:** functional/integration/error/boundary/perf/security/
    regression tests; fix confirmed bugs; repeat until clean.
 2. **Static search:** line-by-line + file-by-file review of owned code;
@@ -375,8 +403,12 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
   (b) ConnectionRequestAccepted/NIC tail fields (wiki says timestamps, code
   writes time+guid — sizes match, BDS/lib-client interop passes; byte-diff a
   BDS-generated Accepted/NIC against the CR to decide).
-- **Rust triple-check:** 0 Critical/High. Fixed M1 (supervisor port checks
-  now IP-aware), M2 (Bedrock TCP bind failure fails startup loudly), M3
+  **Resolution (2026-12-21):** (a) was resolved from crafted-frame probes
+  (see the RakNet capture/M1 entry below); for (b), the Accepted tails were
+  corrected from a BDS capture and the NIC tails remain UNVERIFIED (BDS
+  never emits a NIC).
+- **Rust triple-check:** 0 Critical/High. Fixed M1 (audit finding: supervisor
+  port checks now IP-aware), M2 (Bedrock TCP bind failure fails startup loudly), M3
   (NetherNet dials `effective_local_udp_port`), Lows A/C/D/E/F/I/J/K/L/N/O/G.
   Deferred Lows: B (OCR cache-only answering), H (atomic-write tmp cleanup
   on error paths), P (`server_dir` normalization), Q (supervisor lock
@@ -391,7 +423,8 @@ end-to-end) + unit tests (rewrite, relay echo, chunked decode).
 - **Docs triple-verified** (scripted links/counts/stale sweep + two
   read-through passes): 0 broken links; INSTALL rewritten patch-first;
   screenshot guide added (Edge captures, no credentials).
-- **Verification:** cargo test 70/70 + clippy clean + build on Wyse;
+- **Verification (checkpoint count; the coupled-shutdown test below took it to 71):**
+  cargo test 70/70 + clippy clean + build on Wyse;
   `BEDROCK_RAKNET_PASS`, `DECOY_GUARDRAIL_PASS`, bot spots 776/47/764/777
   `CRAFTY_BOT_PASS` on the new binary; reapply functional tests 8/8 (scratch harness, not committed) +
   H1/H2 partial-heal retests PASS on pristine scratch.
@@ -455,9 +488,13 @@ its design floor, do NOT shrink further); code-vs-wiki 0 Critical/High.
   RakNet Unconnected Ping `0x02` answered like `0x01`; config-hold
   keep-alive tracks outstanding ids with send times (no false-kick on
   >10s-late echoes); IPv4-mapped IPv6 RakNet addresses encode as IPv4;
-  ACK-kind comment now matches wiki. **Still open:** native-IPv6 RakNet
-  `Address` 29-byte wiki layout (Medium — needs an IPv6 capture before
-  implementing; IPv4 paths unaffected), plus M1/M2 from the wiki audit.
+  ACK-kind comment now matches wiki. **Still open (as of this entry):**
+  native-IPv6 RakNet `Address` 29-byte wiki layout (Medium — needs an IPv6
+  capture before implementing; IPv4 paths unaffected), plus M1/M2 from the
+  wiki audit. **Resolution (2026-12-21):** the native-IPv6 `Address` layout
+  and RakNet M1 were resolved from captures/probes; the Accepted tails were
+  corrected; the NIC tails remain UNVERIFIED (see the RakNet capture/M1
+  entry below).
 - **Verification:** `cargo test` 71/71 + clippy clean on Wyse; live on
   scratch stack: `PINGONLY_PASS` (normal + ping-only) and fake-client
   `E2E_PASS` (35.3s, keepalives echoed through hold, Transfer, relay
@@ -513,7 +550,8 @@ after its verdict:
   the D-025 refusal; legacy-registry hardcodes need a migration, not
   removal.
 
-`cargo test` 72/72 + clippy clean after the changes (Wyse, 2026-12-21).
+`cargo test` 72/72 + clippy clean after the changes (Wyse, 2026-12-21; later
+fixes brought the suite to 73 — see the resume point at the top).
 
 ## 2026-12-21 IPv6 join attempt (real phone client)
 
@@ -528,11 +566,68 @@ IPv4 is the tested path. Dual-stack bind (`public_bind = "::"`) does let
 one listener serve both families, and the IPv4-mapped-address relay
 regression found during this test was fixed (commit `801fef6`).
 
+## 2026-12-21 Crafty compatibility round (branch scheme, porting KB, 4.11.2 baseline)
+
+- Upstream Crafty **v4.11.2** was released 2026-12-16; `main` now tracks it and
+  `crafty-patch/version-manifest.json` pins baseline **4.11.2** (trusted:
+  4.11.1 + 4.11.2). The patched v4.11.2 image boot smoke PASSED (container
+  healthy, `GET /api/v2/crafty/check/` OK, unauthenticated front-door route
+  403, clean container log).
+- **74 v4 tags swept:** apply+verify passes on all 70 supported tags; the 4
+  pre-release 4.0.0 alphas lack `BaseApiHandler` and are unsupported.
+  Families: A 4.10.0–4.11.2 (git-apply), B 4.4.0–4.9.x (anchor-legacy),
+  C 4.1.x–4.3.x (anchor-legacy + shims), D 4.0.0-beta–4.0.22
+  (anchor-legacy + save hook).
+- **Branches renamed 2026-12-21** from `backport/crafty-older-4x` and
+  `compat/family-*` to the `compat/crafty-<range>` scheme: umbrella
+  `compat/crafty-4.x`, plus `compat/crafty-4.10-4.11`, `4.4-4.9`, `4.1-4.3`,
+  `4.0`; documentation KB on `docs/crafty-kb`. Matrix:
+  [crafty/BRANCH-STRATEGY.md](crafty/BRANCH-STRATEGY.md).
+- **Compatibility docs created:** [crafty/INDEX.md](crafty/INDEX.md),
+  per-family `OVERVIEW.md` + `SOURCE-MAPPING.md` under `crafty/versions/`,
+  [crafty/compatibility/FEATURE-PARITY.md](crafty/compatibility/FEATURE-PARITY.md),
+  `crafty/releases/RELEASE-INVENTORY.md`, and the `crafty/porting/` knowledge
+  base (PORTING-GUIDE, PORTING-CHECKLIST, PATCH-CONFLICTS, FORWARD-PORTING,
+  PORT-RECORD template).
+- **Live §14.6 evidence recorded 2026-12-21:**
+  family A on v4.11.2 (flip on → auto-enroll → flip off → properties restored
+  byte-identical → audit entries both ways), family B on v4.9.0 (restore
+  semantically exact but not byte-exact: a trailing newline is added), family
+  C on v4.3.2 (byte-identical restore; old-schema role/key fallbacks were
+  needed in the provisioner). Family D: patch applies, but the 4.0.x image
+  build fails on upstream-era requirements against the current base image
+  (not a patch defect). Evidence levels stay as recorded in
+  FEATURE-PARITY.md / BACKPORT.md — never upgrade one.
+- **Patch size:** 590 added lines (2026-12-21; 571 after the 2026-12-15
+  minimization, then +19 across the security/hardening batches: CSRF
+  defense-in-depth, admin-token-file permission refusal, SDP/IPv6 relay
+  fixes, RakNet demux/session-inbox caps).
+
+## 2026-12-21 RakNet capture corrections and M1 resolution
+
+- **Capture-derived (BDS 1.21.44.01 socket capture, commit `260247f`):**
+  native IPv6 `Address` is 29 bytes (sockaddr_in6 layout; the old 19-byte
+  inverted form was wrong), now covered by a golden-byte test;
+  ConnectionRequestAccepted tails are request-time echo + RakNet uptime ms
+  (same 166-byte size, so interop was unaffected); NewIncomingConnection
+  tails follow the wiki but remain UNVERIFIED (BDS never emits a NIC).
+- **M1 resolved** from crafted-frame probes with exact pong echoes (commit
+  `f7a7eca`): reliable-header lengths per class are 0→0, 1→7, 2→3, 3→7,
+  4→10, 5→0, 6→0, 7→4 bytes; the codec tables were corrected accordingly.
+  Details in D-026.
+- The suite was 73 tests with clippy clean at these commits.
+
 ## Key commands
-- Unit tests (Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
-  (Windows laptop has no cargo by default — rustup user-local per guide.)
-- One Java version live: `python3 tools/matrix_run.py --version X --protocol N --java ~/dev/mc-matrix/jdks/jdk<era>/bin/java` (era = 8/17/21/25 per the SMALL-MODEL-GUIDE era table)`
+- Unit tests (Linux host, e.g. Wyse): `export PATH="$HOME/.cargo/bin:$PATH"; cd ~/dev/custom-crafty && cargo test && cargo clippy --all-targets && cargo build`
+  (73 tests in the suite. Windows: rustup user-local per the guide, plus the
+  Visual Studio C++ build tools for `link.exe`; without the linker the build
+  stops at link time.)
+- One Java version live: `python3 tools/matrix_run.py --version X --protocol N --java ~/dev/mc-matrix/jdks/jdk<era>/bin/java` (era = 8/17/21/25 per the SMALL-MODEL-GUIDE era table)
 - Bedrock slice-1 live test: `/tmp/bds-crafty-test.py` on Wyse (temp script;
   recreate from repo history/docs if gone — flow documented in ENVIRONMENT.md)
 - Bedrock WebRTC: `python3 tests/e2e_bedrock_webrtc.py` (needs aiortc + `/tmp/bds-server.json`)
-- Docs link check: resolve every relative Markdown link target in README.md, AGENTS.md, docs/*.md and crafty-patch/README.md — currently 0 broken (no checker is committed in this repo; last verified 2026-12-16).
+- Docs link check (2026-12-21, every Markdown file in the repo): 8 relative
+  links remain unresolved, all under `docs/crafty/*` pointing at
+  `crafty-patch/BACKPORT.md`, which exists only on the compatibility
+  branches; every other relative link resolves. No checker is committed in
+  this repo.

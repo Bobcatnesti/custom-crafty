@@ -183,6 +183,11 @@ follow them too.
   every link to it.
 
 **Keeping documentation consistent**
+- Formatting and presentation are part of the deliverable: follow the
+  mandatory Markdown standards in
+  [docs/PORTABLE-PROMPT.md](docs/PORTABLE-PROMPT.md) (line-length targets,
+  headings, lists, tables, code blocks, validation). Do not mechanically
+  re-wrap a document.
 - One topic, one owning document: extend it instead of creating a duplicate.
 - Preserve dated/historical entries (`CONTINUATION` is a log); mark superseded
   snapshots clearly rather than silently deleting history, unless the entry is

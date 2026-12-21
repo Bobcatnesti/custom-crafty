@@ -9,6 +9,25 @@ This guide is specific to this repo's machines. For the same prompt pack
 adapted to *any* project/infrastructure, see
 [PORTABLE-PROMPT.md](PORTABLE-PROMPT.md).
 
+## Read this like a machine (literal-reader rules)
+
+You are a small model. These rules beat anything that looks convenient:
+
+1. **Examples are examples.** `1.20.6`, `766`, `v4.11.2`, `jdk21` and
+   `<placeholders>` are not values to copy unchanged. Replace every `<...>`
+   and every example with the real value for your task.
+2. **Change current state, never history.** A version string inside a dated
+   log entry, a "verified on ..." record, or a "renamed from ..." note is
+   history. Leave it alone. Change only statements about *what is true now*.
+3. **One source of truth per thing.** Crafty version:
+   `crafty-patch/version-manifest.json`. Minecraft protocol:
+   `profiles.json`. Rust dependencies: `Cargo.toml`. If a document disagrees
+   with its source of truth, stop and ask the human.
+4. **Never push `main`.** Work on a branch and push that branch.
+5. **Stop instead of guessing.** If a step needs a value that is not written
+   down, or an error is not in the troubleshooting table: stop, copy the exact
+   error, ask the human.
+
 ## Ground rules (read first)
 
 - Assume **only this one computer exists**. That is enough — everything
@@ -107,7 +126,7 @@ own data report (best evidence, needs the Java from the table — any
 local JDK folder works, e.g. a Temurin zip unpacked under `~/dev/mc-matrix/jdks/`):
 
 ```
-cd <repo-folder>
+cd <repo-folder>    # the folder containing profiles.json
 uv run python tools/extract_profile.py 1.20.6 --protocol 766 --source md \
   --workdir ~/dev/mc-matrix/md-1.20.6 --append-to profiles.json
 ```
@@ -134,8 +153,11 @@ runner launches by default first: `cargo build` (it uses
 of the era from the table above: check `java -version`, or unpack a
 portable Temurin JDK zip into `~/dev/mc-matrix/jdks/jdk21/` (the layout
 `tools/setup_matrix_jdks.sh` and `matrix_batch.py` expect; no admin
-rights needed; delete the folder to uninstall). Example (1.20.6 / 766 /
-Java 21), from the repo folder — adjust the `--java` path to yours:
+rights needed; delete the folder to uninstall). On Linux (or the Wyse),
+`bash tools/setup_matrix_jdks.sh` downloads jdk8/17/21/25 into that
+layout; on Windows those Linux JDKs do not run — use an installed
+Windows JDK and its `java.exe`. Example (1.20.6 / 766 / Java 21), from
+the repo folder — adjust the `--java` path to yours:
 
 ```
 uv run python tools/matrix_run.py --version 1.20.6 --protocol 766 \
@@ -156,9 +178,12 @@ printed before deletion; use `--keep` only to debug a failure.
 - Fail = copy the last ~20 lines of output and ask the human. Do not
   change packet numbers to make it pass unless `docs/WIKI-RESEARCH.md`
   or a jar report proves the row wrong (then recipe 2 again).
-- Ports 26057/26058/26059 must be free. If "Address already in use",
-  stop leftover Front Door/Java test processes first (Task Manager on
-  Windows, `pkill -x frontdoor` on Linux/macOS) or pick different
+- Ports 26057/26058/26059 must be free. Check first:
+  Windows `netstat -ano | findstr "26057 26058 26059"`;
+  Linux/macOS `ss -ltnup | grep -E '26057|26058|26059'` (or
+  `lsof -i :26057`). If "Address already in use", stop leftover Front
+  Door/Java test processes first (Task Manager on Windows,
+  `pkill -x frontdoor` on Linux/macOS) or pass different
   `--public-port/--local-port/--stub-port` values.
 
 Test many versions at once (still one server at a time; the next jar
@@ -184,28 +209,78 @@ one-server-at-a-time rule.
 
 Only after `MATRIX_PASS` / `VERSION_CYCLE_PASS` / `CRAFTY_BOT_PASS` in the output:
 
-1. In `docs/ARCHITECTURE.md`, compatibility table: move that protocol to the
-   matching `TESTED` row (`TESTED (fake client)` for matrix runs,
-   `TESTED (bot player, real Crafty)` for the bot sweep). Never write TESTED from memory — only from
-   PASS output you actually saw.
-2. In `docs/MILESTONES.md` (M8 section): record it in the M8 evidence text.
+1. In `docs/ARCHITECTURE.md`, compatibility table: find the row whose
+   Minecraft-version cell contains your version (or the nearest grouped
+   row) and move that protocol to the matching `TESTED` row
+   (`TESTED (fake client)` for matrix runs, `TESTED (bot player, real
+   Crafty)` for the bot sweep). If no row fits, add one in the same
+   format. Never write TESTED from memory — only from PASS output you
+   actually saw.
+2. In `docs/MILESTONES.md` (M8 section): append one line to the M8
+   evidence text: `<version> (<protocol>): <PASS token> on <date>`.
 3. In `profiles.json`: if the row says `"auto_generated": true`, set it to
    `false` only after the live pass (use `tools/merge_profiles.py
    --candidates <candidate-file> --verified <protocol>` — `--candidates`
-   is required; see UPDATING §5.1).
-4. Check every Markdown link you touched — open each target path and
+   is required and is the candidate table produced by
+   `tools/gen_all_profiles.py` or your own extracted row file; see
+   UPDATING §5.1).
+4. Run `git diff` and read it: only the lines you intended changed. No
+   history lines, no other versions' rows.
+5. Check every Markdown link you touched — open each target path and
    confirm the file really exists there.
 
 ## Recipe 5 — Commit your work
 
+0. Be on a branch, never `main`: `git branch --show-current` prints the
+   branch name. If it says `main`, create one first:
+   `git switch -c docs/<short-name>`.
 1. Unit tests pass (recipe 1). Clippy has no warnings.
 2. `git status --short` — only your intended files are listed. No tokens,
    no downloaded jars, no logs. If you see those, stop and remove them.
 3. `git add -A`
 4. `git commit -m "short plain summary of what changed"`
-5. `git push`
+5. `git push -u origin <your-branch>` — replace `<your-branch>` with the
+   branch you are on (`git branch --show-current`). **Never
+   `git push origin main`.**
 6. Write one plain sentence in the commit/answer: what changed, and how
    it was verified (test name or `MATRIX_PASS` line).
+
+## Recipe 6 — Update a version number (e.g. a tool goes 3.10 → 3.11)
+
+Use this when any tool, dependency or documented version changes. Do the
+steps in order; do not skip step 2.
+
+1. **Find every mention.** From the repo root:
+   ```
+   git grep -n "3\.10"
+   ```
+   (In PowerShell single quotes also work: `git grep -n '3\.10'`.)
+   If this finds nothing, the version is not pinned here: **stop and ask
+   the human which file or tool they mean.** Do not invent a place to edit.
+2. **Classify each hit before editing.** For every line decide:
+   - **current pin** — a live requirement, "baseline", "trusted", or a
+     command you would run today → update it;
+   - **history** — a dated log entry, `verified on`, `was`, `renamed
+     from`, a past test result → leave it unchanged.
+   If you cannot tell which one it is: stop and ask the human.
+3. **Update the source of truth first**, then every document that quotes
+   it:
+   - Crafty version → `crafty-patch/version-manifest.json`
+     (`pinned_baseline`, `trusted_versions`, family `max`) and
+     `crafty-patch/reapply.py` `SUPPORTED_VERSIONS`;
+   - Minecraft protocol → `profiles.json` (Recipe 2);
+   - Rust crate → `Cargo.toml`, then `cargo update -p <crate>`.
+4. **Re-run the gates:** `cargo test` and `cargo clippy --all-targets`
+   (Recipe 1). For the Crafty patch also
+   `uv run python crafty-patch/reapply.py <crafty-checkout> --check`.
+5. **Prove nothing current is stale.** Run step 1 again. Every remaining
+   hit must be one you classified as history in step 2 — write down why
+   for each.
+6. **Commit on a branch** (Recipe 5), never on `main`.
+
+If the version is a **Crafty release**, do not improvise:
+[`crafty/porting/FORWARD-PORTING.md`](crafty/porting/FORWARD-PORTING.md)
+is the full procedure and lists every document to update.
 
 ## Login Start formats by era (needed for packet work)
 

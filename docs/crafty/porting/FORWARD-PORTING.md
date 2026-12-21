@@ -51,14 +51,18 @@ curl -s 'https://gitlab.com/api/v4/projects/crafty-controller%2Fcrafty-4/release
 
 ```bash
 CRAFTY_CLONE=~/dev/crafty-fp           # any full upstream clone
-TAG=v4.11.2                            # the new release
+TAG=<new-release-tag>                  # the release you port TO, e.g. v4.11.2
+BASE_TAG=<current-baseline-tag>        # the release you port FROM: pinned_baseline in version-manifest.json
+
 git -C "$CRAFTY_CLONE" fetch --tags
 git -C "$CRAFTY_CLONE" tag -l 'v4.*' | sort -V | tail -5
 git -C "$CRAFTY_CLONE" rev-parse "$TAG^{commit}"
 git -C "$CRAFTY_CLONE" worktree add /tmp/crafty-port "$TAG"
 ```
 
-Record tag **and** SHA in the port record; never write "4.x" as the target.
+Replace **both** `<...>` values. Never copy the example tag: `TAG` is the
+new release, `BASE_TAG` is what `main` targets today. Record tag **and**
+SHA in the port record; never write "4.x" as the target.
 
 ### 2.3 Diff the integration files
 
@@ -74,8 +78,8 @@ app/classes/controllers/management_controller.py \
 app/classes/controllers/server_perms_controller.py \
 app/classes/models/server_permissions.py"
 
-git -C "$CRAFTY_CLONE" diff v4.11.1.."$TAG" --stat -- $INTEG
-git -C "$CRAFTY_CLONE" diff v4.11.1.."$TAG" -- $INTEG
+git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" --stat -- $INTEG
+git -C "$CRAFTY_CLONE" diff "$BASE_TAG".."$TAG" -- $INTEG
 ```
 
 Read the actual hunks, not just the stat. Map every hunk to an integration
@@ -83,7 +87,16 @@ point in §3 before running the applier.
 
 ### 2.4 Apply on a pristine tree
 
-From the Front Door checkout of the porting branch:
+From the Front Door checkout, first create the port branch (never work on
+`main`):
+
+```bash
+git switch -c "port/crafty-$TAG" main
+```
+
+These commands use POSIX paths (`/tmp`, `$VAR`) and `python3`: run them in
+Linux, macOS, WSL or Git Bash. Where `uv` is installed, `uv run python` is
+preferred over `python3` (AGENTS.md).
 
 ```bash
 python3 crafty-patch/reapply.py /tmp/crafty-port --allow-untested
@@ -157,6 +170,10 @@ baseline (DECISIONS D-002).
 
 ### 2.7 Update the docs pin/status
 
+Update **current-state** mentions only. A version inside a dated log entry,
+a "verified on ..." record or a "renamed from ..." note is history: leave it
+(see `docs/SMALL-MODEL-GUIDE.md`, literal-reader rule 2).
+
 | File | What to update |
 |---|---|
 | `crafty-patch/version-manifest.json` | `pinned_baseline`, `trusted_versions`, the family `max`, and its `verification` note (§2.6) |
@@ -179,7 +196,10 @@ cargo clippy --all-targets
 
 The Crafty patch itself is Python; these guard the Rust core that consumes the
 same admin API. On a 6 GB-VRAM box run them before/after the live test, not
-alongside a Minecraft server.
+alongside a Minecraft server. On Windows the default MSVC toolchain needs the
+Visual Studio C++ build tools (`link.exe`); without them the build stops at
+link time — run the suite on a Linux host instead and never report a run that
+did not happen.
 
 Before any production use, run the INSTALL §14.6 live checklist on that exact
 version. Apply+verify only proves anchors, probe symbols and syntax.
@@ -187,8 +207,8 @@ version. Apply+verify only proves anchors, probe symbols and syntax.
 ### 2.9 Record, commit, clean up
 
 Fill the port record, update `BACKPORT.md` if applicable, commit the docs,
-`reapply.py` and `version-manifest.json` changes on the port branch, push,
-then:
+`reapply.py` and `version-manifest.json` changes on the port branch, push
+that branch (`git push -u origin "port/crafty-$TAG"`; never `main`), then:
 
 ```bash
 git -C "$CRAFTY_CLONE" worktree remove /tmp/crafty-port

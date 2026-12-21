@@ -83,9 +83,8 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 - Remote: https://github.com/Bobcatnesti/custom-crafty
 
 ## Recommended next actions
-1. Propagate the documentation refresh to the compatibility branches and
-   `docs/crafty-kb` (see below), updating each branch's
-   `crafty-patch/BACKPORT.md`.
+1. Keep each branch's `crafty-patch/BACKPORT.md` current when new live
+   evidence lands on that branch.
 2. Pursue M9 load testing and M10 packaging.
 3. Bedrock NIC tails and the fake-client NetherNet gate: only with new evidence.
 
@@ -98,9 +97,19 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
   branch text). Relative links: 0 broken. No PDF/TeX/MDX papers exist; the
   architecture/API/research/compatibility documents are this project's
   technical papers and are included.
-- Next: merge the shared documentation into `compat/crafty-4.x`,
-  `compat/crafty-4.10-4.11`, `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`,
-  `compat/crafty-4.0` and `docs/crafty-kb`, preserve each branch's
-  `crafty-patch/BACKPORT.md` evidence, then push every branch.
+- Branch propagation DONE (docs-only commits, implementation untouched):
+  `compat/crafty-4.x` 652700a, `compat/crafty-4.4-4.9` 4cdf1c7,
+  `compat/crafty-4.1-4.3` 154ce97, `compat/crafty-4.0` 77dafe7,
+  `compat/crafty-4.10-4.11` a749576, `docs/crafty-kb` bdd8294. Each branch
+  kept its own `crafty-patch/BACKPORT.md` evidence; `src/` is identical to
+  `main` on every branch.
+- Small-model simulation (persona, not a measured model run): a literal
+  4B-class reader walked the version-bump, forward-port and protocol-row
+  recipes. The traps it hit (copied example tags, hardcoded old base tag,
+  undefined porting branch, Windows `/tmp`+`python3`, current-vs-history
+  confusion, branchless `git push`) were fixed in
+  [docs/SMALL-MODEL-GUIDE.md](docs/SMALL-MODEL-GUIDE.md) and
+  [docs/crafty/porting/FORWARD-PORTING.md](docs/crafty/porting/FORWARD-PORTING.md);
+  the re-run completes or stops safely.
 - Blocked: none. `cargo test` cannot run in the Windows workspace (no MSVC
   linker); the static count is 73, matching the recorded 73/73 run.

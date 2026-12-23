@@ -1,6 +1,6 @@
 # CONTINUATION — resume log (read this first after any compaction)
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-23.
 
 **Resume point (current):**
 - Rust suite: **73 unit tests**; latest recorded run 73/73 + `cargo clippy --all-targets` clean (2026-12-21).
@@ -12,7 +12,8 @@ Last updated: 2026-12-21.
   is PARTIAL.
 - Crafty: `main` tracks **v4.11.2** (latest upstream release; 4.11.1 also trusted). Families A–D are indexed
   in [crafty/INDEX.md](crafty/INDEX.md) with the branch matrix in
-  [crafty/BRANCH-STRATEGY.md](crafty/BRANCH-STRATEGY.md).
+  [crafty/BRANCH-STRATEGY.md](crafty/BRANCH-STRATEGY.md). All `compat/**` branches are frozen read-only
+  references since 2026-12-23 ([LEGACY_BRANCHES.md](../LEGACY_BRANCHES.md)).
 - Remaining: M9 load testing, M10 packaging/release, Bedrock NIC tails (UNVERIFIED), online-mode live login
   (needs a real account), optional Crafty 5.x port. Short handoff: [CONTINUE.md](../CONTINUE.md).
 
@@ -539,3 +540,13 @@ was fixed (commit `801fef6`).
 - Remaining lines over 150 characters are exact inline error messages or code literals, which the standards
   explicitly allow.
 - 0 broken relative links.
+
+## 2026-12-23 Legacy Crafty compatibility branches frozen (read-only)
+
+- All five `compat/**` branches (`4.x` umbrella, `4.10-4.11`, `4.4-4.9`, `4.1-4.3`, `4.0`) are now protected by
+  the active GitHub repository ruleset **Legacy compat branches (read-only)** (id `30300486`): restrict
+  updates, restrict deletions, block force pushes, no bypass actors. `main` is excluded.
+- Verified through the GitHub rules API: each `compat/**` branch reports `update, deletion, non_fast_forward`;
+  `main` reports no rules. No branch, commit or file on a legacy branch was changed.
+- Policy, read-only procedures and verification commands: [LEGACY_BRANCHES.md](../LEGACY_BRANCHES.md).
+  Direction is old → new only: forward-porting allowed, backward-porting prohibited.

@@ -72,13 +72,16 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
   so read them from git, not from a doc.
 - Compatibility branches (renamed 2026-12-21 from `backport/crafty-older-4x` and `compat/family-*`):
   `compat/crafty-4.x` (umbrella), `compat/crafty-4.10-4.11`, `compat/crafty-4.4-4.9`, `compat/crafty-4.1-4.3`,
-  `compat/crafty-4.0`. The `docs/crafty-kb` documentation branch was retired on 2026-12-21 (knowledge base
-  consolidated into `main`).
+  `compat/crafty-4.0`. They are **frozen read-only references** since 2026-12-23 (active GitHub ruleset: no
+  updates, deletions or force pushes) — forward-port from them, never backport into them; see
+  [LEGACY_BRANCHES.md](LEGACY_BRANCHES.md). The `docs/crafty-kb` documentation branch was retired on
+  2026-12-21 (knowledge base consolidated into `main`).
 - Branch strategy + compatibility matrix: [docs/crafty/BRANCH-STRATEGY.md](docs/crafty/BRANCH-STRATEGY.md).
 - Remote: https://github.com/Bobcatnesti/custom-crafty
 
 ## Recommended next actions
-1. Keep each branch's `crafty-patch/BACKPORT.md` current when new live evidence lands on that branch.
+1. Forward-port improvements from the frozen `compat/**` branches into `main`; never update a legacy branch
+   (see [LEGACY_BRANCHES.md](LEGACY_BRANCHES.md)).
 2. Pursue M9 load testing and M10 packaging.
 3. Bedrock NIC tails and the fake-client NetherNet gate: only with new evidence.
 

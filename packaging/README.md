@@ -39,6 +39,17 @@ docker run --rm -p 25565:25565 \
 - State must be on a writable volume (`/var/lib/frontdoor`), owned by uid 10001 or readable/writable by it.
 - Token files must be `0600` and readable by the container user.
 
+## Cutting a release
+
+`Cargo.toml` is the single source of truth for the version: the tarball name
+(`frontdoor-v<version>-<arch>.tar.gz`), `BUILD-INFO.txt` and the Crafty HTTP user agent all come from it.
+The workflow refuses a tag that does not match it.
+
+1. Bump `version` in `Cargo.toml` (the lockfile updates on the next build) and commit.
+2. Tag and push: `git tag -a vX.Y.Z -m "Front Door vX.Y.Z"` then `git push origin vX.Y.Z`.
+3. The tag build runs the tests, builds the tarball + `SHA256SUMS`, pushes the image and publishes the
+   release with `release-notes.md` plus GitHub's generated changelog.
+
 ## GitHub Actions
 
 `.github/workflows/release.yml` runs on every branch push and on `v*` tags:

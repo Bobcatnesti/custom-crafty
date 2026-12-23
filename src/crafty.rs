@@ -91,7 +91,10 @@ impl CraftyClient {
             // Defense in depth (audit L15): never follow redirects into
             // unexpected endpoints with a bearer token attached.
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent("custom-crafty-frontdoor/0.1.0")
+            .user_agent(concat!(
+                "custom-crafty-frontdoor/",
+                env!("CARGO_PKG_VERSION")
+            ))
             .danger_accept_invalid_certs(cfg.allow_insecure_tls);
         if cfg.allow_insecure_tls {
             tracing::warn!(

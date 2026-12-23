@@ -560,4 +560,6 @@ was fixed (commit `801fef6`).
 - The workflow now uploads `SHA256SUMS` and renders `packaging/release-notes.md` (install, verify,
   compatibility, known limits) before GitHub's generated changelog.
 - The `v0.1.0` release page was updated to the same notes with a Highlights section, its real asset checksum
-  and a `SHA256SUMS` asset.
+  and a `SHA256SUMS` asset.- Version handling: the Crafty user agent now uses `env!("CARGO_PKG_VERSION")` instead of a hardcoded
+  `0.1.0`, and the release workflow refuses a `v*` tag that does not match `Cargo.toml`, so a release can
+  never silently ship as v0.1.0 again. Release steps: `packaging/README.md`.

@@ -4,10 +4,10 @@
 wake-on-join, hold + Transfer, idle-stop, Java + Bedrock, dynamic per-version profiles, Crafty Config-page
 switch + auto-enroll).
 
-**Status (2026-12-21):** Working delivery. The Rust suite has 73 unit tests (73/73 + clippy clean on the Wyse)
-and the core product is live-verified. M9 load testing and M10 packaging/audits/rollback drill are done; the
-GitHub release workflow is parked until a token with `workflow` scope is available, and a few
-Bedrock/online-mode items stay evidence-gated.
+**Status (2026-12-23):** Working delivery. The Rust suite has 73 unit tests (73/73 + clippy clean on the Wyse)
+and the core product is live-verified. M9 load testing and M10 packaging/audits/rollback drill are done, the
+GitHub release workflow is live (`v0.1.0` published), and a few Bedrock/online-mode items stay
+evidence-gated.
 
 Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
 [docs/INSTALL.md](docs/INSTALL.md). Crafty compatibility entry: [docs/crafty/INDEX.md](docs/crafty/INDEX.md).
@@ -29,15 +29,12 @@ Full resume point: [docs/CONTINUATION.md](docs/CONTINUATION.md). Install guide:
   [docs/crafty/compatibility/FEATURE-PARITY.md](docs/crafty/compatibility/FEATURE-PARITY.md).
 
 ## Remaining
-1. **Publish the GitHub release workflow** (`.github/workflows/release.yml` is written but parked): pushing it
-   needs a token with `workflow` scope (`gh auth refresh -h github.com -s workflow`), then
-   `gh workflow run release.yml` verifies it.
-2. **Bedrock NIC tail fields** UNVERIFIED: BDS never emits a NewIncomingConnection packet, so its
+1. **Bedrock NIC tail fields** UNVERIFIED: BDS never emits a NewIncomingConnection packet, so its
    timestamp/GUID tails were never byte-compared; sizes match and interop passes. Needs a capture.
-3. **Fake-client NetherNet session** gated: BDS answers every unauthenticated SDP offer with `200` + body `37`
+2. **Fake-client NetherNet session** gated: BDS answers every unauthenticated SDP offer with `200` + body `37`
    (identity/service-registration gate). Real signed-in clients work (verified 2026-12-21); no automated PASS
    token.
-4. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is not available, so `hasJoined` is
+3. **Online-mode Java login** BLOCKED: needs a real Mojang account, which is not available, so `hasJoined` is
    unit-tested only. 778 online takeover is unsupported by design.
 
 ## Tests performed
@@ -82,8 +79,7 @@ Install/deploy instructions: [docs/INSTALL.md](docs/INSTALL.md) (§3 patch-first
 ## Recommended next actions
 1. Forward-port improvements from the frozen `compat/**` branches into `main`; never update a legacy branch
    (see [LEGACY_BRANCHES.md](LEGACY_BRANCHES.md)).
-2. Pursue M9 load testing and M10 packaging.
-3. Bedrock NIC tails and the fake-client NetherNet gate: only with new evidence.
+2. Bedrock NIC tails and the fake-client NetherNet gate: only with new evidence.
 
 ## Documentation refresh (2026-12-21)
 

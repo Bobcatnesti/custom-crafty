@@ -138,14 +138,14 @@ per-player or per-join manual steps.
 > Status today: the steps above are proven live on isolated Crafty instances (4.11.1 during development; the
 > Config-page switch's full flip cycle also on 4.11.2, 2026-12-21), including the switch end-to-end
 > (render/Save/Cancel/audit, auto-enroll, port-conflict alert) and a bot-player sweep of all 51 Java protocols
-> through real Crafty. Until a release is published, clone this repo and build from source (Rust toolchain on
-> Linux) — see [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
+> through real Crafty. Releases are published (`v0.1.0`: the tarball plus
+> `docker pull ghcr.io/bobcatnesti/custom-crafty`); to build from source instead, see
+> [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the exact dev setup used.
 
 ## Status
 
 Implementation is complete through the 2026-12-21 audit round, the Crafty-compatibility documentation set and
-M9/M10 (load test, packaging, rollback drill; the GitHub release workflow awaits a token with `workflow`
-scope): the Rust Front Door (status/hold/transfer/relay, admission, dynamic admin API, journaled properties,
+M9/M10 (load test, packaging, rollback drill; release workflow live, v0.1.0 published): the Rust Front Door (status/hold/transfer/relay, admission, dynamic admin API, journaled properties,
 Crafty Config-page switch with auto-enroll) passes **73 unit tests** with clippy clean, a mock-only status
 load sweep passed at 256 concurrency (0 errors, p99 88 ms, 11 MB RSS), and is live-verified against real
 isolated Crafty (4.11.1 during development; `main` now tracks 4.11.2) — **all 51 Java protocol rows (47–778)

@@ -72,8 +72,9 @@ optional; treat it as one example, not a requirement.)
   `version-manifest.json` (supported Crafty families A–D), `BACKPORT.md` on the compatibility branches. See
   its README before touching.
 - `Dockerfile`, `packaging/` (release line `main`; not needed on compatibility branches) — container image,
-  `release.sh` tarball builder, `rollback_drill.py`, packaging notes. `.github/workflows/release.yml` runs
-  them in GitHub Actions (pushed once the token has `workflow` scope).
+  `release.sh` tarball builder, `release-notes.md` release body template, `rollback_drill.py`, packaging
+  notes. `.github/workflows/release.yml` runs them in GitHub Actions on every branch push and publishes
+  tagged releases.
 - `examples/` — sample `frontdoor.toml` + systemd unit.
 - `README.md` / `CONTINUE.md` — user-facing intro; short handoff (full resume log: `docs/CONTINUATION.md`).
 - `docs/` — ARCHITECTURE (verified facts), INSTALL (install/ops + §14 patch-repair manual) +

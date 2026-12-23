@@ -18,11 +18,10 @@ for that milestone.
 | M7 | Crafty UI patch | IMPLEMENTED (isolated instance; production deployment pending approval) |
 | M8 | Protocol matrix + Bedrock | Java release protocols COMPLETE (51/51); Bedrock PARTIAL (RakNet TESTED; NetherNet real-client join VERIFIED 2026-12-21, fake-client session gated) |
 | M9 | Hardening & performance | COMPLETE (load test PASS 2026-12-21, status path) |
-| M10 | Packaging, docs, final audits, rollback drills | COMPLETE (artifacts built + smoked, audits clean, rollback drill PASS; GitHub release workflow pending a token with `workflow` scope) |
+| M10 | Packaging, docs, final audits, rollback drills | COMPLETE (artifacts built + smoked, audits clean, rollback drill PASS; release workflow live, v0.1.0 published) |
 
-No planned milestone work remains. Follow-ups are the GitHub release publication and the evidence-gated items
-(Bedrock NIC/fake-client, online-mode, optional Crafty 5.x); the partial rows above are evidence limits, not
-unstarted milestones.
+No planned milestone work remains. Follow-ups are the evidence-gated items (Bedrock NIC/fake-client,
+online-mode, optional Crafty 5.x); the partial rows above are evidence limits, not unstarted milestones.
 
 ## M0 — Environment & real Crafty bring-up — COMPLETE (one operator item deferred)
 - [x] Wyse prepared: 6 production containers stopped and preserved (faithtech ignored SIGTERM through the
@@ -247,8 +246,9 @@ Wyse), so it is a floor, not the server's ceiling.
   served status and logged no `ERROR`.
 - **Docs:** this file, `README.md`, `CONTINUE.md`, `CONTINUATION.md`, `AGENTS.md`, `packaging/README.md`,
   `INSTALL.md`.
-- **Release workflow:** `.github/workflows/release.yml` is written (test, tarball, image, tag release) but
-  cannot be pushed with the current token (missing `workflow` scope); it is parked until the scope is granted.
+- **Release workflow:** `.github/workflows/release.yml` runs in GitHub Actions (test, tarball +
+  `SHA256SUMS`, image to GHCR, tag release with generated notes). It published `v0.1.0` on 2026-12-21 with the
+  tarball asset and `ghcr.io/bobcatnesti/custom-crafty:v0.1.0`.
 
 ## Standing constraints
 - Minecraft Wiki supplied and set up (D-007): research/consultation via

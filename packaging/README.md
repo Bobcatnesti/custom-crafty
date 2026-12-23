@@ -41,15 +41,16 @@ docker run --rm -p 25565:25565 \
 
 ## GitHub Actions
 
-`.github/workflows/release.yml` (when present on the remote) provides:
+`.github/workflows/release.yml` runs on every branch push and on `v*` tags:
 
 - `test` — `cargo test --locked` and `cargo clippy --all-targets --locked -- -D warnings`;
-- `package` — runs `packaging/release.sh` and uploads the tarball artifact;
-- `docker` — builds the image (pushes to GHCR only for `v*` tags);
-- `release` — on `v*` tags, creates a GitHub Release with the tarball.
+- `package` — runs `packaging/release.sh` and uploads the tarball + `SHA256SUMS` artifact;
+- `docker` — builds and pushes the image to GHCR (branch/sha tags, `latest` on the default branch, `v*` on
+  release tags);
+- `release` — on `v*` tags, creates a GitHub Release with the tarball and `SHA256SUMS`, rendering
+  [`release-notes.md`](release-notes.md) and appending GitHub's generated changelog.
 
-Trigger it with a tag push, or manually: `gh workflow run release.yml`. Pushing a workflow file needs a GitHub
-token with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
+Trigger it with a tag push, or manually: `gh workflow run release.yml`.
 
 ## Rollback drill
 

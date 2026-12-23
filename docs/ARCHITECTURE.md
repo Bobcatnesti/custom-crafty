@@ -20,7 +20,8 @@ RakNet relay, and (2026-12-21) a real-client NetherNet join.
   [crafty/compatibility/FEATURE-PARITY.md](crafty/compatibility/FEATURE-PARITY.md).
 - Online-mode (Mojang) Java login: unit-tested only (no real account); protocol 778 online takeover is
   unsupported by design.
-- Remaining work: M9 load testing and M10 packaging/release (see [MILESTONES.md](MILESTONES.md)).
+- Remaining work: none planned. Evidence-gated follow-ups (Bedrock NIC tails, fake-client NetherNet,
+  online-mode live login) are tracked in [MILESTONES.md](MILESTONES.md).
 
 ## System shape (unchanged in outline)
 One shared Front Door process (single Tokio runtime) owns many public TCP listeners. Public port → local

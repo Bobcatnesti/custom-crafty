@@ -14,8 +14,9 @@ Last updated: 2026-12-23.
   in [crafty/INDEX.md](crafty/INDEX.md) with the branch matrix in
   [crafty/BRANCH-STRATEGY.md](crafty/BRANCH-STRATEGY.md). All `compat/**` branches are frozen read-only
   references since 2026-12-23 ([LEGACY_BRANCHES.md](../LEGACY_BRANCHES.md)).
-- Remaining: M9 load testing, M10 packaging/release, Bedrock NIC tails (UNVERIFIED), online-mode live login
-  (needs a real account), optional Crafty 5.x port. Short handoff: [CONTINUE.md](../CONTINUE.md).
+- Remaining: Bedrock NIC tails (UNVERIFIED), fake-client NetherNet (BDS-gated), online-mode live login
+  (needs a real account), optional Crafty 5.x port. M9/M10 are complete and `v0.1.0` is released. Short
+  handoff: [CONTINUE.md](../CONTINUE.md).
 
 Dated entries below are a chronological log: later entries supersede earlier "in flight/uncommitted" notes,
 and test counts inside a dated entry are as of that entry. If this file and the chat disagree, this file +

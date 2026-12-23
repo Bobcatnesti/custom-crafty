@@ -7,6 +7,8 @@ consolidated here on `main`). Start with the branch matrix, then the family you 
 
 - [`BRANCH-STRATEGY.md`](BRANCH-STRATEGY.md) — branch matrix, families A–D, rules for forward-porting and
   retiring branches.
+- [`LEGACY_BRANCHES.md`](../../LEGACY_BRANCHES.md) — read-only policy for the completed `compat/**` branches,
+  the forward-port-only direction and how to verify GitHub protection.
 - [`crafty-patch/version-manifest.json`](../../crafty-patch/version-manifest.json) — machine-readable source
   of truth: pinned baseline, trusted versions, family ranges and per-family verification notes.
 - `crafty-patch/BACKPORT.md` — 74-tag sweep evidence, adaptations, honest limits. Branch-only: present on the

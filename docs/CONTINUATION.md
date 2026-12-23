@@ -551,3 +551,13 @@ was fixed (commit `801fef6`).
   `main` reports no rules. No branch, commit or file on a legacy branch was changed.
 - Policy, read-only procedures and verification commands: [LEGACY_BRANCHES.md](../LEGACY_BRANCHES.md).
   Direction is old → new only: forward-porting allowed, backward-porting prohibited.
+
+## 2026-12-23 Release workflow and Releases page brought up to date
+
+- The release workflow (`.github/workflows/release.yml`) is live on the remote; the earlier "parked" notes are
+  superseded. `v0.1.0` is published with its tarball asset and the `ghcr.io/bobcatnesti/custom-crafty:v0.1.0`
+  image.
+- The workflow now uploads `SHA256SUMS` and renders `packaging/release-notes.md` (install, verify,
+  compatibility, known limits) before GitHub's generated changelog.
+- The `v0.1.0` release page was updated to the same notes with a Highlights section, its real asset checksum
+  and a `SHA256SUMS` asset.

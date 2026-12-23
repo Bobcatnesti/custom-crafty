@@ -145,7 +145,8 @@ per-player or per-join manual steps.
 ## Status
 
 Implementation is complete through the 2026-12-21 audit round, the Crafty-compatibility documentation set and
-M9/M10 (load test, packaging, rollback drill; release workflow live, v0.1.0 published): the Rust Front Door (status/hold/transfer/relay, admission, dynamic admin API, journaled properties,
+M9/M10 (load test, packaging, rollback drill; release workflow live, v0.1.0 published): the Rust Front Door
+(status/hold/transfer/relay, admission, dynamic admin API, journaled properties,
 Crafty Config-page switch with auto-enroll) passes **73 unit tests** with clippy clean, a mock-only status
 load sweep passed at 256 concurrency (0 errors, p99 88 ms, 11 MB RSS), and is live-verified against real
 isolated Crafty (4.11.1 during development; `main` now tracks 4.11.2) — **all 51 Java protocol rows (47–778)
